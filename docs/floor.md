@@ -218,6 +218,11 @@ file, and its output group `floor` the floor's text. A project's gate is then th
     warpline_compare_test(name = "tile_floor", manifests = ["tile.stamped.run.manifest.json",
                                                            "tile.profiled.run.manifest.json"], declare = ":tile_bound")
 
+`declare` takes the bound alone or a list read as one, `declare = [":tile_bound", "tile.coverage.json"]` (`compare
+--declare A --declare B`, `declare.joined`): the project's own declarations beside the bound, such as `{"coverage": true, "declarations": [{"check": "waive", ...}]}`, which asks that every
+field of the run manifests be held by a bound or waived with its reason (the coverage check, [the manifest's
+checkers](checker-manifest.md)). The bound holds the time and every counter; the project waives what it does not hold.
+
 `//:tile_floor_bound` and `//:tile_floor_function_bound` (the file and the function, `tests/tile_work.py`), judged by
 `//:run_manifest_floor_test` and `//:run_manifest_floor_function_test`, are that pair in this repository, over the graph's
 stamped run of `sample::tile()` and a profiled one (`tests/floor/tile.counters.csv`), at `tests/floor/tile.rates.json`.

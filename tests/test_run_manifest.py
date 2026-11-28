@@ -296,6 +296,29 @@ class Judging(Files):
                                      "reason": "the period alone is held"}, coverage=True)
         self.assertEqual(code, 0, out)
 
+    def test_several_declarations_files_are_read_as_one(self):
+        """A bound another tool wrote (a floor's) and the project's own coverage and waiver, in two files: one comparison."""
+        path = self.made("--record", self.record(), "--profile", SOURCE)
+        bound = self.declarations({"rule": "shared_wavefronts_excess", "allow": 98304},
+                                  {"check": "bound", "figure": "window/period", "at_most": 1100}, name="bound.json")
+        waived = {"check": "waive", "fields": "(health|launch|roles)/.*|window/(period_.*|windows)",
+                  "reason": "the period alone is held"}
+        code, out, _ = call(["compare", path, "--declare", bound])
+        self.assertEqual(code, 0, out)                                      # alone: no coverage asked
+        project = self.declarations(coverage=True, name="coverage.json")
+        code, out, _ = call(["compare", path, "--declare", bound, "--declare", project])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{PLACE}: coverage: ", out)                          # the second file's coverage judges the first's
+        self.assertNotIn("  window/period\n", out)                           # the first file's bound covers its field
+        project = self.declarations(waived, coverage=True, name="coverage.json")
+        code, out, _ = call(["compare", path, "--declare", bound, "--declare", project])
+        self.assertEqual(code, 0, out)
+        clash = [self.write(f"n{i}.json", {"declarations": [], "notes": {"shared_wavefronts_excess": text}})
+                 for i, text in enumerate(("one", "two"))]
+        code, _, err = call(["compare", path, "--declare", clash[0], "--declare", clash[1]])
+        self.assertEqual(code, 2)
+        self.assertIn("differs from an earlier file's", err)
+
     def test_check_judges_a_binary_and_its_run_against_one_declarations_file(self):
         run = self.made("--record", self.record(), "--profile", SOURCE, place="sample::tile()")   # the binary's kernel
         entries = [{"rule": "stack_memory", "allow": 128}, {"rule": "shared_wavefronts_excess", "allow": 98304},

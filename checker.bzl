@@ -74,18 +74,21 @@ def warpline_compare_test(name, manifests, declare, notes = None, ledger = None,
       name: the test's name.
       manifests: a list of labels of manifest files (`warpline-run-manifest/1` or `warpline-manifest/1`), judged as one.
       declare: the project's declarations file (JSON): its `bound`s on the run's figures, its `violations` of the profile
-        rules, `waive`s and `coverage` (docs/run-manifest.md).
+        rules, `waive`s and `coverage` (docs/run-manifest.md); or a list of such files, read as one (`declare.joined`: a
+        floor's bound, `warpline_floor_bound`, beside the project's coverage and waivers).
       notes: a label of a file of notes per rule, when they are not in `declare`.
       ledger: a label of the project's ledger file, for the rule names its rows count under.
       **kwargs: passed to the test (`tags`, `size`).
     """
+    declares = declare if type(declare) == "list" else [declare]
     args = ["compare"]
-    data = [declare]
+    data = list(declares)
     for label in manifests:
         args.append("$(rootpath %s)" % label)
         if label not in data:
             data.append(label)
-    args += ["--declare", "$(rootpath %s)" % declare]
+    for label in declares:
+        args += ["--declare", "$(rootpath %s)" % label]
     for flag, label in (("--notes", notes), ("--ledger", ledger)):
         if label:
             _data_args(args, data, flag, label)

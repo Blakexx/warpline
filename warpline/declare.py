@@ -59,6 +59,46 @@ class Refusal:
                 f"  fix: {self.fix}", *([f"  note: {self.note}"] if self.note else [])]
 
 
+def joined(texts: list[str], names: list[str] | None = None) -> str:
+    """SEVERAL DECLARATIONS FILES READ AS ONE (`compare --declare A --declare B`): their declarations in the order given,
+    `coverage` and `strict` if any asks for them, and their notes together (a rule noted twice with two texts is an error).
+    So a bound another tool writes (`warpline floor --bound`) and the project's own coverage and waivers judge one comparison.
+    `names` names each text in an error (its file); no texts are no declarations."""
+    names = names or [f"declarations {i}" for i in range(len(texts))]
+    if len(texts) == 1:
+        return texts[0]
+    entries, notes, coverage, strict = [], {}, False, False
+    for name, text in zip(names, texts):
+        try:
+            doc = json.loads(text)
+            found = doc["declarations"]
+        except (ValueError, KeyError, TypeError) as e:
+            raise DeclarationError(f'{name}: the file must be {{"declarations": [...]}}: {e}') from e
+        if not isinstance(found, list):
+            raise DeclarationError(f'{name}: "declarations" must be a list')
+        for flag in ("coverage", "strict"):
+            if not isinstance(doc.get(flag, False), bool):
+                raise DeclarationError(f'{name}: "{flag}" must be true or false')
+        entries += found
+        coverage = coverage or doc.get("coverage", False)
+        strict = strict or doc.get("strict", False)
+        given = doc.get("notes", {})
+        if not isinstance(given, dict):
+            raise DeclarationError(f'{name}: "notes" must map rule names to texts')
+        for rule, note in given.items():
+            if rule in notes and notes[rule] != note:
+                raise DeclarationError(f"{name}: the note for {rule!r} differs from an earlier file's")
+            notes[rule] = note
+    doc = {"declarations": entries}
+    if coverage:
+        doc["coverage"] = True
+    if strict:
+        doc["strict"] = True
+    if notes:
+        doc["notes"] = notes
+    return json.dumps(doc)
+
+
 def load_notes(text: str, known: Collection[str]) -> dict[str, str]:
     """The `notes` of a JSON text (`{"notes": {"<rule>": "<text>"}}`; none when the key is absent): a text the project
     keeps per rule name. A name must be one of `known` and a text must not be empty."""

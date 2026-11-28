@@ -1,8 +1,10 @@
 """THE COMMON VERBS, in every command (`command.py`), whichever modules are present. Exit 0 when nothing is refused, 1 on a
 refusal, 2 when an input, the declarations, notes, ledger or a manifest file is not usable.
 
-- `warpline compare <manifest> [<manifest> ...] --declare FILE`: manifests, static or run, against the project's declarations
-  (`declare.compare`): the one verdict. Several are judged as one (a binary's manifest and its kernels' run manifests).
+- `warpline compare <manifest> [<manifest> ...] --declare FILE [--declare FILE ...]`: manifests, static or run, against the
+  project's declarations (`declare.compare`): the one verdict. Several manifests are judged as one (a binary's manifest and its
+  kernels' run manifests), and several declarations files are read as one (`declare.joined`: a floor's bound and the
+  project's coverage and waivers).
 - `warpline run-manifest [--record R]... [--profile CSV]... --place NAME [-o FILE] [--text]`: the RUN MANIFEST of one run of
   the kernel NAME (docs/run-manifest.md), from what the modules present give: the recorder the figures of the record(s), the
   checker the profile rules' findings on a profiler's exports. At least one input; an input whose module is absent is refused
@@ -72,7 +74,8 @@ def _known_rules(a, manifests) -> list[str]:
 def judge(a, manifests: list[manifest_mod.Manifest]) -> int:
     """Compare the manifests with the declarations (`a.declare`) and notes, print the result, and return the exit status."""
     names = _known_rules(a, manifests)
-    text = Path(a.declare).read_text() if a.declare else '{"declarations": []}'
+    given = a.declare if isinstance(a.declare, list) else [a.declare] if a.declare else []
+    text = declare.joined([Path(f).read_text() for f in given], given) if given else '{"declarations": []}'
     declarations = declare.load_declarations(text, names)
     notes = declare.load_notes(text, names)
     if getattr(a, "notes", None):
@@ -229,7 +232,8 @@ def register(sub) -> None:
                                         "refusals (exit 1)")
     cp.add_argument("manifest_file", metavar="manifest", nargs="+",
                     help="a manifest file (`warpline manifest`, `warpline run-manifest`); several are judged as one")
-    cp.add_argument("--declare", metavar="FILE", required=True, help="the project's declarations (JSON)")
+    cp.add_argument("--declare", metavar="FILE", required=True, action="append",
+                    help="the project's declarations (JSON); repeated, the files are read as one (`declare.joined`)")
     cp.add_argument("--notes", metavar="FILE", help="the project's notes per rule, printed after a refusal's fix")
     cp.add_argument("--ledger", metavar="FILE", help="the project's notice ledger, for the rule names its rows count under "
                                                      "(the checker's)")

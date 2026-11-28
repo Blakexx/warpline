@@ -140,5 +140,8 @@ a profiler's exports. The figures are the `--json` keys above where a figure is 
 `share`, `by_barrier`) and `phases` by label (`cycles`, `cycles_se` from `se`, `share`, `jitter`, `held`). A null of `summary` is an
 absent figure and a line of the file's `said`. `--text` prints every field, `path = value`, and the lines said.
 
-`python -m warpline compare <manifest> [<manifest> ...] --declare FILE` judges manifests, a binary's and its kernels' runs, against
-the project's declarations (exit 1 on a refusal) ([the manifest](checker-manifest.md#the-checkers-in-the-declarations)).
+`python -m warpline compare <manifest> [<manifest> ...] --declare FILE [--declare FILE ...]` judges manifests, a binary's and its
+kernels' runs, against the project's declarations (exit 1 on a refusal) ([the manifest](checker-manifest.md#the-checkers-in-the-declarations)).
+Several declarations files are READ AS ONE (`warpline.declare.joined`): their declarations in the order given, `coverage` and
+`strict` if any file asks, their notes together (a rule noted twice with two texts is refused). So a bound a tool writes (a
+floor's, `floor --bound`) is judged with the project's own `"coverage": true` and its waivers, neither file edited.
