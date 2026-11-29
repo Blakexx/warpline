@@ -347,7 +347,7 @@ toolkit; `bazel run //docs:docrefs -- pending` shows what changed.
 `//toolchain:hermetic` (in `bazel test //...`) holds the build hermetic: every action of the tests, the commands, the
 wheel and the example kernels' compiles is read, and a machine path, a machine tool (beyond fsla-devtools' allowlist and
 `toolchain/hermetic.json`) or a detected C++ toolchain fails it. The host C++ compiler -- the tests' and nvcc's
-(`-ccbin`, `examples/cuda.bzl`) -- is PyTorch's own, its manylinux_2_28 builder's gcc-toolset on AlmaLinux 8 (glibc
+(`-ccbin`, `bazel/private/cuda.bzl`) -- is PyTorch's own, its manylinux_2_28 builder's gcc-toolset on AlmaLinux 8 (glibc
 2.28), from fsla-devtools' pinned RPMs (`MODULE.bazel`'s `host_toolchain`), a development dependency like the toolkit; the
 machine's is never detected (`.bazelrc`).
 
@@ -370,7 +370,7 @@ Everything is built by Bazel; there is no other packaging file.
     bazel build //:wheel                   # the wheel: pip install .bazel/bin/warpline-0.1.0-py3-none-any.whl
 
 Another Bazel workspace depends on it as a module (`bazel_dep(name = "warpline")` at a commit), and on ONE of its modules by
-the target: `@warpline//:recorder` (the reader), `@warpline//:checker` (the checker; `checker.bzl`'s macros use it alone),
+the target: `@warpline//:recorder` (the reader), `@warpline//:checker` (the checker; `defs.bzl`'s macros use it alone),
 `@warpline//:warpline` (both, with the one command). The Python import is `warpline.recorder.<module>` or
 `warpline.checker.<module>`; the headers are `@warpline//:stamp`, `@warpline//:host` and `@warpline//:run` (the run layer's,
 over the CUDA runtime the consumer's own rules provide).

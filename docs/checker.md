@@ -23,7 +23,7 @@ the checker writes the static manifest into it, and gives a kernel's [run manife
    build's messages) and `ncu` (Nsight Compute's CSV exports).
 2. THE KERNEL MODEL (`model.py`, `loops.py`): one plain structure a kernel. [The model](checker-model.md).
 3. RULES (`rule.py`, `rules/`): a small unit each; the registry lists them. [Writing a rule](checker-rules.md).
-4. THE MANIFEST'S COLLECTION AND THE COMMAND (`manifest.py`, `cli.py`, `checker.bzl`): the checker writes the MANIFEST of a
+4. THE MANIFEST'S COLLECTION AND THE COMMAND (`manifest.py`, `cli.py`, `defs.bzl`): the checker writes the MANIFEST of a
    binary, what each rule found on a kernel and the figures of the kernel and of each loop (keyed by file and position, never by
    line), as stable JSON ([the manifest](checker-manifest.md)); a project says, in its declarations, how many findings of a rule a
    kernel may have and why, and may bound a figure, hash a set of fields or ask that every field be judged; the CHECKERS (the
@@ -92,9 +92,9 @@ figure a project can bound. Exit 0; 2 when a tool, a text or the pattern is not 
 
 ## As a Bazel test
 
-`checker.bzl` exports `warpline_check_test`; `examples/checker/` is a complete target:
+`defs.bzl` exports `warpline_check_test`; `examples/checker/` is a complete target:
 
-    load("@warpline//:checker.bzl", "warpline_check_test")
+    load("@warpline//:defs.bzl", "warpline_check_test")
     warpline_check_test(name = "tile_check", binary = ":my_kernel", declare = "declarations.json", arch = "sm_90a",
                         notices = ["build.log"], ledger = "ledger.json", runs = ["tile.run.manifest.json"])
 

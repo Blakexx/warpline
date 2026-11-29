@@ -3,7 +3,7 @@
 `//:record_floor_fixtures`). Nothing here needs a GPU to build. Dev only: a workspace that depends on warpline never loads it."""
 
 load("@rules_python//python:defs.bzl", "py_binary")
-load("//examples:cuda.bzl", "host_and_device_binary")
+load("//bazel/private:cuda.bzl", "host_and_device_binary")
 
 #: the hermetic check (`//toolchain:hermetic`) reads the examples' compiles
 package(default_visibility = ["//toolchain:__pkg__"])

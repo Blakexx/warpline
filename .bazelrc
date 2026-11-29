@@ -1,3 +1,12 @@
+# warpline's graph settings: nothing here names a machine -- the machine's own settings (the shared disk and
+# repository caches) come from the dev config, through the front door (bazel/bazel, fsla_devtools.graph.front_door).
+
+# the server exits after 15 idle minutes, above the disk cache collector's 5-minute idle delay
+startup --max_idle_secs=900
+
+# the shared disk cache's bound
+common --experimental_disk_cache_gc_max_size=5G
+
 # the build's convenience links live under one hidden directory, not at the checkout's root
 common --symlink_prefix=.bazel/
 

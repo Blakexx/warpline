@@ -24,7 +24,7 @@ naming the kernel, the rule, the count found, the count allowed and the declarat
 `warpline.checker.manifest.check(kernels, rules, declarations)` is `collect` and `compare` over the model's rules.
 `python -m warpline compare <manifest> [<manifest> ...] --declare <file>` (or `check <binary> --declare <file> [--run <run
 manifest>]`, which writes the binary's manifest first) prints them and exits 1; `warpline_check_test` and `warpline_check` in
-`checker.bzl` run it as a Bazel test and as two build actions, and `warpline_compare_test` on manifest files (see
+`defs.bzl` run it as a Bazel test and as two build actions, and `warpline_compare_test` on manifest files (see
 [the checker](checker.md)). A rule a declaration names is one of the modules present (the checker's rules, profile rules and
 notice rows) or one a manifest being judged holds.
 

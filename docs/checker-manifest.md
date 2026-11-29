@@ -216,11 +216,11 @@ is a declarations file with all of it, run by `//examples/checker:manifest_check
 
 ## As build actions
 
-`checker.bzl`'s `warpline_check(name, binary, declarations)` is the two steps as two actions: the manifest, then the comparison
+`defs.bzl`'s `warpline_check(name, binary, declarations)` is the two steps as two actions: the manifest, then the comparison
 (with the kernels' run manifests where `runs` lists them, [in the build graph](run-manifest.md#in-the-build-graph)). A refusal
 fails the build and prints itself. The manifest is a side output, the output group `manifest`:
 
-    load("@warpline//:checker.bzl", "warpline_check")
+    load("@warpline//:defs.bzl", "warpline_check")
     warpline_check(name = "tile_check", binary = ":tile.cubin", declarations = "tile.declarations.json",
                    toolkit = "@cuda_tools//:toolkit", notices = [":tile.ptxas"], lines = ":tile.lines")
     filegroup(name = "tile_manifest", srcs = [":tile_check"], output_group = "manifest")     # tile_check.manifest.json

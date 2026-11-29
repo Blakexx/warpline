@@ -1,0 +1,9 @@
+"""warpline's graph machinery: the front door stub (`bazel/bazel`, which bazelisk runs in Bazel's place) and the build rules'
+Starlark (`private/`, which the root `defs.bzl` re-exports)."""
+
+#: the Starlark of the build rules, which the hermetic check and the layout lint read
+filegroup(
+    name = "starlark",
+    srcs = ["//bazel/private:starlark"],
+    visibility = ["//visibility:public"],
+)

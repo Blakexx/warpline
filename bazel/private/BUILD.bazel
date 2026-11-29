@@ -1,0 +1,9 @@
+"""THE BUILD RULES, one family a file (the checker, the floor, the rate probe, the example kernels' compiles), which the root
+`defs.bzl` re-exports."""
+
+#: this package's Starlark, part of the tree's (`//bazel:starlark`)
+filegroup(
+    name = "starlark",
+    srcs = glob(["*.bzl"]),
+    visibility = ["//bazel:__pkg__"],
+)

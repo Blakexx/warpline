@@ -182,9 +182,9 @@ neither names no field. `check --run` refuses a file that is not a run manifest.
 
 ## In the build graph
 
-`checker.bzl` judges a run manifest in a consumer's graph the way `warpline_check_test` judges a binary:
+`defs.bzl` judges a run manifest in a consumer's graph the way `warpline_check_test` judges a binary:
 
-    load("@warpline//:checker.bzl", "warpline_check_test", "warpline_compare_test")
+    load("@warpline//:defs.bzl", "warpline_check_test", "warpline_compare_test")
     warpline_compare_test(name = "tile_run", manifests = ["tile.run.manifest.json"], declare = "tile.declarations.json")
     warpline_check_test(name = "tile_check", binary = ":tile.cubin", declare = "tile.declarations.json",
                         runs = ["tile.run.manifest.json"])

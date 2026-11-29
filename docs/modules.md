@@ -49,7 +49,7 @@ A verb is in one module or in the common part. Each module's command alone is `p
 
 ## Depending on one alone
 
-- Bazel: depend on `@warpline//:checker` or `@warpline//:recorder` (each brings `:shared`, never the other module). `checker.bzl`
+- Bazel: depend on `@warpline//:checker` or `@warpline//:recorder` (each brings `:shared`, never the other module). `defs.bzl`
   (`warpline_check`, `warpline_check_test`, `warpline_compare_test`, and `warpline_check_actions` for a rule of the project's own)
   depends on the checker alone.
 - Python: import `warpline.checker.*` or `warpline.recorder.*`, and the common `warpline.manifest`, `warpline.checkers`,

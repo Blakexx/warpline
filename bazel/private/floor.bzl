@@ -1,6 +1,6 @@
 """`warpline_floor_bound`: a kernel's FLOOR as a build action (docs/floor.md): its work (a declaration's file, or a work function
 called with the cell) at a card's rates, written as the bound declarations its run manifests are judged by
-(`warpline_compare_test`, `checker.bzl`): the time within the project's factor of the floor, and each counter the work
+(`warpline_compare_test`, `bazel/private/checker.bzl`): the time within the project's factor of the floor, and each counter the work
 expects within its band. A project's gate is floor, then bound, then check, with no number copied by hand. Its default output
 is the declarations file (`<name>.json`); the output group `floor` holds the floor's text (`<name>.floor.txt`)."""
 

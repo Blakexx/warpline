@@ -103,7 +103,7 @@ built in a Bazel sandbox names `examples/checker/held_many.cu`, the same on ever
 whole. `readers.inline_frames` reads the same listing with every mark (`--print-line-info-inline`): each instruction's whole chain, the
 innermost place first and each caller after it, what attributes an instruction to the function it was inlined from. The
 listing is an optional input: `runner.kernels_of_files` reads `<stem>.lines` when it exists, `kernels_of(binary,
-lines=path)` and `--lines` give another, and `examples/cuda.bzl`'s `kernel_outputs(lines = True)` compiles with
+lines=path)` and `--lines` give another, and `bazel/private/cuda.bzl`'s `kernel_outputs(lines = True)` compiles with
 `--generate-line-info` and writes `<name>.lines` from the cubin. A binary is not asked for its listing by the checker itself:
 the listing is the size of the whole disassembly (hundreds of megabytes for a large kernel), so it is given, not made.
 

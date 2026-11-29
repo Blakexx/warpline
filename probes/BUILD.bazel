@@ -1,18 +1,17 @@
 """THE RATE PROBES (docs/floor.md#the-probes): `rates.cu`, one program that measures each stream's rate on the card it runs on and
 writes the rates table a floor is priced at, every row checked exactly. PUBLIC: `rates` is built by the CUDA toolchain the
-building workspace registers (`probe.bzl`), so any workspace that depends on warpline runs it on its own card
+building workspace registers (`bazel/private/probe.bzl`), so any workspace that depends on warpline runs it on its own card
 (`bazel run @warpline//probes:rates -- rates.json COMMIT`). The SASS checks below are warpline's own (its pinned toolkit, a
 dev dependency): a consumer never builds them. Nothing here needs a GPU to build."""
 
-load("//:checker.bzl", "warpline_check")
-load("//examples:cuda.bzl", "kernel_outputs")
-load("//probes:probe.bzl", "warpline_rates_probe")
+load("//:defs.bzl", "warpline_check", "warpline_rates_probe")
+load("//bazel/private:cuda.bzl", "kernel_outputs")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["probe.bzl", "rates.cu"])
+exports_files(["rates.cu"])
 
-#: the CUDA toolchain the probe is built with: the building workspace's (`probe.bzl`'s `warpline_cuda_toolchain`)
+#: the CUDA toolchain the probe is built with: the building workspace's (`bazel/private/probe.bzl`'s `warpline_cuda_toolchain`)
 toolchain_type(name = "cuda_toolchain_type")
 
 #: the program: `bazel run //probes:rates -- rates.json COMMIT` on a card writes its table (`//:record_floor_fixtures` runs it)

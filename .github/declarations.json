@@ -1,7 +1,9 @@
 {
   "ships": [
+    ".bazeliskrc",
     ".bazelrc",
     ".bazelversion",
+    ".githooks",
     ".github",
     ".gitignore",
     "BUILD.bazel",
@@ -9,7 +11,8 @@
     "MODULE.bazel",
     "MODULE.bazel.lock",
     "README.md",
-    "checker.bzl",
+    "bazel",
+    "defs.bzl",
     "docs",
     "examples",
     "include",

@@ -1,8 +1,6 @@
-load(":cuda.bzl", "host_and_device_binary", "host_compiler")
+load("//bazel/private:cuda.bzl", "host_and_device_binary", "host_compiler")
 
-exports_files(["cuda.bzl"])
-
-#: nvcc's host compiler, the build's C++ toolchain (`cuda.bzl`'s `$(HOST_CC)`), for every compile of the examples and the
+#: nvcc's host compiler, the build's C++ toolchain (`bazel/private/cuda.bzl`'s `$(HOST_CC)`), for every compile of the examples and the
 #: rate probes (`//probes`)
 host_compiler(
     name = "host_cc",

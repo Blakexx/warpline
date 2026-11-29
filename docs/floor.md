@@ -204,15 +204,14 @@ check refuse a declared overlap that did not happen.
 
 ## In the build graph
 
-`floor.bzl`'s `warpline_floor_bound` is the floor as a build action: the work (`work`, a declaration's file, or
+`defs.bzl`'s `warpline_floor_bound` is the floor as a build action: the work (`work`, a declaration's file, or
 `work_function`, `module.path:function`, with the `deps` its module is in), the rates (a file: the project's own, or a shipped
 descriptor, `@warpline//:warpline/rates/h100-80gb-hbm3.json`), the cell (`parameters`, a JSON file, and `params`, a name to
 a value's text), the project's `factor`, the counters' `tolerance` and the `figure`; its default output is the declarations
-file, and its output group `floor` the floor's text. A project's gate is then the action and `checker.bzl`'s
+file, and its output group `floor` the floor's text. A project's gate is then the action and `defs.bzl`'s
 `warpline_compare_test` over the kernel's run manifests, stamped and profiled, with no number copied by hand:
 
-    load("@warpline//:floor.bzl", "warpline_floor_bound")
-    load("@warpline//:checker.bzl", "warpline_compare_test")
+    load("@warpline//:defs.bzl", "warpline_compare_test", "warpline_floor_bound")
     warpline_floor_bound(name = "tile_bound", work_function = "my.kernels:tile_work", deps = [":kernels"],
                          rates = "@warpline//:warpline/rates/h100-80gb-hbm3.json", params = {"n": "10"}, factor = "1.15")
     warpline_compare_test(name = "tile_floor", manifests = ["tile.stamped.run.manifest.json",
@@ -234,11 +233,11 @@ and the commit given:
 
     bazel run @warpline//probes:rates -- rates.json COMMIT      # on a machine with a GPU; COMMIT, the warpline pin's
 
-`//probes:rates` is PUBLIC and built by the building workspace's own CUDA toolchain (`probes/probe.bzl`): a workspace that
+`//probes:rates` is PUBLIC and built by the building workspace's own CUDA toolchain (`defs.bzl`): a workspace that
 depends on warpline registers a `warpline_cuda_toolchain` (its nvcc and the toolkit's files) for
 `@warpline//probes:cuda_toolchain_type`, and nvcc's host compiler is its own C++ toolchain:
 
-    load("@warpline//probes:probe.bzl", "warpline_cuda_toolchain")
+    load("@warpline//:defs.bzl", "warpline_cuda_toolchain")
     warpline_cuda_toolchain(name = "cuda", nvcc = "@my_cuda//:bin/nvcc", files = ["@my_cuda//:toolkit"])
     toolchain(name = "cuda_toolchain", toolchain = ":cuda", toolchain_type = "@warpline//probes:cuda_toolchain_type")
     # MODULE.bazel: register_toolchains("//:cuda_toolchain")

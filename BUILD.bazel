@@ -1,16 +1,32 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//:checker.bzl", "warpline_check_test", "warpline_compare_test")
-load("//:floor.bzl", "warpline_floor_bound")
+load("//:defs.bzl", "warpline_check_test", "warpline_compare_test", "warpline_floor_bound")
 
 package(default_visibility = ["//visibility:public"])
 
-#: `checker.bzl` (the checker's macros), `floor.bzl` (the floor's bound as a build action) and the checker command's entry,
+#: `defs.bzl` (the build rules and macros, re-exported from `bazel/private/`) and the checker command's entry,
 #: for a target in another package; `MODULE.bazel`, the checkout's anchor for the docs' check (`docs/BUILD.bazel`), which
 #: runs in the checkout; `.bazelversion`, for `//toolchain:bazelversion`; `.bazelrc` and `MODULE.bazel.lock`, which
 #: `//toolchain:hermetic` reads
-exports_files([".bazelrc", ".bazelversion", "MODULE.bazel", "MODULE.bazel.lock", "checker.bzl", "floor.bzl", "warpline/checker/__main__.py"])
+exports_files([".bazelrc", ".bazelversion", "MODULE.bazel", "MODULE.bazel.lock", "defs.bzl", "warpline/checker/__main__.py"])
+
+#: THE GATE: the checks of the graph and its unit tests, which the commit hook runs (`.githooks/pre-commit`); they are
+#: dev-only targets, so a workspace that depends on warpline never resolves them
+test_suite(
+    name = "gate",
+    tests = [
+        "//docs:docrefs",
+        "//toolchain:bazelversion",
+        "//toolchain:hermetic",
+        "//toolchain:pinned_ncu",
+        "//toolchain:starlark_layout",
+        ":test_command",
+        ":test_floor",
+        ":test_run",
+        ":test_run_manifest",
+    ],
+)
 
 #: THE SHARED PART, the two modules' only common code (docs/modules.md): the package's version, the one command's assembly
 #: (`warpline/command.py`: the parser, each module's verbs under its heading, no verb two modules share), what is about
@@ -50,7 +66,7 @@ py_library(
 
 #: THE CHECKER (`warpline/checker/`, docs/checker.md): the vendor tools' outputs (SASS, the control-flow graph, resource usage,
 #: the build's notices) read into the kernel model, the rules and the static manifest's collection, and a profiler's exports
-#: read into a run manifest's rules. Depends on `:shared` and on nothing of the recorder. `checker.bzl`'s macros depend on this
+#: read into a run manifest's rules. Depends on `:shared` and on nothing of the recorder. `bazel/private/checker.bzl`'s macros depend on this
 #: target and on `:checker_cli` alone.
 py_library(
     name = "checker",
@@ -82,7 +98,7 @@ py_binary(
 )
 
 #: `bazel run //:checker_cli -- check|manifest|compare|run-manifest ...`: the checker's verbs, with the common ones (what
-#: `checker.bzl` runs)
+#: `bazel/private/checker.bzl` runs)
 py_binary(
     name = "checker_cli",
     srcs = ["warpline/checker/__main__.py"],
@@ -208,7 +224,7 @@ py_test(
     deps = [":shared", ":tile_work"],
 )
 
-#: THE FLOOR IN THE GRAPH (`floor.bzl`, docs/floor.md#in-the-build-graph): the graph's stamped run of `sample::tile()` and a
+#: THE FLOOR IN THE GRAPH (`bazel/private/floor.bzl`, docs/floor.md#in-the-build-graph): the graph's stamped run of `sample::tile()` and a
 #: profiled one (its counters, `tests/floor/tile.counters.csv`) judged by the bound the floor of its work writes as a build
 #: action: the work's file (`tests/floor/tile.work.json`) and its work function (`tests/tile_work.py`), at
 #: `tests/floor/tile.rates.json`
@@ -315,7 +331,7 @@ genrule(
     tools = [":run_record_gen"],
 )
 
-#: THE RUN MANIFEST IN THE GRAPH (`checker.bzl`, docs/run-manifest.md): a run of `sample::tile()` (the stamped run above and the
+#: THE RUN MANIFEST IN THE GRAPH (`bazel/private/checker.bzl`, docs/run-manifest.md): a run of `sample::tile()` (the stamped run above and the
 #: profile fixtures' source page) written by `run-manifest` as a build action, then judged by `warpline_compare_test` alone and by
 #: `warpline_check_test` with the kernel's saved tool outputs, against one declarations file. No GPU, no toolkit.
 genrule(
