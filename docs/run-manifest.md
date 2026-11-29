@@ -49,6 +49,7 @@ only the checker, of its profile rules.
                                 "by_barrier": {"ack": {"count": 1.0, "cycles": 290.0, "share": 0.29}}},
                       "phases": {"load": {"cycles": 300.0, "cycles_se": 3.16, "share": 0.3, "jitter": 10.0, "held": 1.0}, ...}},
          "consumer": {"period": 1000.0, "phases": {...}}},
+        "twin": {"plain": 12000, "recorded": 12150},
         "counters": {"dram__bytes_read.sum": 110016, "sass__inst_executed_per_opcode": 6301, "sm__inst_executed.sum": 6301, ...},
         "instances": {"sass__inst_executed_per_opcode": {"IMAD": 4096, "LDS": 2048, "EXIT": 157, ...}}},
        "rules": {
@@ -78,6 +79,15 @@ given); a place a profile names that is not it has `rules` and no `figures`. A r
     `cycles`, `share`), `phases/<phase>` (`cycles` and its standard error `cycles_se`, `share` of the window, `jitter`, the
     window-to-window spread, and `held`, the share of windows that hold it). A phase is named as `summary` labels it
     (`name`, or `name#occurrence` where a role's window holds it more than once).
+  - <a id="the-twin"></a>`twin` (the recorder's, from the records' own `twin`, [the format](format.md)): the PLAIN TWIN, the
+    same kernel with its stamps compiled out, timed in the same session, beside the stamped run: `plain` and `recorded`, in
+    one unit (a launch's nanoseconds, `warpline::run::twin`; a window's cycles), what the `twin` check judges
+    ([the floor](floor.md#the-twin-check)). Several records are several runs, each its own twin: `twin/<i>/plain` and
+    `twin/<i>/recorded`, i a record's place among them from 1. Every record's or none: where one carries no twin (or not two
+    times above 0) the part is absent and a line of `said` names it (`note: no twin: record 2 of 2 carries no plain twin
+    ...`), so a run is never judged on some of its records' twins. A run manifest that holds a part only a record gives
+    (`health`, `launch`, `window`, `roles`: `manifest.RECORDED`) is a STAMPED run's (`manifest.stamped`); one written from a
+    profile alone is not.
   - `counters` (the checker's, from a profile's details page): each raw metric the profiler collected on the kernel's
     launch, by its name (`dram__bytes_read.sum`, `sm__inst_executed.sum`; a section's figures named in words, `DRAM
     Throughput`, are not counters), what [the floor's counters](floor.md#the-counters) are judged on
@@ -98,8 +108,8 @@ given); a place a profile names that is not it has `rules` and no `figures`. A r
 - `rules`: the profile rules' findings, written exactly as the static manifest writes a rule's entry (`count`, `bound`,
   `default`, `declarable`, `message`, `fix`, `sites`). A site's `where` is the instruction's offset in the kernel (its address less
   the first row's: the same axis as a static rule's site), or the profiler's rule name (`profiler_verdicts`).
-- `said`: what was not run or not measured: `note: no record given: the run's figures are not measured`, `note: profile rules not
-  run (no --profile)`, `note: profile rule X not run on 'K': the profile has no details page`, `note: waits not stamped for role X
+- `said`: what was not run or not measured: `note: no record given: the run's figures are not measured`, `note: no twin: ...`,
+  `note: profile rules not run (no --profile)`, `note: profile rule X not run on 'K': the profile has no details page`, `note: waits not stamped for role X
   (...)`, a record of several that disagrees with the first, the scopes not measured; and, in a manifest `warpline run` wrote,
   `note: profiled with Nsight Compute <version>` after the profile's lines.
 
@@ -151,6 +161,7 @@ them and no counters.
 | `bound` | any run figure, with `at_most` or `at_least` (a number: `0.95` of a share, `1100` cycles) |
 | `bound` `exactly` | refused at load (exit 2): a run's figure varies from run to run. The STRUCTURAL figures take it: `health/lanes`, `health/roles`, `health/dropped`, `launch/scopes` |
 | `idle` | the run's role phases against the phases a binding stream is busy in ([the floor](floor.md#the-bound-and-the-idle-check)) |
+| `twin` | each stamped run manifest's twin, recorded/plain within `tolerance` of 1 ([the floor](floor.md#the-twin-check)) |
 | `hash` | refused at load (exit 2): a hash holds values that do not move, and a run's do |
 | coverage, `waive` | as for the static manifest: every field covered or waived |
 

@@ -35,7 +35,7 @@ the 32-bit clock words unwrapped, its operations and rendezvous barriers declare
 | `dropped` | lane -> how many stamps were lost (a full ring drops the newest). |
 | `facts` | Declared once about the kernel; see below. |
 | `variant` | Optional: a non-empty string, which variant of the kernel this record is (the name `set`'s manifest gives it). `summary` shows it, `diff` names it when it refuses two records, and `set` takes it as a variant's name when its manifest gives none. The string is the user's. |
-| `twin` | Optional: the same kernel with every stamp compiled out, measured in the same session. `{"plain": cycles, "recorded": cycles}`: the window's time untraced and traced (registers and spills may be added). `merge` flags a run whose recorded/plain exceeds 1 + 2 x tolerance, and reports a run with no `twin` as unchecked. |
+| `twin` | Optional: the same kernel with every stamp compiled out, measured in the same session. `{"plain": t, "recorded": t}`, two times above 0 in one unit: the kernel's time untraced and traced (a launch's nanoseconds, `warpline::run::twin`; or a window's cycles), only their ratio read (registers and spills may be added). A run manifest carries it (`twin/plain`, `twin/recorded`) for the `twin` check ([the floor](floor.md#the-twin-check)); `merge` flags a run whose recorded/plain exceeds 1 + 2 x tolerance, and reports a run with no `twin` as unchecked. |
 | `ties` | Optional: a list of `[lane, cycles, nanoseconds]`, each ONE moment read on both clocks on one lane (see TIES below). Absent or empty is valid. |
 | `source` | Optional free object: where the record came from. Not read. |
 

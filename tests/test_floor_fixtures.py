@@ -5,14 +5,14 @@ its band on the profiled run, a deliberately wrong work is refused by the counte
 passes it as declared (the `serial` example refused without its declaration). The runs were recorded once on the card
 (`bazel run //:record_floor_fixtures`); this reads them, with no GPU.
 
-Arguments: the device's fixture directory, its descriptor (`warpline/rates/<device>.json`), then each example's work
+Arguments: the device's fixture directory, its card's facts (`warpline/facts/cards/<device>.json`), then each example's work
 declaration (`examples/floor/<name>.work.json`)."""
 import json
 import sys
 import unittest
 from pathlib import Path
 
-from warpline import checkers, floor, manifest
+from warpline import checkers, facts, floor, manifest
 from warpline.checker import cli as checker_cli
 from warpline.checker import ncu
 
@@ -24,13 +24,15 @@ BINDS = {"stream": "hbm.read", "shared": "shared.read", "mma": "tensor m16n8k16 
 #: the counted streams' metrics the recording predates (the H100's runs were profiled with the rows' former metrics): their
 #: bounds name no field of these runs until the card is recorded again
 UNRECORDED = {"lts__t_sectors_srcunit_tex.sum", "sm__inst_executed_pipe_tensor_op_imma.sum"}
+#: the H100's stamped runs predate the twin (`Record::twin`): the floor's twin check judges them when the card is recorded again
+UNTWINNED = True
 
 
 def recorded(name, work=None):
     """An example's work, its floor, its stamped run manifest, its profiled run manifest (written from the details page, as
     `warpline run --profile` writes it) and its counters (the one launch's metrics)."""
     here = DIRECTORY / name
-    rates = floor.load_rates(DESCRIPTOR.read_text())
+    rates = facts.rates_of(str(DESCRIPTOR))
     work = floor.load_work(json.dumps(work) if work else WORKS[name].read_text())
     result = floor.floor(work, rates, json.loads((here / "parameters.json").read_text()))
     stamped = manifest.loads((here / "run.manifest.json").read_text())
@@ -56,6 +58,8 @@ def held(result, kernel, recorded_only=True):
     for d in floor.declarations(result, kernel, 1.0)["declarations"]:
         if d.get("figure", "").startswith("launch/") and "at_most" in d:
             continue
+        if UNTWINNED and d["check"] == "twin":
+            continue
         if recorded_only and d.get("figure", "").replace("\\", "")[len("counters/"):] in UNRECORDED:
             continue
         out.append(d)
@@ -70,10 +74,10 @@ class Fixtures(unittest.TestCase):
             self.assertTrue((DIRECTORY / name / "counters.csv").is_file(), name)
 
     def test_the_descriptor_is_measured_and_shipped(self):
-        rates = floor.load_rates(DESCRIPTOR.read_text())
+        rates = facts.rates_of(str(DESCRIPTOR))
         self.assertEqual(rates.source["kind"], "measured")
-        self.assertEqual(floor.rates_of(DESCRIPTOR.stem), rates)
-        self.assertEqual(floor.rates_of(rates.device), rates)
+        self.assertEqual(facts.rates_of(DESCRIPTOR.stem), rates)
+        self.assertEqual(facts.rates_of(rates.device), rates)
 
     def test_the_floor_and_the_counters_hold(self):
         for name in BINDS:
@@ -89,6 +93,19 @@ class Fixtures(unittest.TestCase):
                 self.assertEqual(wanted - set(counters), UNRECORDED)
                 lines = refusals(held(result, work.kernel, recorded_only=False), stamped, profiled)
                 self.assertTrue(lines and all("names no field" in line for line in lines), lines)
+
+    def test_the_twin_is_judged_where_recorded(self):
+        for name in BINDS:
+            with self.subTest(example=name):
+                work, result, stamped, _, _ = recorded(name)
+                self.assertEqual(UNTWINNED, not manifest.twins(stamped.places[0]))
+                twin = {"declarations": [d for d in floor.declarations(result, work.kernel, 1.0)["declarations"]
+                                         if d["check"] == "twin"]}
+                lines = refusals(twin, stamped)
+                if UNTWINNED:
+                    self.assertTrue(lines and all("carries no plain twin" in line for line in lines[::2]), lines)
+                else:
+                    self.assertEqual(lines, [])
 
     def test_a_wrong_work_is_refused_naming_the_stream(self):
         def wrong(name, change):

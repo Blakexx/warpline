@@ -1,5 +1,6 @@
 """RECORD THE FLOOR'S FIXTURES on a card (docs/floor.md#the-fixtures): the rates table the probes write, as the card's shipped
-descriptor (`warpline/rates/<device>.json`, its source the card and the checkout's commit), and for each example of
+card's rates (`rates` of `warpline/facts/cards/<device>.json`, its source the card and the checkout's commit; the card's facts
+are written by hand with their provenance, docs/facts.md, so a card with no file is refused), and for each example of
 `floor_examples.cu` a stamped run's manifest and a profiled run's counters, into `tests/floor/fixtures/<device>/` of the
 checkout. `//:floor_fixtures_<device>` then holds the floor and the counters against them, with no GPU.
 
@@ -9,7 +10,7 @@ checkout. `//:floor_fixtures_<device>` then holds the floor and the counters aga
 It runs `probes/rates.bin` once, then each example twice, both by the run layer (`warpline run`): stamped (`--stamps`: its
 run manifest, `launch/ns` and the phases) and profiled (`--profile` with every metric the counters' check reads,
 `floor.metrics()`, beside the elapsed cycles: its counters), the profiler the pinned Nsight Compute. Files:
-`warpline/rates/<device>.json`; under the fixtures, `<example>/run.manifest.json`, `<example>/counters.csv` (the details
+the card's file; under the fixtures, `<example>/run.manifest.json`, `<example>/counters.csv` (the details
 page) and `<example>/parameters.json` (the launch's CTAs, one an SM)."""
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from warpline import command, floor
+from warpline import command, facts, floor
 
 #: the examples: their argument to the program, and the place a run manifest names (the kernel's demangled name)
 EXAMPLES = {
@@ -47,6 +48,18 @@ def probe_commit(checkout: Path) -> str:
     return head.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
 
 
+def write_card_rates(card: Path, table: Path) -> None:
+    """The card's file with the table as its `rates`, read back as a card (its rates of the card, on its SMs)."""
+    if not card.is_file():
+        raise SystemExit(f"record_floor_fixtures: no card {card.name}: write its facts with their provenance first "
+                         f"(docs/facts.md#a-card), then record its rates")
+    doc = json.loads(card.read_text())
+    doc["rates"] = json.loads(table.read_text())
+    text = json.dumps(doc, indent=1) + "\n"
+    facts.load(text, card.name)
+    card.write_text(text)
+
+
 def warpline(*argv: str) -> None:
     code = command.main(list(argv))
     if code:
@@ -67,11 +80,15 @@ def main(argv=None) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         table = Path(tmp) / "rates.json"
         subprocess.run([rates_bin, str(table), probe_commit(Path(checkout or "."))], check=True)
-        rates = floor.load_rates(table.read_text())
-        name = floor.slug(rates.device)
-        out = Path(a.out) if a.out else Path(checkout) / "tests" / "floor" / "fixtures" / name
-        out.mkdir(parents=True, exist_ok=True)
-        shutil.copy(table, out / "rates.json" if a.out else Path(checkout) / "warpline" / "rates" / f"{name}.json")
+        rates = facts.load_rates(table.read_text())
+        device = facts.slug(rates.device)
+        out = Path(a.out) if a.out else Path(checkout) / "tests" / "floor" / "fixtures" / device
+        if a.out:
+            out.mkdir(parents=True, exist_ok=True)
+            shutil.copy(table, out / "rates.json")
+        else:
+            write_card_rates(Path(checkout) / "warpline" / "facts" / "cards" / f"{device}.json", table)
+            out.mkdir(parents=True, exist_ok=True)
         metrics = sorted(set(floor.metrics()) | set(ELAPSED))
         os.environ["CUDA_HOME"] = str(Path(ncu).parent)
         for name, place in EXAMPLES.items():
@@ -84,7 +101,7 @@ def main(argv=None) -> int:
             shutil.copy(stamped / "run.manifest.json", here / "run.manifest.json")
             shutil.copy(profiled / "details.csv", here / "counters.csv")
             (here / "parameters.json").write_text(json.dumps({"ctas": rates.sms}) + "\n")
-        print(f"wrote {out}: the table and {', '.join(EXAMPLES)}; `bazel test //:floor_fixtures_{name}` holds "
+        print(f"wrote {out}: the table and {', '.join(EXAMPLES)}; `bazel test //:floor_fixtures_{device}` holds "
               f"the floor and the counters against them")
     return 0
 

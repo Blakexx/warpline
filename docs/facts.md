@@ -1,0 +1,106 @@
+# The hardware facts: architectures, cards and their rates, for any consumer
+
+`warpline/facts/` is the standard facts of GPU hardware as versioned JSON files with a schema, and the Python that reads them
+(`warpline.facts`). It is PUBLIC and GENERIC: it imports nothing of warpline, and warpline's own parts read it as any other
+consumer does: the floor prices a kernel's work at a card's rates ([the floor](floor.md)), the checker's step rules read a
+warpgroup's warps and a shared-memory wavefront's bytes (`warpline.checker.rules._steps`), and the checker's runner reads the
+registers' maximum (`warpline.checker.runner.listable`). Another project's code that needs the same numbers (a hardware
+descriptor that prices a design with the cost model the floor prices it with) reads them here, so both price with one set.
+
+| target | what |
+| --- | --- |
+| `@warpline//:facts` | the Python module and its files (`from warpline import facts`) |
+| `@warpline//:facts_files` | the files alone, for a consumer that reads the JSON itself |
+
+## The files
+
+```
+warpline/facts/schema.json                    the schema: the facts each kind of file states, the provenances, the rates' streams
+warpline/facts/architectures/<sm_XY>.json     an ARCHITECTURE: a compute capability's facts, whatever card has it
+warpline/facts/cards/<slug>.json              a CARD: a product's own facts, its architecture, and its measured RATES
+```
+
+Every file's `format` is `warpline-facts/1` (`warpline.facts.FORMAT`, from `warpline.facts.VERSION`), the schema's too: a
+change that breaks a reader of the files is a new version, and a reader refuses a version it does not know.
+
+A FACT is an integer with its provenance, exactly one of the schema's: `measured_by` (a measurement on the hardware: the
+program and its commit), `validated_by` (a check that holds the value where it is read), `documented_by` (the vendor's
+document) or `declared_by` (the author's own, with its reason):
+
+    "smem_per_sm": {"value": 233472, "documented_by": "CUDA C++ Programming Guide, ..., column 9.0 (228 KB)"}
+
+A file states every fact the schema requires of its kind and no fact the schema does not name; a fact marked `optional` may
+be absent where the hardware has no such part (`warpgroup_warps` on an architecture with no warpgroup MMA).
+
+### An architecture
+
+    {"format": "warpline-facts/1", "architecture": "sm_90", "facts": {"cc": {...}, "warp_size": {...}, ...}}
+
+| fact | unit | |
+| --- | --- | --- |
+| `cc` | major x 100 + minor x 10 | the compute capability as `__CUDA_ARCH__` spells it (900) |
+| `warp_size` | threads | |
+| `schedulers_per_sm` | warp schedulers | each issues one warp instruction a clock |
+| `regs_per_thread`, `regs_per_cta`, `regs_per_sm` | 32-bit registers | a thread's maximum, a CTA's, the register file's |
+| `max_threads_per_cta`, `max_threads_per_sm` | threads | |
+| `max_ctas_per_sm` | CTAs | resident at once |
+| `smem_per_sm`, `smem_per_cta_optin` | bytes | an SM's shared memory, a CTA's opt-in maximum |
+| `shared_banks`, `shared_bank_bytes` | banks, bytes | a wavefront moves a word from each bank |
+| `warpgroup_warps` (optional) | warps | a warpgroup's, which issues one warpgroup MMA together |
+
+The architecture is named without a feature suffix: `sm_90a` and `sm_90` are one hardware, the suffix a build's
+(`warpline.facts.architecture` drops it). Shipped: `sm_80`, `sm_86`, `sm_90`, each from the CUDA C++ Programming Guide's
+table of technical specifications per compute capability (and the PTX ISA for the warpgroup).
+
+<a id="a-card"></a>
+
+### A card
+
+    {"format": "warpline-facts/1", "card": "NVIDIA H100 80GB HBM3", "architecture": "sm_90",
+     "facts": {"sm_count": {"value": 132, "measured_by": "..."}, "l2_bytes": {"value": 52428800, "documented_by": "..."}},
+     "rates": {"format": "warpline-rates/1", "device": "NVIDIA H100 80GB HBM3", "sms": 132, ...}}
+
+`card` is the device's name as the driver reports it; the file's name is its SLUG, the name past the vendor's word, lower
+case, `-` between words (`warpline.facts.slug`: `h100-80gb-hbm3`). Its facts are the product's own (`sm_count`, and
+`l2_bytes` where stated), its `architecture` names an architecture file whose facts it has as well (`card["warp_size"]`),
+and its `rates`, where measured, are its RATES TABLE ([below](#the-rates)): the table's device must be the card's and its SMs
+the card's `sm_count`. A card's facts are written by hand with their provenance; the probes measure its rates
+(`bazel run //:record_floor_fixtures` writes them into the card's file, [the floor](floor.md#the-fixtures)). Shipped:
+`h100-80gb-hbm3`, its rates measured by the probes at their commit.
+
+<a id="the-rates"></a>
+
+### The rates
+
+A RATES TABLE, `warpline-rates/1` (`warpline.facts.RATES_FORMAT`), is what the probes write on a card (`probes/rates.cu`) and
+the form a card's `rates` takes, and a user's own table of their card: its `device`, `sms`, `clock_ghz`, `source` (`measured`,
+the card and the probe's commit; or `spec`, the sheet it was written from) and its rows, a row a STREAM. The streams are the
+schema's (the streams of `schema.json`'s rates), each with the quantities of work it covers and its SCOPE: `device` (HBM and the
+L2, every SM's at once, timed at its row's own clock) or `sm` (shared memory, the tensor pipe, the issue: an SM's own, in
+cycles at the table's clock). What a row means and how the floor prices with it is [the floor's](floor.md#the-rates-warpline-rates1).
+
+## Reading them
+
+```python
+from warpline import facts
+
+facts.architecture("sm_90a")["smem_per_sm"]        # 233472: a fact's value; a feature suffix names its architecture
+facts.architecture("sm_80").get("warpgroup_warps")  # None: an optional fact not stated ([] refuses it)
+h100 = facts.card("h100-80gb-hbm3")                 # by slug, or by the device's name
+h100["sm_count"], h100["warp_size"]                 # the card's own fact, its architecture's
+facts.rates_of("h100-80gb-hbm3")                    # a shipped card's rates; or a file: a rates table, or a card's file
+facts.common("regs_per_thread")                     # 255: a fact every shipped architecture states alike
+```
+
+`warpline.facts.SCHEMA` is the schema read (each kind's facts with unit and doc, the provenances, the streams); `load(text)`
+reads an architecture's or a card's file, `load_rates(text)` a rates table, each validated, a refusal `FactsError` naming what
+is wrong. `architectures()` and `cards()` list the shipped files by name. The floor's `--rates` is `facts.rates_of`.
+
+## Adding hardware
+
+An architecture is a file under `architectures/` stating every required fact with its provenance; a card is a file under
+`cards/` naming its architecture, stating its facts, and holding its rates once the probes have measured them. A fact the
+schema lacks is added to `schema.json` first (its name, unit and doc, `optional` where some hardware has no such part), in a
+change that adds it to every file that must state it; a change that breaks a reader is `warpline-facts/2`.
+`tests/test_facts.py` (`//:test_facts`, in the gate) reads every shipped file against the schema and holds that the module
+imports nothing of warpline.

@@ -17,14 +17,17 @@ parts are given by the module that reads each input (docs/run-manifest.md).
 
 - THE RUN MANIFEST, `warpline-run-manifest/1`, one file a run of a kernel: the same shape where the meaning is the same.
   The place is the static manifest's (the demangled kernel name, given by the caller); its `figures` are the run's (the
-  recorder's `summary` of the record(s), and the profiler's `counters`: each metric it collected on the launch, by name, and
-  `instances`: an instanced metric's instances, by metric and the profiler's key), its
+  recorder's `summary` of the record(s) and their `twin`: the same kernel with its stamps compiled out, timed in the same
+  session, `plain` and `recorded` (a record's place among several, from 1, keys each record's); and the profiler's
+  `counters`: each metric it collected on the launch, by name, and `instances`: an instanced metric's instances, by metric and
+  the profiler's key), its
   `rules` the profile rules' findings; `said` says what was not run or not measured. A figure that was not measured is
   absent, never 0.
 
       {"format": "warpline-run-manifest/1", "said": ["note: waits not stamped for role consumer ..."],
        "places": [{"place": "sample::tile()", "kernel": true,
                    "figures": {"health": {...}, "launch": {...}, "window": {...}, "roles": {...},
+                               "twin": {"plain": 6500, "recorded": 6620},
                                "counters": {"dram__bytes_read.sum": 1107417088, "sass__inst_executed_per_opcode": 6301, ...},
                                "instances": {"sass__inst_executed_per_opcode": {"IMAD": 2048, "LDS": 1024, ...}}},
                    "rules": {"shared_wavefronts_excess": {...}}}]}
@@ -50,9 +53,11 @@ KEYS = ("source file and position", "nesting path")
 #: figures a bound may hold `exactly` (the lanes and roles a launch has, the stamps a ring dropped, the scopes whose launch
 #: edges the grid's span is over)
 STRUCTURAL = ("health/lanes", "health/roles", "health/dropped", "launch/scopes")
-#: the parts of a run's figures, in the file's order: the recorder's four, then the profiler's counters and its instanced
-#: metrics' instances
-RUN_PARTS = ("health", "launch", "window", "roles", "counters", "instances")
+#: the parts of a run's figures, in the file's order: the recorder's four and the records' twin, then the profiler's counters
+#: and its instanced metrics' instances
+RUN_PARTS = ("health", "launch", "window", "roles", "twin", "counters", "instances")
+#: the parts only a record gives: a run manifest that holds one is a STAMPED run's (`stamped`)
+RECORDED = ("health", "launch", "window", "roles")
 
 
 class ManifestError(ValueError):
@@ -165,8 +170,8 @@ def valid(figures, where: str) -> str | None:
 
 def valid_run(figures, where: str) -> str | None:
     """Why a run's figures read from a file are not figures (None where they are): an object of the parts `health`, `launch`,
-    `window`, `roles`, `counters` and `instances` (each absent where not measured), every figure a finite number, the structural ones
-    counts, and the only text the window's `anchor`."""
+    `window`, `roles`, `twin`, `counters` and `instances` (each absent where not measured), every figure a finite number, the
+    structural ones counts, the twin's times above 0 in pairs (`twins`), and the only text the window's `anchor`."""
     if not isinstance(figures, dict) or set(figures) - set(RUN_PARTS):
         return f"{where}: a run's figures are an object of {', '.join(RUN_PARTS)}"
     def walk(node, path):
@@ -185,7 +190,30 @@ def valid_run(figures, where: str) -> str | None:
     for part, node in figures.items():
         if (bad := walk(node, part)):
             return bad
+    if "twin" in figures and _pairs(figures["twin"]) is None:
+        return f"{where}: twin is {{plain, recorded}} (times above 0), or one such pair a record"
     return None
+
+
+def _pairs(node) -> dict[str, tuple[float, float]] | None:
+    """A twin part's pairs, by record (`""` for the one record's), or None where it is not pairs of times above 0."""
+    pair = lambda n: isinstance(n, dict) and set(n) == {"plain", "recorded"} and all(_number(v) and v > 0 for v in n.values())  # noqa: E731
+    if pair(node):
+        return {"": (node["plain"], node["recorded"])}
+    if isinstance(node, dict) and node and all(pair(v) for v in node.values()):
+        return {k: (v["plain"], v["recorded"]) for k, v in node.items()}
+    return None
+
+
+def stamped(place: Place) -> bool:
+    """Whether a run manifest's place is a stamped run's: its figures hold a part only a record gives (`RECORDED`)."""
+    return any(part in (place.figures or {}) for part in RECORDED)
+
+
+def twins(place: Place) -> dict[str, tuple[float, float]]:
+    """A run's twin, (plain, recorded) by record: `""` keys the one record's, a record's place among several (`"1"`, ...)
+    each of theirs; none where the run carries no twin."""
+    return _pairs((place.figures or {}).get("twin")) or {}
 
 
 def fields(place: Place) -> dict[str, int | float]:

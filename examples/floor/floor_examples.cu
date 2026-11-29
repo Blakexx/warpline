@@ -225,9 +225,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "floor_examples: no example %s\n", which.c_str());
     return 2;
   }
-  //: two plain launches to warm the clocks and the caches, then the stamped one inside the region
+  //: two plain launches to warm the clocks and the caches, the twin (the plain and the stamped launch timed in this session),
+  //: then the stamped one inside the region
   for (int i = 0; i < 2; ++i) launch(false);
   CK(cudaDeviceSynchronize());
+  const wl::run::Twin twin = wl::run::twin([&] { launch(false); }, [&] { launch(true); });
   rows.clear();
   {
     wl::run::Region region;
@@ -242,6 +244,7 @@ int main(int argc, char** argv) {
   rec.name(kMath, "math");
   rows.collect(rec, [&](uint32_t i) { return wl::host::Lane{"cta" + std::to_string(i), "warp0", role}; });
   rec.source("kernel", "examples/floor/floor_examples.cu " + which);
+  rec.twin(twin.plain, twin.recorded);
   //: the record goes to the run (`warpline run --stamps`), else to the path given, else nowhere (a profiled run's)
   if (!rec.write_to_run(which) && argc > 2) {
     rec.write(argv[2]);

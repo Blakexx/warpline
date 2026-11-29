@@ -35,11 +35,14 @@ A kernel's FLOOR is its lower bound on a card: its WORK, the design's model of a
 memory level, the compute the design requires) as a function of the cell, over a card's RATES, and the stream that binds
 ([the floor](docs/floor.md)). `python -m warpline floor my.kernels:work --rates h100-80gb-hbm3 --parameters cell.json --bound
 kernel.bound.json --factor 1.15` prints it and writes the bounds a run's manifests are judged by (`compare`): the time at most
-the floor times the factor and at least the floor, no phase that idles the binding stream, and each profiled counter (DRAM's
+the floor times the factor and at least the floor, no phase that idles the binding stream, every stamped run within its
+tolerance of its plain twin (the same kernel with its stamps compiled out, timed in the same session), and each profiled counter (DRAM's
 and the L2's bytes, the shared memory's, the tensor pipe's and every issued instruction) within its band about the work's
 count, so a wrong work function is refused on every profiled run. The work is a Python function (`module.path:function`,
-the cell in, a `warpline-work/1` object out) or that object's file. The rates are a descriptor: warpline ships the measured
-tables of well-known cards (`warpline/rates/`, by name: `--rates h100-80gb-hbm3`), and a user keeps their own: the probe
+the cell in, a `warpline-work/1` object out) or that object's file. The rates are a table of the HARDWARE FACTS, a public
+module of its own (`warpline/facts/`, `@warpline//:facts`, [the facts](docs/facts.md)): the standard facts of architectures
+and cards, versioned, with a schema, which warpline's floor and checker read as any consumer does; it ships the measured
+tables of well-known cards (each card's `rates`, by name: `--rates h100-80gb-hbm3`), and a user keeps their own: the probe
 measures the card it runs on, every row checked exactly, built by the consuming workspace's own CUDA toolchain
 (`bazel run @warpline//probes:rates -- rates.json COMMIT`); a table hand-written from a spec sheet says so (`source`) and
 is a looser lower bound. `bazel run //:record_floor_fixtures` records, on a card, the runs the floor's tests hold it against.
@@ -353,9 +356,8 @@ machine's is never detected (`.bazelrc`).
 
 ## Not built yet
 
-A run's twin measured (the merge reads a `twin` it is given; `warpline run` runs the one command it is handed), a card's
-capacity descriptor beyond its rates table ([the floor](docs/floor.md)), a model that predicts a kernel's timeline (the
-floor is a lower bound, and predicts nothing), the inferred basis for the work between stamps, a simulator.
+A model that predicts a kernel's timeline (the floor is a lower bound, and predicts nothing), the inferred basis for the work
+between stamps, a simulator.
 
 ## License
 

@@ -5,12 +5,15 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from ...facts import architecture
 from ..model import StepRegion
 
+#: the architecture of the warpgroup MMA (wgmma), whose steps these are (`warpline.facts`)
+_STEPS_ARCH = architecture("sm_90")
 #: a warpgroup's warps: a shared load or store between two steps is executed by each of them
-WARPS = 4
-#: the bytes one wavefront of the shared-memory port moves
-WAVEFRONT = 128
+WARPS = _STEPS_ARCH["warpgroup_warps"]
+#: the bytes one wavefront of the shared-memory port moves: a word from each bank
+WAVEFRONT = _STEPS_ARCH["shared_banks"] * _STEPS_ARCH["shared_bank_bytes"]
 
 
 @dataclass(frozen=True)

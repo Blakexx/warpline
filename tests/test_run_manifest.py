@@ -45,9 +45,11 @@ class Files(unittest.TestCase):
     def path(self, name):
         return os.path.join(self.dir.name, name)
 
-    def record(self, name="run.json", **kw):
+    def record(self, name="run.json", twin=None, **kw):
         path = self.path(name)
-        record.dump(stamped_run(**kw), path)
+        rec = stamped_run(**kw)
+        rec.twin = twin
+        record.dump(rec, path)
         return path
 
     def write(self, name, doc):
@@ -93,7 +95,8 @@ class Writing(Files):
         self.assertEqual(list(producer["waits"]["by_barrier"]), ["ack"])
         self.assertAlmostEqual(producer["work"], 710)
         self.assertAlmostEqual(f["roles"]["consumer"]["work"], 900)
-        self.assertEqual(m.said, ("note: profile rules not run (no --profile)",))
+        self.assertEqual(m.said, ("note: no twin: the record carries no plain twin (two times above 0): the run is not checked "
+                                  "against its plain kernel", "note: profile rules not run (no --profile)"))
         fields = manifest.fields(place)
         self.assertIn("roles/producer/phases/load/cycles", fields)
         self.assertNotIn("window/anchor", fields)                            # a note, never a field
@@ -241,6 +244,24 @@ class Writing(Files):
         self.assertNotIn("cycles_se", roles["consumer"]["waits"])        # several records give no standard error
         self.assertIn("note: the waits of role consumer come from several records: no standard error of them", m.said)
         self.assertNotIn("a.json", text)
+
+    def test_the_records_twin_is_carried_every_records_or_none(self):
+        m, _ = self.run_manifest("--record", self.record(twin={"plain": 12000, "recorded": 12150}))
+        self.assertEqual(m.places[0].figures["twin"], {"plain": 12000, "recorded": 12150})
+        self.assertEqual(list(m.places[0].figures), ["health", "launch", "window", "roles", "twin"])
+        self.assertTrue(manifest.stamped(m.places[0]))
+        self.assertNotIn("twin", " ".join(m.said))
+        a = self.record("a.json", twin={"plain": 100, "recorded": 101}, waits=("producer",))
+        b = self.record("b.json", twin={"plain": 100, "recorded": 103}, waits=("consumer",))
+        m, _ = self.run_manifest("--record", a, "--record", b)
+        self.assertEqual(manifest.twins(m.places[0]), {"1": (100, 101), "2": (100, 103)})
+        c = self.record("c.json", waits=("consumer",))
+        m, _ = self.run_manifest("--record", a, "--record", c)
+        self.assertNotIn("twin", m.places[0].figures)
+        self.assertIn("note: no twin: record 2 of 2 carries no plain twin (two times above 0): the run is not checked against "
+                      "its plain kernel", m.said)
+        bad = self.record("bad.json", twin={"plain": 0, "recorded": 5})
+        self.assertNotIn("twin", self.run_manifest("--record", bad)[0].places[0].figures)
 
     def test_the_text_lists_every_field_and_the_lines_said(self):
         out = self.path("run.txt")

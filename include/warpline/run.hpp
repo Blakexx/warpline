@@ -11,6 +11,9 @@
 //               its end synchronizes and calls cudaProfilerStop. `warpline run --profile` runs the task under Nsight
 //               Compute with `--profile-from-start off`, so the kernels launched inside a region are profiled and no other.
 //               Outside a profiler both calls do nothing.
+//   twin(plain, stamped, n)  THE TWIN: the plain variant's time and the stamped one's in this session, for Record::twin, so a
+//               stamped run is judged against its plain kernel (the `twin` check, docs/checker.md): `n` rounds of one plain
+//               launch then one stamped, each timed by events, each variant's best round, in nanoseconds.
 //
 // What a user writes (examples/two_roles.cu is a whole program):
 //
@@ -24,6 +27,9 @@
 //   rec.barrier("full", 1);
 //   rows.collect(rec, [](uint32_t i) { return warpline::host::Lane{"cta" + std::to_string(i / 2),
 //                                                                  "warp" + std::to_string(i % 2), "producer"}; });
+//   const auto t = warpline::run::twin([&] { my_kernel<false><<<grid, block>>>(rows.device(), args); },
+//                                      [&] { my_kernel<true><<<grid, block>>>(rows.device(), args); });
+//   rec.twin(t.plain, t.recorded);                                 // outside the region, before the rows are cleared
 //   rec.write_to_run("tile");                                      // under `warpline run --stamps`: DIR/records/tile.record.json
 //
 // and runs it as `warpline run --stamps --profile SourceCounters --place 'ns::my_kernel()' -o DIR -- ./task args`.
@@ -31,8 +37,10 @@
 // A CUDA call that fails throws std::runtime_error naming the call. A Region left by an exception still stops the capture
 // (its destructor), and says on stderr what failed there, since a destructor cannot throw.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -118,6 +126,46 @@ class Region {
  private:
   bool open_ = true;
 };
+
+// The plain and the stamped variant's times of one session, in nanoseconds (Record::twin's two).
+struct Twin {
+  double plain = 0, recorded = 0;
+};
+
+// `n` rounds, each one launch of `plain` then one of `stamped` (the user's callables, each launching the kernel alone),
+// alternated so both meet the same clocks and caches; each timed by two events, each variant's best round. A stamped launch
+// writes the stamp buffer: take the twin before the recorded launch's `Rows::clear`.
+template <typename Plain, typename Stamped>
+Twin twin(Plain plain, Stamped stamped, int n = 5) {
+  struct Events {
+    cudaEvent_t start = nullptr, stop = nullptr;
+    Events() {
+      check(cudaEventCreate(&start), "cudaEventCreate");
+      check(cudaEventCreate(&stop), "cudaEventCreate");
+    }
+    ~Events() {
+      cudaEventDestroy(start);
+      cudaEventDestroy(stop);
+    }
+  } e;
+  const auto time = [&](auto& launch) {
+    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+    check(cudaEventRecord(e.start), "cudaEventRecord");
+    launch();
+    check(cudaGetLastError(), "a twin's launch");
+    check(cudaEventRecord(e.stop), "cudaEventRecord");
+    check(cudaEventSynchronize(e.stop), "cudaEventSynchronize");
+    float ms = 0;
+    check(cudaEventElapsedTime(&ms, e.start, e.stop), "cudaEventElapsedTime");
+    return 1e6 * static_cast<double>(ms);
+  };
+  Twin best{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
+  for (int i = 0; i < n; ++i) {
+    best.plain = std::min(best.plain, time(plain));
+    best.recorded = std::min(best.recorded, time(stamped));
+  }
+  return best;
+}
 
 }  // namespace run
 }  // namespace warpline

@@ -384,6 +384,25 @@ def run_figures(d: dict) -> RunPart:
     return RunPart(figures=out, said=tuple(said))
 
 
+def twin_figures(recs: list[Record]) -> tuple[dict | None, tuple[str, ...]]:
+    """What the records give a run manifest of their TWIN (docs/run-manifest.md): each record's `twin` (the same kernel with
+    its stamps compiled out, timed in the same session), `{"plain", "recorded"}` for one record, by its place among several
+    (`"1"`, ...); every record's or none, a line naming a record without one (two times above 0), so a run is never judged
+    on part of its records' twins."""
+    def pair(r: Record):
+        tw = r.twin or {}
+        p, q = tw.get("plain"), tw.get("recorded")
+        good = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in (p, q))
+        return {"plain": p, "recorded": q} if good else None
+    pairs = [pair(r) for r in recs]
+    missing = [str(i + 1) for i, x in enumerate(pairs) if x is None]
+    if missing:
+        which = "the record carries" if len(recs) == 1 else f"record {', '.join(missing)} of {len(recs)} carries"
+        return None, (f"note: no twin: {which} no plain twin (two times above 0): the run is not checked against its plain "
+                      f"kernel",)
+    return (pairs[0] if len(recs) == 1 else {str(i + 1): x for i, x in enumerate(pairs)}), ()
+
+
 # ------------------------------------------------------------------------------------------------ text
 
 def _c(x: float) -> str:

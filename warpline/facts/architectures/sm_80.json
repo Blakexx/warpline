@@ -1,0 +1,16 @@
+{"format": "warpline-facts/1", "architecture": "sm_80",
+ "facts": {
+  "cc": {"value": 800, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities: sm_80 is compute capability 8.0"},
+  "warp_size": {"value": 32, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0"},
+  "schedulers_per_sm": {"value": 4, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Compute Capability 8.x, Architecture: an SM has four warp schedulers"},
+  "regs_per_thread": {"value": 255, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0"},
+  "regs_per_cta": {"value": 65536, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0"},
+  "regs_per_sm": {"value": 65536, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0"},
+  "max_threads_per_cta": {"value": 1024, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0"},
+  "max_threads_per_sm": {"value": 2048, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0"},
+  "max_ctas_per_sm": {"value": 32, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0"},
+  "smem_per_sm": {"value": 167936, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0 (164 KB)"},
+  "smem_per_cta_optin": {"value": 166912, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Technical Specifications per Compute Capability, column 8.0 (163 KB)"},
+  "shared_banks": {"value": 32, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Shared Memory: 32 banks, successive 32-bit words in successive banks"},
+  "shared_bank_bytes": {"value": 4, "documented_by": "CUDA C++ Programming Guide, Compute Capabilities, Shared Memory: 32 banks, successive 32-bit words in successive banks"}
+ }}

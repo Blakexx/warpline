@@ -58,7 +58,9 @@ starts, a wait begins or ends, an arrival happens.
   same run), recorded at steady state, in a run whose coarse stamps are the same in every run.
 - CHECK EACH RUN AGAINST THE PLAIN KERNEL: the variant set (`python -m warpline set`), with the stamps compiled out, is the
   yardstick. A run whose window is more than the tolerance over the plain one is flagged, not trusted. Put the pair in
-  the record's `twin` (`Record::twin(plain, recorded)`).
+  the record's `twin` (`Record::twin(plain, recorded)`; `warpline::run::twin(plain, stamped)` times the two launches in one
+  session, include/warpline/run.hpp). A run manifest carries it, and the `twin` check the floor writes refuses a stamped run
+  that is more than its tolerance from its plain twin, or that carries none ([the floor](floor.md#the-twin-check)).
 - READ THE RUNS TOGETHER: a record that stamps one barrier's waits says nothing of a role's waits elsewhere, so
   `summary` on it prints "waits: not stamped in this record" for a role that has none stamped, shows no work for it and
   names no longest chain. Take one detail a run, then `python -m warpline summary A.json B.json C.json`: the runs' windows

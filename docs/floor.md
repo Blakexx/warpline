@@ -5,18 +5,21 @@ and the stream that binds. It predicts nothing: it is a lower bound, and a proje
 
 - the kernel's WORK, a function of the CELL (the sizes and names that pick the kernel's instance) to its resource use, by
   phase and by stream (`warpline-work/1`, [the work function](#the-work-function));
-- the card's RATES, a descriptor (`warpline-rates/1`): measured by the probes on the card ([the probes](#the-probes)), one
-  of the descriptors warpline ships ([the rates](#the-rates-warpline-rates1)), or hand-written from a spec sheet;
+- the card's RATES, a table (`warpline-rates/1`, [the hardware facts](facts.md)' form): measured by the probes on the card
+  ([the probes](#the-probes)), a card's whose facts warpline ships ([the rates](#the-rates-warpline-rates1)), or
+  hand-written from a spec sheet;
 - the CELL itself: `--parameters cell.json` (a JSON object) and `--param NAME=VALUE` (a number where it reads as one).
 
 ```
 python -m warpline floor my.kernels:work --rates h100-80gb-hbm3 --parameters cell.json [-o FILE]   # the floor, by phase
 python -m warpline floor kernel.work.json --rates card.rates.json --param ctas=132 \
-    --bound kernel.bound.json --factor 1.15 [--tolerance 0.05] [--kernel REGEX] [--figure launch/grid_ns]  # and its bounds
+    --bound kernel.bound.json --factor 1.15 [--tolerance 0.05] [--twin-tolerance 0.05] [--kernel REGEX] \
+    [--figure launch/grid_ns]                                                                     # and its bounds
 python -m warpline compare stamped.run.manifest.json profiled.run.manifest.json --declare kernel.bound.json  # a run judged
 ```
 
-The code is the common part's `warpline/floor.py` ([the two modules](modules.md)); it reads neither module. The bounds it
+The code is the common part's `warpline/floor.py` ([the two modules](modules.md)); it reads neither module, and reads the
+rates through the hardware facts (`warpline/facts/`) as any consumer does. The bounds it
 writes are judged by the common checkers (`warpline/checkers.py`) over a run's manifests ([the run manifest](run-manifest.md)):
 the time on a stamped run's, the counters on a profiled run's. The gate is FLOOR, then BOUND, then CHECK, and it closes a
 loop: the floor is priced from the work, and the work is held against what the hardware counted, so a work function that
@@ -86,10 +89,12 @@ THE SOURCE says where the rates come from, and a floor prints it: `measured`, wi
 hand-written from a card's published peaks: a valid lower bound, looser than a measured one (a stream reaches less than its
 peak). A table without a source is refused.
 
-THE SHIPPED DESCRIPTORS: warpline ships the measured tables of well-known cards as package data, `warpline/rates/<name>.json`,
-the name the device's past the vendor's word (`warpline.floor.slug`): `h100-80gb-hbm3`, the first. `--rates` takes a file or
-a shipped descriptor's name or its device's (`--rates h100-80gb-hbm3`, `--rates "NVIDIA H100 80GB HBM3"`;
-`warpline.floor.rates_of`). A user keeps their own descriptors, the probe's tables of their cards, as files.
+THE TABLE'S FORM IS THE HARDWARE FACTS' ([the facts](facts.md)): `warpline.facts` reads and validates it (`load_rates`), its
+streams, what each covers and its scope are the facts' schema, and the measured tables of well-known cards ship there as
+each card's `rates` (`warpline/facts/cards/<name>.json`, the name the device's past the vendor's word, `facts.slug`:
+`h100-80gb-hbm3`, the first). `--rates` takes a rates table's file, a card's facts file, or a shipped card's name or its
+device's (`--rates h100-80gb-hbm3`, `--rates "NVIDIA H100 80GB HBM3"`; `warpline.facts.rates_of`). A user keeps their own
+tables, the probe's of their cards, as files.
 
 A ROW prices one STREAM: `rate` is the stream's work a cycle an SM (bytes, MMA instructions, warp instructions), measured on
 `sms` SMs at `clock_ghz` (each the table's where absent). The streams and the work each covers:
@@ -181,6 +186,7 @@ judged by:
 | `bound` `at_most` floor x F | the target, on `--figure` |
 | `bound` `at_least` floor | a run under its floor refutes the rates or the work declared |
 | `idle` | every measured phase is one the binding stream's family is busy in, or declared serial |
+| `twin`, `tolerance` T | every stamped run is within T of its plain twin ([the twin](#the-twin-check)) |
 | `bound` on `counters/<metric>`, `at_most` and `at_least` | each counted stream within its band ([the counters](#the-counters)) |
 
 `--figure` is `launch/grid_ns` (default: every scope's launch at once, the span the work declared is the launch's),
@@ -202,18 +208,35 @@ phase's `start` in its role's own window only), so the overlap is the declaratio
 start on the scope's one window (`roles/<role>/phases/<phase>/start`, the roles' windows aligned on one anchor) would let the
 check refuse a declared overlap that did not happen.
 
+<a id="the-twin-check"></a>
+
+THE TWIN CHECK (`check: "twin"`, `warpline/checkers.py`; `--twin-tolerance T`, default 0.05): a stamped run's launch and
+phases judge the floor only where the stamps left the kernel as it is. Every judged stamped run is timed beside its PLAIN
+TWIN, the same kernel with its stamps compiled out, in the same session (the record's `twin`, `Record::twin(plain,
+recorded)`; `warpline::run::twin` times both, [the run layer](run-layer.md)), and its run manifest carries the pair
+(`twin/plain`, `twin/recorded`, [the run manifest](run-manifest.md#the-twin)). The check refuses a stamped run manifest whose
+recorded/plain is more than T from 1, a stamped one with no twin (unchecked is never passing) and a kernel with no stamped run
+manifest; a profiled run's manifest is not stamped and is not judged by it:
+
+    my::kernel(...): twin: stamped run 1 of 1: recorded 1100 / plain 1000 = 1.1000, more than 0.05 from 1 (the stamps' cost: ...)
+      fix: the stamps distort the kernel: stamp less (coarse marks, one detail a run, docs/guide.md), or measure again ...
+
+The default is the coarse stamps' cost, 3-4% of a window ([the guide](guide.md#5-coarse-first-then-one-detail-merged-on-anchors)):
+a run stamped in more detail is a detail run, read beside the coarse ones and not held to the floor.
+
 ## In the build graph
 
 `defs.bzl`'s `warpline_floor_bound` is the floor as a build action: the work (`work`, a declaration's file, or
-`work_function`, `module.path:function`, with the `deps` its module is in), the rates (a file: the project's own, or a shipped
-descriptor, `@warpline//:warpline/rates/h100-80gb-hbm3.json`), the cell (`parameters`, a JSON file, and `params`, a name to
-a value's text), the project's `factor`, the counters' `tolerance` and the `figure`; its default output is the declarations
+`work_function`, `module.path:function`, with the `deps` its module is in), the rates (a file: the project's own table, or a
+shipped card's facts, `@warpline//:warpline/facts/cards/h100-80gb-hbm3.json`), the cell (`parameters`, a JSON file, and
+`params`, a name to a value's text), the project's `factor`, the counters' `tolerance`, the twin's `twin_tolerance` and the
+`figure`; its default output is the declarations
 file, and its output group `floor` the floor's text. A project's gate is then the action and `defs.bzl`'s
 `warpline_compare_test` over the kernel's run manifests, stamped and profiled, with no number copied by hand:
 
     load("@warpline//:defs.bzl", "warpline_compare_test", "warpline_floor_bound")
     warpline_floor_bound(name = "tile_bound", work_function = "my.kernels:tile_work", deps = [":kernels"],
-                         rates = "@warpline//:warpline/rates/h100-80gb-hbm3.json", params = {"n": "10"}, factor = "1.15")
+                         rates = "@warpline//:warpline/facts/cards/h100-80gb-hbm3.json", params = {"n": "10"}, factor = "1.15")
     warpline_compare_test(name = "tile_floor", manifests = ["tile.stamped.run.manifest.json",
                                                            "tile.profiled.run.manifest.json"], declare = ":tile_bound")
 
@@ -272,9 +295,10 @@ to. Dev only, as the fixtures are: a workspace that depends on warpline never bu
 
 The tests hold the floor against runs recorded once on a card: `tests/floor/fixtures/<device>/` holds, an example each, a
 stamped run's manifest, a profiled run's counters (the details page) and the launch's parameters; the card's probes' table is
-its shipped descriptor, `warpline/rates/<device>.json`.
+its shipped rates, the `rates` of `warpline/facts/cards/<device>.json` (the card's facts are written by hand with their
+provenance, so a card with no file is refused until they are, [the facts](facts.md#a-card)).
 
-    bazel run //:record_floor_fixtures            # on a card; writes the checkout's descriptor and fixtures
+    bazel run //:record_floor_fixtures            # on a card; writes the checkout's card rates and fixtures
 
 It needs a GPU, the profiler's counters granted to the user (Nsight Compute: `NVreg_RestrictProfilingToAdminUsers=0`, or
 root) and the pinned Nsight Compute (`@nsight_compute`, fetched by the target). It runs the probes once (the probe's commit
@@ -291,4 +315,7 @@ floor names is the one the counters show (the binding row's family leads the cou
 run's elapsed cycles), that a deliberately wrong work (HBM's read halved or doubled, the issue left out, the shared read
 doubled) is refused naming its stream, and that the `serial` example without its declaration is refused by the idle check.
 The H100's runs predate two counted metrics (`lts__t_sectors_srcunit_tex.sum`, `sm__inst_executed_pipe_tensor_op_imma.sum`):
-the test holds that exactly those are missing until the card is recorded again.
+the test holds that exactly those are missing until the card is recorded again. They predate the twin too (each example now
+times its plain and stamped launch, `warpline::run::twin`, and records the pair): the floor's twin check is left out of the
+held declarations while `UNTWINNED` says so, and the test holds that flag to the fixtures (no run carries a twin) and that
+the check refuses them for it, so the next recording turns it on.

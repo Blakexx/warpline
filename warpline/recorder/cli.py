@@ -255,14 +255,17 @@ def cmd_summary(a) -> int:
 
 def give_figures(paths: list[str], place: str) -> RunPart:
     """`run-manifest --record`: the figures of the record(s) of one run, as `summary` computes them (`digest`, or `digest_many`
-    for several, with their defaults), with the lines on what was not measured (`summary.run_figures`)."""
+    for several, with their defaults), and their twin, with the lines on what was not measured (`summary.run_figures`,
+    `summary.twin_figures`)."""
     try:
         recs = [load(p) for p in paths]
         d = summary.digest(recs[0]) if len(recs) == 1 else \
             summary.digest_many([(f"record {i + 1}", r) for i, r in enumerate(recs)])
     except (RecordError, summary.SummaryError, window.WindowError) as e:
         raise InputError(str(e)) from e
-    return summary.run_figures(d)
+    part = summary.run_figures(d)
+    twin, said = summary.twin_figures(recs)
+    return RunPart(figures={**part.figures, **({"twin": twin} if twin else {})}, said=(*part.said, *said))
 
 
 #: what the recorder gives a run manifest (`warpline/cli.py`)

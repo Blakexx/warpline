@@ -9,7 +9,8 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
       {"kernel": "^k\\\\(", "check": "waive", "fields": "loops/.*/class/.*", "reason": "too noisy to hold"},
       {"kernel": "^void k<1>\\\\(", "check": "present", "exactly": 1, "reason": "the build carries this instance"},
       {"kernel": "^k\\\\(", "check": "idle", "stream": "hbm", "busy": ["producer/load", "consumer/mma"],
-       "serial": {"consumer/epilogue": "..."}, "reason": "..."}],
+       "serial": {"consumer/epilogue": "..."}, "reason": "..."},
+      {"kernel": "^k\\\\(", "check": "twin", "tolerance": 0.05, "reason": "..."}],
      "coverage": true, "strict": true}
 
 - `violations` is `declare.judge`: the rule counts against `allow`, else the rule's default. An entry with a `rule` and no
@@ -32,6 +33,12 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
   declared (`floor.declarations`, docs/floor.md): no phase idles the binding stream, over the DECLARED overlap (a run
   manifest's phases carry no start on one frame, so whether two roles' phases ran at once is not measured here). It covers
   no field.
+- `twin`: every STAMPED run manifest of the kernels `kernel` matches (one holding a record's figures, `manifest.RECORDED`)
+  carries its plain twin (`twin/plain` and `twin/recorded`, or `twin/<record>/...` for each of several records: the same
+  kernel with its stamps compiled out, timed in the same session) and each twin's recorded/plain is within `tolerance` of 1:
+  a stamped run that much slower (or faster) than its plain twin is another kernel, and its figures judge nothing. A
+  stamped run with no twin is refused (unchecked is never passing), and so is a kernel with no stamped run manifest. It
+  covers the twin's fields. The floor writes it (`floor.declarations`, docs/floor.md).
 - `strict` (true, a top-level key; absent is off): a `violations` declaration that allows findings (`allow` above 0, of a rule
   that is no bound rule) where no place it names has one is refused: the declarations say only what is so.
 - `coverage` (true, a top-level key; absent is off): every numeric field of a kernel's manifest, the rule counts included, must
@@ -53,9 +60,11 @@ from dataclasses import dataclass
 
 from . import manifest as manifest_mod
 
-KINDS = ("violations", "bound", "hash", "waive", "present", "idle")
+KINDS = ("violations", "bound", "hash", "waive", "present", "idle", "twin")
 #: a run manifest's phase field: `roles/<role>/phases/<phase>/cycles` (a phase a window holds twice is `<phase>#2`)
 _PHASE = re.compile(r"^roles/([^/]+)/phases/([^/]+?)(?:#\d+)?/cycles$")
+#: a run manifest's twin field (`manifest.twins`), what a twin check covers
+_TWIN = re.compile(r"twin/(?:[^/]+/)?(?:plain|recorded)")
 _COMPARISONS = {"at_most": (lambda v, w: v <= w, "at most"), "at_least": (lambda v, w: v >= w, "at least"),
                 "exactly": (lambda v, w: v == w, "exactly")}
 
@@ -109,6 +118,14 @@ class Idle:
 
 
 @dataclass(frozen=True)
+class Twin:
+    """Every stamped run of the kernel within `tolerance` of its plain twin (recorded/plain of 1)."""
+    kernel: re.Pattern
+    tolerance: float
+    reason: str
+
+
+@dataclass(frozen=True)
 class Checks:
     """The checkers a declarations file names besides `violations`, and whether coverage and strictness are on."""
     bounds: tuple[Bound, ...] = ()
@@ -118,6 +135,7 @@ class Checks:
     presences: tuple[Presence, ...] = ()
     strict: bool = False
     idles: tuple[Idle, ...] = ()
+    twins: tuple[Twin, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -164,7 +182,7 @@ def _comparison(entry: dict, i: int, kind: str, count: bool) -> tuple[str, int |
 
 
 def load(text: str) -> Checks:
-    """The checkers of a declarations text: its `bound`, `hash`, `waive`, `present` and `idle` entries and its `coverage` and
+    """The checkers of a declarations text: its `bound`, `hash`, `waive`, `present`, `idle` and `twin` entries and its `coverage` and
     `strict` flags. The entries of `violations` (`declare.load_declarations`) are not read here. An unknown `check`, a missing argument
     or reason, a bound or a presence with none or two comparisons, a value that is not a number 0 or more (a count for `exactly`
     and for a presence), or a regex that does not compile is an error."""
@@ -178,7 +196,7 @@ def load(text: str) -> Checks:
         raise CheckerError('"coverage" must be true or false')
     if not isinstance(strict, bool):
         raise CheckerError('"strict" must be true or false')
-    bounds, hashes, waivers, presences, idles = [], [], [], [], []
+    bounds, hashes, waivers, presences, idles, twins = [], [], [], [], [], []
     for i, entry in enumerate(entries):
         kind = entry.get("check", "violations") if isinstance(entry, dict) else None
         if kind not in KINDS:
@@ -201,9 +219,14 @@ def load(text: str) -> Checks:
             hashes.append(Hash(kernel, _pattern(entry, "fields", i), expected.strip(), reason))
         elif kind == "idle":
             idles.append(_idle(entry, i, kernel, reason))
+        elif kind == "twin":
+            tolerance = entry.get("tolerance")
+            if not _value_ok("at_most", tolerance) or tolerance >= 1:
+                raise CheckerError(f"declaration {i}: a twin check's tolerance is a share of the plain twin's time, 0 to below 1")
+            twins.append(Twin(kernel, float(tolerance), reason))
         else:
             waivers.append(Waiver(kernel, _pattern(entry, "fields", i), reason))
-    return Checks(tuple(bounds), tuple(hashes), tuple(waivers), coverage, tuple(presences), strict, tuple(idles))
+    return Checks(tuple(bounds), tuple(hashes), tuple(waivers), coverage, tuple(presences), strict, tuple(idles), tuple(twins))
 
 
 def _idle(entry: dict, i: int, kernel: re.Pattern, reason: str) -> Idle:
@@ -314,7 +337,8 @@ def uncovered(manifests, checks: Checks, declarations) -> list[Refused]:
         bare = [p for p in found if not p.startswith("rules/")]
         covers = [*(b.figure for b in checks.bounds if b.kernel.search(name)),
                   *(h.fields for h in checks.hashes if h.kernel.search(name)),
-                  *(w.fields for w in checks.waivers if w.kernel.search(name))]
+                  *(w.fields for w in checks.waivers if w.kernel.search(name)),
+                  *(_TWIN for c in checks.twins if c.kernel.search(name))]
         missing = [p for p in bare if not any(c.fullmatch(p) for c in covers)]
         for place in places:
             for rule, r in place.rules.items():
@@ -370,6 +394,35 @@ def judge_idles(manifests, idles: tuple[Idle, ...]) -> list[Refused]:
     return out
 
 
+def judge_twins(manifests, twins: tuple[Twin, ...]) -> list[Refused]:
+    """Each stamped run manifest of a kernel a twin check names that carries no twin, each twin whose recorded/plain is more
+    than the tolerance from 1, and each kernel with no stamped run manifest."""
+    out = []
+    for c in twins:
+        for kernel, _, places in kernels(manifests):
+            if not c.kernel.search(kernel):
+                continue
+            stamped = [p for p in places if manifest_mod.stamped(p)]
+            if not stamped:
+                out.append(Refused(kernel, "twin", f"no stamped run manifest of the kernel: nothing to judge ({c.reason})"))
+            for n, place in enumerate(stamped, 1):
+                run = f"stamped run {n} of {len(stamped)}"
+                pairs = manifest_mod.twins(place)
+                if not pairs:
+                    out.append(Refused(kernel, "twin", f"{run} carries no plain twin: unchecked, never passing ({c.reason})",
+                                       ("fix: time the kernel with its stamps compiled out in the same session and give the "
+                                        "record its twin (`Record::twin(plain, recorded)`, `warpline::run::twin`)",)))
+                for record, (plain, recorded) in pairs.items():
+                    ratio = recorded / plain
+                    if abs(ratio - 1) > c.tolerance:
+                        which = run + (f", record {record}" if record else "")
+                        out.append(Refused(kernel, "twin", f"{which}: recorded {recorded:.6g} / plain {plain:.6g} = {ratio:.4f}, "
+                                                           f"more than {c.tolerance} from 1 ({c.reason})",
+                                           ("fix: the stamps distort the kernel: stamp less (coarse marks, one detail a run, "
+                                            "docs/guide.md), or measure again where the two times are noise",)))
+    return out
+
+
 def unshown(manifests, declarations) -> list[Refused]:
     """The strict check: each `violations` declaration that allows findings (`allow` above 0, of a rule no place holds as a bound
     rule) where no place of the manifests it names has one of the rule, refused by its pattern."""
@@ -393,14 +446,15 @@ def stale(checks: Checks, places: Iterable[str]) -> list[str]:
     places = list(places)
     return [f"note: the {kind} declaration for {d.kernel.pattern!r} names no kernel"
             for kind, group in (("bound", checks.bounds), ("hash", checks.hashes), ("waive", checks.waivers),
-                                ("idle", checks.idles)) for d in group
+                                ("idle", checks.idles), ("twin", checks.twins)) for d in group
             if not any(d.kernel.search(p) for p in places)]
 
 
 def judge(manifests, checks: Checks, declarations) -> list[Refused]:
-    """The refusals of the bounds, then the hashes, then the presences, then the idle checks, then (where on) coverage and
-    strictness, over one manifest or several judged as one."""
+    """The refusals of the bounds, then the hashes, then the presences, then the idle checks, then the twin checks, then
+    (where on) coverage and strictness, over one manifest or several judged as one."""
     return [*judge_bounds(manifests, checks.bounds), *judge_hashes(manifests, checks.hashes),
             *judge_presences(manifests, checks.presences), *judge_idles(manifests, checks.idles),
+            *judge_twins(manifests, checks.twins),
             *(uncovered(manifests, checks, declarations) if checks.coverage else []),
             *(unshown(manifests, declarations) if checks.strict else [])]

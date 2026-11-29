@@ -14,11 +14,12 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   the run manifest written there from them (`DIR/run.manifest.json`, by `run-manifest`'s code). At least one instrument; an
   instrument whose module is absent is refused by name.
 - `warpline floor <work> --rates FILE|DEVICE [--param NAME=VALUE]... [--parameters FILE] [--json] [-o FILE] [--bound FILE
-  --factor F [--tolerance T] [--kernel REGEX] [--figure launch/grid_ns|launch/ns|launch/cycles] [--reason TEXT]]`: a kernel's
+  --factor F [--tolerance T] [--twin-tolerance T] [--kernel REGEX] [--figure launch/grid_ns|launch/ns|launch/cycles] [--reason TEXT]]`: a kernel's
   FLOOR (`floor.py`, docs/floor.md), its work (a declaration's file, or a work function `module.path:function` called with
-  the cell the parameters make) over a card's rates (a file, or a shipped descriptor's name), by phase, the stream that binds
-  it and the counters it expects; with `--bound`, the declarations a run's manifests are judged by (`compare`): the time
-  and each counter, written to FILE.
+  the cell the parameters make) over a card's rates (a rates table's file, a card's facts file, or a shipped card's name:
+  `facts.rates_of`, docs/facts.md), by phase, the stream that binds it and the counters it expects; with `--bound`, the
+  declarations a run's manifests are judged by (`compare`): the time, each counter and every stamped run's twin, written to
+  FILE.
 
 A module gives what it can through its `cli`: `RUN_GIVES`, a flag of `run-manifest` to a function `(paths, place) ->
 manifest.RunPart` (the `SELECTED` input's also takes `launch`, `--launch I`); `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); and `rule_names(ledger)`, the rule
@@ -33,7 +34,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import checkers, declare, floor as floor_mod, manifest as manifest_mod, run as run_mod
+from . import checkers, declare, facts, floor as floor_mod, manifest as manifest_mod, run as run_mod
 
 HEADING = "common: a run of a task, its manifest, a kernel's floor, and manifests judged against the project's declarations"
 #: the inputs of the common verbs, each read by one module: a flag of an absent module is refused by name
@@ -47,7 +48,7 @@ NOT_GIVEN = {"--record": "note: no record given: the run's figures are not measu
 #: gives that launch's record)
 SELECTED = "--profile"
 _USER_ERRORS = (declare.DeclarationError, checkers.CheckerError, manifest_mod.ManifestError, manifest_mod.InputError,
-                run_mod.RunError, floor_mod.FloorError, OSError)
+                run_mod.RunError, floor_mod.FloorError, facts.FactsError, OSError)
 
 
 class _Refused(Exception):
@@ -215,14 +216,14 @@ def write_floor(a) -> int:
     try:
         cell = _given(a)
         work = floor_mod.work_of(a.work, cell)
-        result = floor_mod.floor(work, floor_mod.rates_of(a.rates), cell)
+        result = floor_mod.floor(work, facts.rates_of(a.rates), cell)
         if a.bound:
             kernel = a.kernel or work.kernel
             if not kernel:
                 raise floor_mod.FloorError("--bound needs the kernel's pattern: --kernel, or the declaration's `kernel`")
             if a.factor is None:
                 raise floor_mod.FloorError("--bound needs --factor, the project's (1.15: within 15% of the floor)")
-            decl = floor_mod.declarations(result, kernel, a.factor, a.figure, a.reason or "", a.tolerance)
+            decl = floor_mod.declarations(result, kernel, a.factor, a.figure, a.reason or "", a.tolerance, a.twin_tolerance)
             Path(a.bound).write_text(json.dumps(decl, indent=1) + "\n")
         text = json.dumps(floor_mod.to_data(result), indent=1) + "\n" if a.json else floor_mod.report(result)
         if a.out:
@@ -283,8 +284,8 @@ def register(sub) -> None:
     fl.add_argument("work", help="the kernel's work: a declaration's file (`warpline-work/1`, docs/floor.md), or a work "
                                  "function `module.path:function` called with the cell")
     fl.add_argument("--rates", metavar="FILE|DEVICE", required=True,
-                    help="the card's rates (`warpline-rates/1`: the probes' table), or a shipped descriptor's name "
-                         f"({', '.join(floor_mod.known_rates()) or 'none'})")
+                    help="the card's rates: a rates table's file (`warpline-rates/1`, the probes'), a card's facts file "
+                         f"(`warpline-facts/1` with its rates), or a shipped card's name ({', '.join(facts.cards()) or 'none'})")
     fl.add_argument("--param", metavar="NAME=VALUE", action="append", help="a field of the cell (a number where it reads as one)")
     fl.add_argument("--parameters", metavar="FILE", help="the cell, a JSON object (the --param fields after it)")
     fl.add_argument("--json", action="store_true", help="the floor as data")
@@ -294,6 +295,9 @@ def register(sub) -> None:
     fl.add_argument("--tolerance", type=float, default=floor_mod.TOLERANCE,
                     help="the counters' band, a share of the floor priced at each stream's rate "
                          f"(default {floor_mod.TOLERANCE})")
+    fl.add_argument("--twin-tolerance", type=float, default=floor_mod.TWIN,
+                    help="the twin's band: every stamped run's time within this share of its plain twin's "
+                         f"(default {floor_mod.TWIN})")
     fl.add_argument("--kernel", metavar="REGEX", help="the kernel the bound names (default: the declaration's `kernel`)")
     fl.add_argument("--figure", default="launch/grid_ns", choices=floor_mod.FIGURES,
                     help="the run manifest's figure the bound is on (default launch/grid_ns: every scope's launch at once)")

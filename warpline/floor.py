@@ -1,8 +1,9 @@
 """THE FLOOR: a kernel's lower bound from its work and a card's rates (docs/floor.md). The WORK is the design's model of a CTA
 as a black box, by phase: what crosses it at each memory level and the compute the design requires, a function of the cell
 (a work function `module:function`, `work_of`, or a declaration's file whose expressions read the cell's numbers). The RATES
-are a table the probes wrote on a card (`probes/`), or one hand-written from a spec, its `source` saying which; warpline
-ships the measured tables of well-known cards (`RATES_DIR`, `rates_of`). Nothing here predicts a time: a floor is what the
+are a table the probes wrote on a card (`probes/`), or one hand-written from a spec, its `source` saying which, read by the
+hardware facts (`warpline.facts`, docs/facts.md: the table's form, its streams and their scopes, and the shipped cards' measured
+tables, `facts.rates_of`). Nothing here predicts a time: a floor is what the
 work cannot take less than, each stream's work over its rate, and the stream that binds it; and the work is held against
 what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is refused on every profiled run.
 
@@ -27,11 +28,11 @@ what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is 
   `issue.<class>` (the unkeyed `issue` row prices the MMAs too: an MMA is a warp instruction issued); `rate` is the
   stream's work a cycle an SM (bytes, MMA instructions, warp instructions), measured on `sms`
   SMs (the table's by default) at `clock_ghz` (the SMs' clock during its probe; the table's by default). A quantity of work
-  is priced by every row whose stream covers it (`STREAMS`); a shared L2 quantity at footprint F by the shared row of the
+  is priced by every row whose stream covers it (the facts' schema, `covers`); a shared L2 quantity at footprint F by the shared row of the
   largest footprint at most F (a smaller footprint reads no slower). A row that covers two quantities (`hbm`, `shared`)
   prices their sum at the best of its own rate and its parts' (a copy streams slower than a read: a read priced at the
   copy's rate would be bounded too high). Work no row prices is refused: a stream with no probe is a gap, never a zero.
-- TWO KINDS OF STREAM. An SM's OWN (`shared`, `tensor`, `issue`): its rate is the SM's, so its time is in cycles, and in
+- TWO KINDS OF STREAM, the stream's `scope` in the facts' schema. An SM's OWN (`shared`, `tensor`, `issue`): its rate is the SM's, so its time is in cycles, and in
   nanoseconds at the table's `clock_ghz`, the highest clock the probes' SMs ran at. A DEVICE's (`hbm`, `l2`), every SM's at
   once: its rate times its row's own clock is the bytes a nanosecond the probe measured, and its nanoseconds are those.
   The nanoseconds hold for a run whose SMs' clock is at most the table's.
@@ -50,7 +51,9 @@ what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is 
   refutes the rates or the work declared), the kernel `present`, and the `idle` check: every phase the run manifest
   measures is one the binding stream's family is busy in, directly or by a declared overlap, or is declared serial; and THE
   COUNTERS' BOUNDS, each counted stream's metric on a profiled run's manifest (`counters/<metric>`) within its BAND about
-  the work's count, `tolerance` of the floor at the stream's rate (`expected`): above, UNDER-DECLARED; below, OVER-DECLARED.
+  the work's count, `tolerance` of the floor at the stream's rate (`expected`): above, UNDER-DECLARED; below, OVER-DECLARED;
+  and THE TWIN (`twin`): a stamped run manifest's time is within `twin` of its plain twin's (`checkers.py`), or its launch
+  and phases judge nothing (a stamped kernel that much slower or faster is another kernel).
 """
 from __future__ import annotations
 
@@ -63,17 +66,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .facts import SCHEMA, Rate, Rates
+
 WORK_FORMAT = "warpline-work/1"
-RATES_FORMAT = "warpline-rates/1"
-#: the streams a rate row may price, each with the quantities of work it covers (a quantity's key, below)
-STREAMS = {
-    "hbm.read": ("hbm.read",), "hbm.write": ("hbm.write",), "hbm": ("hbm.read", "hbm.write"),
-    "l2.own": ("l2.own",), "l2.shared": ("l2.shared",),
-    "shared.read": ("shared.read",), "shared.write": ("shared.write",), "shared": ("shared.read", "shared.write"),
-    "tensor": ("tensor",), "issue": ("issue",),
-}
-#: the DEVICE's streams, every SM's at once (their nanoseconds are their rows'); every other family is an SM's own
-DEVICE = ("hbm", "l2")
 #: the work a phase may declare, by kind
 WORK_KINDS = ("hbm", "l2", "shared", "tensor", "issue")
 #: an issue class: the checker's instruction class spelled as a manifest's `class/<name>` (`select/compare` -> `select_compare`)
@@ -83,12 +78,6 @@ FUNCTIONS = {"min": min, "max": max, "ceil": math.ceil, "floor": math.floor}
 _OPERATORS = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b,
               ast.Div: lambda a, b: a / b, ast.FloorDiv: lambda a, b: a // b, ast.Mod: lambda a, b: a % b,
               ast.Pow: lambda a, b: a ** b}
-#: a rates table's SOURCE: `measured` (the card it was measured on, and the probe's commit) or `spec` (hand-written from a spec
-#: sheet: a valid lower bound, looser than a measured one), with the fields each kind names
-SOURCES = {"measured": ("card", "probe"), "spec": ("from",)}
-#: THE SHIPPED DESCRIPTORS: rates tables measured on well-known cards, package data (`rates/<slug>.json`), which `--rates`
-#: takes by name
-RATES_DIR = Path(__file__).parent / "rates"
 #: a work function's name: `module.path:function`
 _FUNCTION = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$")
 #: the run figures a bound may be written on: the grid's span in nanoseconds (every scope's launch edges: the work declared
@@ -97,6 +86,9 @@ FIGURES = ("launch/grid_ns", "launch/ns", "launch/cycles")
 #: the counters' band by default: a counted stream's count may differ from its work's by this share of the floor, priced at
 #: the stream's own rate (`expected`)
 TOLERANCE = 0.05
+#: the twin's band by default: a stamped run's time over its plain twin's within this share of 1 (coarse stamps, a launch's
+#: edges and a phase's starts, cost 3-4% of a window: docs/guide.md#5-coarse-first-then-one-detail-merged-on-anchors)
+TWIN = 0.05
 
 
 class FloorError(ValueError):
@@ -366,171 +358,34 @@ def work_of(spec: str, cell: dict) -> Work:
 
 # ------------------------------------------------------------------------------------------------ the rates
 
-@dataclass(frozen=True)
-class Rate:
-    """A row of the rates table: the stream it prices, its rate (work a cycle an SM), the SMs it was measured on, the SMs'
-    clock it was measured at (its rate times its clock is the work a nanosecond an SM it measured), its key (an L2 footprint,
-    a tensor shape and dtype, an issue class) and the probe's own words."""
-    stream: str
-    rate: float
-    sms: int
-    key: tuple = ()
-    probe: str = ""
-    check: str = ""
-    clock_ghz: float = 1.0
-
-    @property
-    def label(self) -> str:
-        if self.stream == "l2.shared":
-            return f"l2.shared@{self.key[0]}"
-        if self.stream == "tensor":
-            return f"tensor {self.key[0]} {self.key[1]}"
-        if self.stream == "issue" and self.key:
-            return f"issue.{self.key[0]}"
-        return self.stream
-
-    @property
-    def family(self) -> str:
-        """The stream's family (`hbm`, `l2`, `shared`, `tensor`, `issue`): what is busy or idle in a phase."""
-        return self.stream.split(".")[0]
-
-    def covers(self, q: Quantity) -> bool:
-        """Whether this row prices the quantity (an L2 shared quantity's row is chosen by footprint: `Rates.priced`)."""
-        if self.stream == "tensor":
-            return q.kind == "tensor" and q.key == self.key
-        if self.stream == "issue":
-            #: every warp instruction: the issue classes and the MMAs (an MMA is a warp instruction issued)
-            return (q.kind == "issue" and (not self.key or q.key == self.key)) or (q.kind == "tensor" and not self.key)
-        return q.kind in STREAMS[self.stream] and q.kind != "l2.shared"
+def covers(r: Rate, q: Quantity) -> bool:
+    """Whether a row prices the quantity (an L2 shared quantity's row is chosen by footprint: `priced`)."""
+    if r.stream == "tensor":
+        return q.kind == "tensor" and q.key == r.key
+    if r.stream == "issue":
+        #: every warp instruction: the issue classes and the MMAs (an MMA is a warp instruction issued)
+        return (q.kind == "issue" and (not r.key or q.key == r.key)) or (q.kind == "tensor" and not r.key)
+    return q.kind in SCHEMA.streams[r.stream].covers and q.kind != "l2.shared"
 
 
-@dataclass(frozen=True)
-class Rates:
-    device: str
-    sms: int
-    clock_ghz: float
-    rows: tuple[Rate, ...]
-    #: where the rates come from (`SOURCES`): `{"kind": "measured", "card": ..., "probe": <commit>}` or `{"kind": "spec",
-    #: "from": ...}`
-    source: dict = field(default_factory=dict)
-
-    @property
-    def said(self) -> str:
-        """The source in words: `measured on <card> by the probe at <commit>`, or `a spec: <from>`."""
-        if self.source.get("kind") == "measured":
-            return f"measured on {self.source['card']} by the probe at {self.source['probe']}"
-        return f"a spec ({self.source.get('from', '')}): a looser lower bound than a measured table's"
-
-    def priced(self, q: Quantity, sms: int) -> list[Rate]:
-        """The rows that price a quantity on `sms` SMs: every row whose stream covers it, or, for an L2 shared quantity at
-        footprint F, the shared row of the largest footprint at most F."""
-        rows = [r for r in self.rows if r.sms == sms]
-        if q.kind != "l2.shared":
-            return [r for r in rows if r.covers(q)]
-        shared = [r for r in rows if r.stream == "l2.shared" and r.key[0] <= q.key[0]]
-        return [max(shared, key=lambda r: r.key[0])] if shared else []
-
-    def speeds(self, r: Rate) -> tuple[float, float]:
-        """A row's work a cycle an SM and a nanosecond an SM, as it prices: an SM's own stream at the table's clock, a device
-        stream at its row's own; a row that covers two quantities at the best of its own and its parts' rows' (on its SMs)."""
-        parts = [p for p in self.rows if p.sms == r.sms and len(STREAMS.get(r.stream, ())) > 1 and p.stream in
-                 STREAMS[r.stream] and p.stream != r.stream] if r.key == () else []
-        clock = (lambda x: x.clock_ghz) if r.family in DEVICE else (lambda x: self.clock_ghz)
-        return max(x.rate for x in (r, *parts)), max(x.rate * clock(x) for x in (r, *parts))
+def priced(rates: Rates, q: Quantity, sms: int) -> list[Rate]:
+    """The rows that price a quantity on `sms` SMs: every row whose stream covers it, or, for an L2 shared quantity at
+    footprint F, the shared row of the largest footprint at most F."""
+    rows = [r for r in rates.rows if r.sms == sms]
+    if q.kind != "l2.shared":
+        return [r for r in rows if covers(r, q)]
+    shared = [r for r in rows if r.stream == "l2.shared" and r.key[0] <= q.key[0]]
+    return [max(shared, key=lambda r: r.key[0])] if shared else []
 
 
-def _positive(v, what: str) -> float:
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
-        raise FloorError(f"rates: {what} must be a number above 0, not {v!r}")
-    return float(v)
-
-
-def _source(node) -> dict:
-    kind = node.get("kind") if isinstance(node, dict) else None
-    if kind not in SOURCES:
-        raise FloorError(f"rates: source is {{\"kind\": \"measured\", \"card\": ..., \"probe\": <the probe's commit>}} or "
-                         f"{{\"kind\": \"spec\", \"from\": <the spec sheet>}}, not {node!r}")
-    names = SOURCES[kind]
-    extra = sorted(set(node) - {"kind", *names})
-    missing = [k for k in names if not (isinstance(node.get(k), str) and node[k].strip())]
-    if extra or missing:
-        raise FloorError(f"rates: a {kind} source names {', '.join(names)} (text each)" +
-                         (f"; {', '.join(extra)} is not one of them" if extra else ""))
-    return dict(node)
-
-
-def load_rates(text: str) -> Rates:
-    """The rates table of a JSON text (`warpline-rates/1`), validated: the device, its SMs and clock, its source (`SOURCES`),
-    each row's stream (one of `STREAMS` or `issue.<class>`), rate, SMs and key, no two rows pricing one stream with one key on
-    one SM count."""
-    try:
-        doc = json.loads(text)
-    except ValueError as e:
-        raise FloorError(f"rates: not JSON ({e})") from e
-    if not isinstance(doc, dict) or doc.get("format") != RATES_FORMAT:
-        raise FloorError(f"rates: not a rates table (format {RATES_FORMAT!r})")
-    sms = doc.get("sms")
-    if isinstance(sms, bool) or not isinstance(sms, int) or sms <= 0:
-        raise FloorError("rates: sms is the device's SM count")
-    clock = _positive(doc.get("clock_ghz"), "clock_ghz (the SMs' clock the rows were measured at)")
-    source = _source(doc.get("source"))
-    rows, seen = [], set()
-    for i, r in enumerate(doc.get("rows") or []):
-        where = f"row {i}"
-        if not isinstance(r, dict):
-            raise FloorError(f"rates: {where} is an object")
-        stream = r.get("stream")
-        key: tuple = ()
-        if isinstance(stream, str) and stream.startswith("issue."):
-            klass = stream[len("issue."):]
-            if not _CLASS.match(klass):
-                raise FloorError(f"rates: {where}: {klass!r} is not a class as a manifest spells it")
-            stream, key = "issue", (klass,)
-        elif stream not in STREAMS:
-            raise FloorError(f"rates: {where}: no stream {stream!r} (the streams: {', '.join(STREAMS)}, issue.<class>)")
-        if stream == "l2.shared":
-            footprint = r.get("footprint")
-            if isinstance(footprint, bool) or not isinstance(footprint, int) or footprint <= 0:
-                raise FloorError(f"rates: {where}: a shared L2 row names its footprint in bytes")
-            key = (footprint,)
-        if stream == "tensor":
-            if not all(isinstance(r.get(k), str) and r[k] for k in ("shape", "dtype")):
-                raise FloorError(f"rates: {where}: a tensor row names its shape and dtype")
-            key = (r["shape"], r["dtype"])
-        row_sms = r.get("sms", sms)
-        if isinstance(row_sms, bool) or not isinstance(row_sms, int) or not 0 < row_sms <= sms:
-            raise FloorError(f"rates: {where}: sms is the SMs it was measured on, 1 to {sms}")
-        ident = (stream, key, row_sms)
-        if ident in seen:
-            raise FloorError(f"rates: {where} prices {stream} {key or ''} on {row_sms} SMs a second time")
-        seen.add(ident)
-        rows.append(Rate(stream, _positive(r.get("rate"), f"{where}'s rate"), row_sms, key, str(r.get("probe", "")),
-                         str(r.get("check", "")), _positive(r.get("clock_ghz", clock), f"{where}'s clock_ghz")))
-    if not rows:
-        raise FloorError("rates: no rows")
-    return Rates(str(doc.get("device", "")), sms, clock, tuple(rows), source)
-
-
-def slug(device: str) -> str:
-    """A device's descriptor name: its name past the vendor's word, lower case, `-` between words (`h100-80gb-hbm3`)."""
-    return re.sub(r"[^a-z0-9]+", "-", device.lower().replace("nvidia", "")).strip("-")
-
-
-def known_rates() -> dict[str, Path]:
-    """The shipped descriptors (`RATES_DIR`), by name (`slug` of the device: `h100-80gb-hbm3`)."""
-    return {p.stem: p for p in sorted(RATES_DIR.glob("*.json"))}
-
-
-def rates_of(given: str) -> Rates:
-    """The rates `--rates` names: a file, else a shipped descriptor by its name or its device's (`NVIDIA H100 80GB HBM3`)."""
-    if Path(given).is_file():
-        return load_rates(Path(given).read_text())
-    known = known_rates()
-    found = known.get(given) or known.get(slug(given))
-    if found is None:
-        raise FloorError(f"rates: {given!r} is no file and no known device (the shipped descriptors: "
-                         f"{', '.join(known) or 'none'}; a card's own is the probe's table, docs/floor.md#the-probes)")
-    return load_rates(found.read_text())
+def speeds(rates: Rates, r: Rate) -> tuple[float, float]:
+    """A row's work a cycle an SM and a nanosecond an SM, as it prices: an SM's own stream at the table's clock, a device
+    stream at its row's own; a row that covers two quantities at the best of its own and its parts' rows' (on its SMs)."""
+    both = SCHEMA.streams[r.stream].covers
+    parts = [p for p in rates.rows if p.sms == r.sms and len(both) > 1 and p.stream in both and p.stream != r.stream] \
+        if r.key == () else []
+    clock = (lambda x: x.clock_ghz) if r.scope == "device" else (lambda x: rates.clock_ghz)
+    return max(x.rate for x in (r, *parts)), max(x.rate * clock(x) for x in (r, *parts))
 
 
 # ------------------------------------------------------------------------------------------------ the floor
@@ -549,7 +404,7 @@ class Floor:
 
     def only(self, device: bool) -> Floor:
         """This floor on the device's streams alone (`device`), or on the SM's own alone."""
-        keep = {k: r for k, r in self.rows.items() if (r.family in DEVICE) == device}
+        keep = {k: r for k, r in self.rows.items() if (r.scope == "device") == device}
         if not keep or not any(self.by_ns[k] for k in keep):
             return Floor(self.keys, 0.0, None, {}, 0.0, {}, {})
         best = max(keep, key=lambda k: self.by_ns[k])
@@ -599,13 +454,13 @@ def _floor(keys: tuple[str, ...], quantities: list[Quantity], values, rates: Rat
     for q, key in quantities:
         amount = q.amount.of(values, f"{key}: {q.label}")
         amounts[q.label] = amounts.get(q.label, 0.0) + amount
-        priced = rates.priced(q, sms)
-        if not any(r.family == q.kind.split(".")[0] for r in priced):
+        found = priced(rates, q, sms)
+        if not any(r.family == q.kind.split(".")[0] for r in found):
             have = sorted({r.sms for r in rates.rows})
             raise FloorError(f"{key}: {q.label} is priced by no row of the rates on {sms} SMs (rows on {have} SMs): "
                              f"a stream with no probe is a gap, never a zero")
-        for r in priced:
-            per_cycle, per_ns = rates.speeds(r)
+        for r in found:
+            per_cycle, per_ns = speeds(rates, r)
             by_row[r.label] = by_row.get(r.label, 0.0) + amount / (per_cycle * sms)
             by_ns[r.label] = by_ns.get(r.label, 0.0) + amount / (per_ns * sms)
             rows[r.label] = r
@@ -664,13 +519,15 @@ def floor(work: Work, rates: Rates, given: dict | None = None) -> Result:
 # ------------------------------------------------------------------------------------------------ the bound
 
 def declarations(result: Result, kernel: str, factor: float, figure: str = "launch/grid_ns", reason: str = "",
-                 tolerance: float = TOLERANCE) -> dict:
+                 tolerance: float = TOLERANCE, twin: float = TWIN) -> dict:
     """The declarations the checkers read (`checkers.load`): the kernel present in the manifests judged (a bound whose pattern
     names no kernel would judge nothing), the floor on `figure` (`FIGURES`) at most times `factor`, at least the floor
-    itself, the `idle` check of the phases, and each counted stream's counter within its band (`expected`, at `tolerance`).
-    `reason` is the project's words, after the floor's own."""
+    itself, the `idle` check of the phases, the `twin` check of every stamped run at `twin`, and each counted stream's
+    counter within its band (`expected`, at `tolerance`). `reason` is the project's words, after the floor's own."""
     if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not 0 <= tolerance < 1:
         raise FloorError(f"the counters' tolerance is a share of the floor, 0 to below 1, not {tolerance!r}")
+    if isinstance(twin, bool) or not isinstance(twin, (int, float)) or not 0 <= twin < 1:
+        raise FloorError(f"the twin's tolerance is a share of the plain twin's time, 0 to below 1, not {twin!r}")
     if figure not in FIGURES:
         raise FloorError(f"the bound's figure is one of {', '.join(FIGURES)}, not {figure!r}")
     if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not math.isfinite(factor) or factor < 1:
@@ -694,6 +551,9 @@ def declarations(result: Result, kernel: str, factor: float, figure: str = "laun
         out.append({"kernel": kernel, "check": "idle", "stream": result.binding.family, "busy": list(result.busy),
                     "serial": dict(result.serial),
                     "reason": f"{binds} binds the launch: a phase that idles {result.binding.family} is a design defect"})
+    out.append({"kernel": kernel, "check": "twin", "tolerance": twin,
+                "reason": "the stamps' cost: a stamped run whose time is more than the tolerance from its plain twin's is another "
+                          "kernel, so its launch and its phases do not judge the floor"})
     for e in expected(result, tolerance):
         c, what = e.counter, f"{e.counter.stream}: the work declares {e.work:.6g} {e.counter.unit}"
         band = f"{tolerance} of the floor's {result.ns:.6g} ns at {e.priced}" if e.priced else "no row prices it: no band"
@@ -796,8 +656,8 @@ def expected(result: Result, tolerance: float = TOLERANCE) -> list[Expected]:
         if not c.everywhere and work == 0:
             continue
         rows = [r for r in result.rates.rows if r.sms == result.sms and c.prices(r)]
-        slow = min(rows, key=lambda r: result.rates.speeds(r)[1]) if rows else None
-        band = tolerance * result.ns * result.rates.speeds(slow)[1] * result.sms if slow else 0.0
+        slow = min(rows, key=lambda r: speeds(result.rates, r)[1]) if rows else None
+        band = tolerance * result.ns * speeds(result.rates, slow)[1] * result.sms if slow else 0.0
         out.append(Expected(c, work, max(0.0, work - band), work + band, slow.label if slow else None))
     return out
 
@@ -811,7 +671,7 @@ def metrics(result: Result | None = None) -> list[str]:
 
 def shown(result: Result, counters: dict[str, float], cycles: float) -> list[tuple[Rate, float]]:
     """What a profiled run's COUNTERS show: for each row that prices the declared work and whose stream a counted stream's
-    metric counts (`COUNTERS`, the metric among `counters`), the share of the row's rate (as it prices, `Rates.speeds`) the
+    metric counts (`COUNTERS`, the metric among `counters`), the share of the row's rate (as it prices, `speeds`) the
     run used over `cycles` (the run's elapsed SM cycles), largest first. The binding stream's family should lead (a counter
     tells a family's rows apart no better than its metric: every L2 row reads the L2's bytes): the probes' rates and the work
     declared then agree with what the hardware counted. A row no counter of the run counts is left out."""
@@ -822,7 +682,7 @@ def shown(result: Result, counters: dict[str, float], cycles: float) -> list[tup
         if not covering:
             continue
         work = sum(counters[c.metric] * c.per for c in covering)
-        out.append((r, work / (result.rates.speeds(r)[0] * result.sms * cycles)))
+        out.append((r, work / (speeds(result.rates, r)[0] * result.sms * cycles)))
     return sorted(out, key=lambda x: -x[1])
 
 

@@ -9,7 +9,7 @@ command, built plain or stamped as you chose.
 ## What you write in the task
 
 `include/warpline/run.hpp` (host C++17 over the CUDA runtime: `cuda_runtime.h`, `cuda_profiler_api.h`, linked with cudart,
-as any CUDA host code; Bazel `@warpline//:run`) has two pieces, and `host.hpp`'s `Record` writes the run's record:
+as any CUDA host code; Bazel `@warpline//:run`) has three pieces, and `host.hpp`'s `Record` writes the run's record:
 
 - `warpline::run::Rows<CAP>`, THE STAMP BUFFER: `n` rows of `kHead + CAP` entries on the device, cleared. `rows.device()` is
   what your kernel takes, and `Cursor<CAP>::bind(rows, i)` binds row `i` to a warp. `rows.collect(rec, lane_of)` copies the
@@ -18,6 +18,11 @@ as any CUDA host code; Bazel `@warpline//:run`) has two pieces, and `host.hpp`'s
 - `warpline::run::Region`, THE MARKED REGION: its start synchronizes the device and calls `cudaProfilerStart`, its end (`end()`,
   or leaving its scope) synchronizes and calls `cudaProfilerStop`. Under `warpline run --profile` the profiler captures the
   kernels launched inside a region and none other; outside a profiler the two calls do nothing.
+- `warpline::run::twin(plain, stamped, n = 5)`, THE TWIN: your plain variant's time and your stamped one's in this session, in
+  nanoseconds (`Twin{plain, recorded}`, `Record::twin`'s two): `n` rounds of one plain launch then one stamped (each a callable
+  that launches the kernel alone), each timed by two events, each variant's best round. A stamped run is judged against it
+  (the `twin` check, [the floor](floor.md#the-twin-check)); take it outside the region and before the recorded launch's
+  `rows.clear()`, since a stamped launch writes the rows.
 - `Record::write_to_run(name)` (`host.hpp`): under `warpline run --stamps`, the record is written into the run as
   `<name>.record.json` and the call returns true; run any other way it writes nothing and returns false. One record a name a run:
   a name the run already has is refused.
@@ -26,6 +31,9 @@ as any CUDA host code; Bazel `@warpline//:run`) has two pieces, and `host.hpp`'s
 #include "warpline/run.hpp"
 
 warpline::run::Rows<kCap> rows(n_warps);                    // allocated and cleared before the region
+const auto t = warpline::run::twin([&] { my_kernel<false><<<grid, block>>>(rows.device(), args); },
+                                   [&] { my_kernel<true><<<grid, block>>>(rows.device(), args); });
+rows.clear();
 {
   warpline::run::Region region;                             // what the profiler captures
   my_kernel<true><<<grid, block>>>(rows.device(), args);    // your stamped variant
@@ -33,6 +41,7 @@ warpline::run::Rows<kCap> rows(n_warps);                    // allocated and cle
 warpline::host::Record rec;                                 // the legend and the barriers (host.hpp)
 rec.name(kFill, "fill");
 rec.barrier("full", 1);
+rec.twin(t.plain, t.recorded);                              // the plain twin, beside the stamped run
 rows.collect(rec, [](uint32_t i) {
   return warpline::host::Lane{"cta" + std::to_string(i / 2), "warp" + std::to_string(i % 2), i % 2 ? "consumer" : "producer"};
 });
@@ -42,7 +51,7 @@ rec.write_to_run("tile");                                   // DIR/records/tile.
 `examples/two_roles.cu` is a whole program built so; outside the runner it writes the record to the path it is given.
 
 THE CONTRACT, for a task that is not C++: the runner gives a stamped run's task the variable `WARPLINE_RECORD_DIR`, a directory
-it writes each record into as `<name>.record.json` ([the format](format.md)); and a profiled run captures what the task launches
+it writes each record into as `<name>.record.json` ([the format](format.md), its `twin` timed by the task beside it); and a profiled run captures what the task launches
 between the CUDA runtime's `cudaProfilerStart` and `cudaProfilerStop`. Any task that does those two things is run as this one
 is. warpline has no Python host piece: its Python reads records and exports.
 

@@ -1,0 +1,390 @@
+"""THE HARDWARE FACTS (docs/facts.md): the standard facts of GPU architectures and cards, and a card's measured rates, as
+versioned files with a schema, for any consumer. This module imports nothing of warpline: the floor, the checker's rules and
+its runner read it as any other consumer does (`@warpline//:facts`, or the files themselves, `@warpline//:facts_files`).
+
+- THE SCHEMA (`schema.json`, `SCHEMA`): the facts an architecture states and those a card states, each an integer with its
+  unit; the provenances a fact cites; the streams a rates table prices, each with the quantities it covers and its scope (an
+  SM's own, or the device's: every SM's at once). Its `format` is the files' (`FORMAT`, `warpline-facts/1`): a change that
+  breaks a reader is a new version.
+- AN ARCHITECTURE (`architectures/<sm_XY>.json`, `architecture`): `{"format", "architecture": "sm_90", "facts": {...}}`, a
+  compute capability's facts, whatever card has it; `sm_90a` names `sm_90` (a feature suffix is a build's, not hardware).
+- A CARD (`cards/<slug>.json`, `card`): `{"format", "card": <the device's name>, "architecture", "facts": {...}, "rates":
+  {...}}`, a product's own facts (its SMs, its L2) and, where measured, its RATES: a `warpline-rates/1` table (`RATES_FORMAT`,
+  `load_rates`), the probes' output (probes/rates.cu), the one form a user's own measured table takes too.
+- A FACT is `{"value": <int>, <provenance>: <text>}`, exactly one provenance of the schema's (`measured_by`, `validated_by`,
+  `documented_by`, `declared_by`). A fact the schema does not name is refused, so is a required one absent.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+#: the facts' version: every file's `format` and the schema's
+VERSION = 1
+FORMAT = f"warpline-facts/{VERSION}"
+#: a rates table's format: the probes' output, and a card's `rates`
+RATES_FORMAT = "warpline-rates/1"
+HERE = Path(__file__).parent
+ARCHITECTURES_DIR = HERE / "architectures"
+CARDS_DIR = HERE / "cards"
+#: an issue class: the checker's instruction class spelled as a static manifest's `class/<name>` (`issue.<class>`)
+_CLASS = re.compile(r"^[a-z][a-z_]*$")
+#: an architecture's name, and its feature suffix (`sm_90a`, `sm_100f`)
+_ARCH = re.compile(r"^(sm_\d+)[a-z]?$")
+
+
+class FactsError(ValueError):
+    """A facts file, a rates table or a name that is not usable, in words."""
+
+
+def _need(cond: bool, what: str) -> None:
+    if not cond:
+        raise FactsError(what)
+
+
+def _json(text: str, what: str):
+    try:
+        return json.loads(text)
+    except ValueError as e:
+        raise FactsError(f"{what}: not JSON ({e})") from e
+
+
+# ------------------------------------------------------------------------------------------------ the schema
+
+@dataclass(frozen=True)
+class FactSpec:
+    name: str
+    unit: str
+    doc: str
+    optional: bool = False
+
+
+@dataclass(frozen=True)
+class Stream:
+    """A stream a rate row may price: the quantities of work it covers, its scope (`sm`: an SM's own, its time in cycles at
+    the table's clock; `device`: every SM's at once, at its row's own clock) and what tells two of its rows apart."""
+    name: str
+    covers: tuple[str, ...]
+    scope: str
+    unit: str
+    keyed_by: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Schema:
+    provenance: tuple[str, ...]
+    architecture: dict[str, FactSpec]
+    card: dict[str, FactSpec]
+    streams: dict[str, Stream]
+    #: a rates table's source kinds, with the fields each names
+    sources: dict[str, tuple[str, ...]]
+
+
+def load_schema(text: str) -> Schema:
+    doc = _json(text, "schema")
+    _need(isinstance(doc, dict) and doc.get("format") == FORMAT, f"schema: not the facts' schema (format {FORMAT!r})")
+    specs = lambda side: {f["name"]: FactSpec(f["name"], f["unit"], f["doc"], bool(f.get("optional", False)))  # noqa: E731
+                          for f in doc[side]}
+    rates = doc["rates"]
+    _need(rates.get("format") == RATES_FORMAT, f"schema: its rates are {RATES_FORMAT!r}")
+    streams = {s["name"]: Stream(s["name"], tuple(s["covers"]), s["scope"], s["unit"], tuple(s.get("keyed_by", ())))
+               for s in rates["streams"]}
+    _need(all(s.scope in ("sm", "device") for s in streams.values()), "schema: a stream's scope is sm or device")
+    return Schema(tuple(doc["provenance"]), specs("architecture"), specs("card"), streams,
+                  {k: tuple(v) for k, v in rates["sources"].items()})
+
+
+#: THE SCHEMA warpline ships (`schema.json`)
+SCHEMA = load_schema((HERE / "schema.json").read_text())
+
+
+# ------------------------------------------------------------------------------------------------ facts
+
+@dataclass(frozen=True)
+class Fact:
+    """A fact's value, its provenance (`documented_by`, ...) and the provenance's text."""
+    value: int
+    provenance: str
+    said: str
+
+
+def _facts(node, specs: dict[str, FactSpec], where: str) -> dict[str, Fact]:
+    _need(isinstance(node, dict), f"{where}: facts is an object of facts")
+    unknown = sorted(set(node) - set(specs))
+    _need(not unknown, f"{where}: {', '.join(unknown)} is no fact of the schema (its facts: {', '.join(specs)})")
+    missing = [n for n, s in specs.items() if not s.optional and n not in node]
+    _need(not missing, f"{where}: states no {', '.join(missing)}")
+    out = {}
+    for name, f in node.items():
+        _need(isinstance(f, dict), f"{where}: {name} is {{\"value\", <provenance>}}")
+        value = f.get("value")
+        _need(isinstance(value, int) and not isinstance(value, bool) and value > 0,
+              f"{where}: {name}'s value is an integer above 0 ({specs[name].unit}), not {value!r}")
+        cited = [k for k in f if k != "value"]
+        _need(len(cited) == 1 and cited[0] in SCHEMA.provenance and isinstance(f[cited[0]], str) and f[cited[0]].strip(),
+              f"{where}: {name} cites exactly one provenance ({', '.join(SCHEMA.provenance)}), a text")
+        out[name] = Fact(value, cited[0], f[cited[0]])
+    return out
+
+
+@dataclass(frozen=True)
+class Architecture:
+    """A compute capability's facts (`sm_90`), whatever card has it. `a["warp_size"]` is a fact's value; a fact it does not
+    state (an optional one) is refused there, and `a.get(name)` is None."""
+    name: str
+    facts: dict[str, Fact]
+
+    def get(self, name: str) -> int | None:
+        _need(name in SCHEMA.architecture, f"{name!r} is no architecture fact (the schema's: {', '.join(SCHEMA.architecture)})")
+        return self.facts[name].value if name in self.facts else None
+
+    def __getitem__(self, name: str) -> int:
+        value = self.get(name)
+        _need(value is not None, f"{self.name} states no {name}")
+        return value
+
+
+# ------------------------------------------------------------------------------------------------ rates
+
+@dataclass(frozen=True)
+class Rate:
+    """A row of a rates table: the stream it prices, its rate (work a cycle an SM), the SMs it was measured on, the SMs'
+    clock it was measured at (its rate times its clock is the work a nanosecond an SM it measured), its key (an L2 footprint,
+    a tensor shape and dtype, an issue class) and the probe's own words."""
+    stream: str
+    rate: float
+    sms: int
+    key: tuple = ()
+    probe: str = ""
+    check: str = ""
+    clock_ghz: float = 1.0
+
+    @property
+    def label(self) -> str:
+        if self.stream == "l2.shared":
+            return f"l2.shared@{self.key[0]}"
+        if self.stream == "tensor":
+            return f"tensor {self.key[0]} {self.key[1]}"
+        if self.stream == "issue" and self.key:
+            return f"issue.{self.key[0]}"
+        return self.stream
+
+    @property
+    def family(self) -> str:
+        """The stream's family (`hbm`, `l2`, `shared`, `tensor`, `issue`): what is busy or idle in a phase."""
+        return self.stream.split(".")[0]
+
+    @property
+    def scope(self) -> str:
+        """`device` (every SM's at once: HBM, the L2) or `sm` (an SM's own), the schema's."""
+        return SCHEMA.streams[self.stream].scope
+
+
+@dataclass(frozen=True)
+class Rates:
+    device: str
+    sms: int
+    clock_ghz: float
+    rows: tuple[Rate, ...]
+    #: where the rates come from (`SCHEMA.sources`): `{"kind": "measured", "card": ..., "probe": <commit>}` or
+    #: `{"kind": "spec", "from": ...}`
+    source: dict = field(default_factory=dict)
+
+    @property
+    def said(self) -> str:
+        """The source in words: `measured on <card> by the probe at <commit>`, or `a spec: <from>`."""
+        if self.source.get("kind") == "measured":
+            return f"measured on {self.source['card']} by the probe at {self.source['probe']}"
+        return f"a spec ({self.source.get('from', '')}): a looser lower bound than a measured table's"
+
+
+def _positive(v, what: str) -> float:
+    _need(not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v) and v > 0,
+          f"rates: {what} must be a number above 0, not {v!r}")
+    return float(v)
+
+
+def _source(node) -> dict:
+    kind = node.get("kind") if isinstance(node, dict) else None
+    _need(kind in SCHEMA.sources, f"rates: source is {{\"kind\": \"measured\", \"card\": ..., \"probe\": <the probe's commit>}} "
+                                  f"or {{\"kind\": \"spec\", \"from\": <the spec sheet>}}, not {node!r}")
+    names = SCHEMA.sources[kind]
+    extra = sorted(set(node) - {"kind", *names})
+    missing = [k for k in names if not (isinstance(node.get(k), str) and node[k].strip())]
+    _need(not (extra or missing), f"rates: a {kind} source names {', '.join(names)} (text each)" +
+          (f"; {', '.join(extra)} is not one of them" if extra else ""))
+    return dict(node)
+
+
+def _row_key(r: dict, stream, where: str) -> tuple[str, tuple]:
+    """A row's stream (`issue.<class>` is `issue` keyed by the class) and its key, as its stream is keyed (`Stream.keyed_by`)."""
+    if isinstance(stream, str) and stream.startswith("issue."):
+        klass = stream[len("issue."):]
+        _need(bool(_CLASS.match(klass)), f"rates: {where}: {klass!r} is not a class as a manifest spells it")
+        return "issue", (klass,)
+    _need(stream in SCHEMA.streams, f"rates: {where}: no stream {stream!r} (the streams: {', '.join(SCHEMA.streams)}, issue.<class>)")
+    if stream == "l2.shared":
+        footprint = r.get("footprint")
+        _need(not isinstance(footprint, bool) and isinstance(footprint, int) and footprint > 0,
+              f"rates: {where}: a shared L2 row names its footprint in bytes")
+        return stream, (footprint,)
+    if stream == "tensor":
+        _need(all(isinstance(r.get(k), str) and r[k] for k in ("shape", "dtype")), f"rates: {where}: a tensor row names its shape and dtype")
+        return stream, (r["shape"], r["dtype"])
+    return stream, ()
+
+
+def rates_from(doc) -> Rates:
+    """The rates table of a parsed document (`warpline-rates/1`), validated: the device, its SMs and clock, its source, each
+    row's stream (one of the schema's or `issue.<class>`), rate, SMs and key, no two rows pricing one stream with one key on
+    one SM count."""
+    _need(isinstance(doc, dict) and doc.get("format") == RATES_FORMAT, f"rates: not a rates table (format {RATES_FORMAT!r})")
+    sms = doc.get("sms")
+    _need(not isinstance(sms, bool) and isinstance(sms, int) and sms > 0, "rates: sms is the device's SM count")
+    clock = _positive(doc.get("clock_ghz"), "clock_ghz (the SMs' clock the rows were measured at)")
+    source = _source(doc.get("source"))
+    rows, seen = [], set()
+    for i, r in enumerate(doc.get("rows") or []):
+        where = f"row {i}"
+        _need(isinstance(r, dict), f"rates: {where} is an object")
+        stream, key = _row_key(r, r.get("stream"), where)
+        row_sms = r.get("sms", sms)
+        _need(not isinstance(row_sms, bool) and isinstance(row_sms, int) and 0 < row_sms <= sms,
+              f"rates: {where}: sms is the SMs it was measured on, 1 to {sms}")
+        ident = (stream, key, row_sms)
+        _need(ident not in seen, f"rates: {where} prices {stream} {key or ''} on {row_sms} SMs a second time")
+        seen.add(ident)
+        rows.append(Rate(stream, _positive(r.get("rate"), f"{where}'s rate"), row_sms, key, str(r.get("probe", "")),
+                         str(r.get("check", "")), _positive(r.get("clock_ghz", clock), f"{where}'s clock_ghz")))
+    _need(bool(rows), "rates: no rows")
+    return Rates(str(doc.get("device", "")), sms, clock, tuple(rows), source)
+
+
+def load_rates(text: str) -> Rates:
+    """The rates table of a JSON text (`rates_from`)."""
+    return rates_from(_json(text, "rates"))
+
+
+# ------------------------------------------------------------------------------------------------ cards
+
+@dataclass(frozen=True)
+class Card:
+    """A card's facts, its architecture's and, where measured, its rates. `c["sm_count"]` is a card fact's value, else its
+    architecture's (`c["warp_size"]`)."""
+    device: str
+    architecture: Architecture
+    facts: dict[str, Fact]
+    rates: Rates | None = None
+
+    @property
+    def slug(self) -> str:
+        return slug(self.device)
+
+    def get(self, name: str) -> int | None:
+        if name in SCHEMA.card:
+            return self.facts[name].value if name in self.facts else None
+        return self.architecture.get(name)
+
+    def __getitem__(self, name: str) -> int:
+        value = self.get(name)
+        _need(value is not None, f"{self.device} states no {name}")
+        return value
+
+
+def _architecture_from(doc, where: str) -> Architecture:
+    name = doc.get("architecture")
+    _need(isinstance(name, str) and _ARCH.match(name) is not None and _ARCH.match(name).group(1) == name,
+          f"{where}: architecture is its name, sm_XY (no feature suffix), not {name!r}")
+    _need(set(doc) <= {"format", "architecture", "facts", "about"}, f"{where}: an architecture's file holds format, "
+                                                                     f"architecture, facts and about")
+    return Architecture(name, _facts(doc.get("facts"), SCHEMA.architecture, where))
+
+
+def _card_from(doc, where: str) -> Card:
+    device = doc.get("card")
+    _need(isinstance(device, str) and device.strip(), f"{where}: card is the device's name")
+    _need(set(doc) <= {"format", "card", "architecture", "facts", "rates", "about"},
+          f"{where}: a card's file holds format, card, architecture, facts, rates and about")
+    arch = architecture(doc.get("architecture"))
+    facts = _facts(doc.get("facts"), SCHEMA.card, where)
+    rates = None
+    if "rates" in doc:
+        rates = rates_from(doc["rates"])
+        _need(rates.device == device, f"{where}: its rates are of {rates.device!r}, not of the card")
+        _need(rates.sms == facts["sm_count"].value, f"{where}: its rates are measured on {rates.sms} SMs, the card has "
+                                                    f"{facts['sm_count'].value}")
+    return Card(device, arch, facts, rates)
+
+
+def load(text: str, where: str = "facts") -> Architecture | Card:
+    """An architecture's or a card's facts of a JSON text (`warpline-facts/1`), validated against the schema."""
+    doc = _json(text, where)
+    _need(isinstance(doc, dict) and doc.get("format") == FORMAT, f"{where}: not a facts file (format {FORMAT!r})")
+    return _card_from(doc, where) if "card" in doc else _architecture_from(doc, where)
+
+
+def slug(device: str) -> str:
+    """A card's file name: its device's name past the vendor's word, lower case, `-` between words (`h100-80gb-hbm3`)."""
+    return re.sub(r"[^a-z0-9]+", "-", device.lower().replace("nvidia", "")).strip("-")
+
+
+def architectures() -> dict[str, Path]:
+    """The shipped architectures' files, by name (`sm_90`)."""
+    return {p.stem: p for p in sorted(ARCHITECTURES_DIR.glob("*.json"))}
+
+
+def architecture(name) -> Architecture:
+    """The shipped facts of an architecture by its name, a feature suffix dropped (`sm_90a` is `sm_90`'s)."""
+    m = _ARCH.match(name) if isinstance(name, str) else None
+    found = architectures().get(m.group(1)) if m else None
+    _need(found is not None, f"facts: no architecture {name!r} (the shipped: {', '.join(architectures())})")
+    arch = load(found.read_text(), str(found.name))
+    _need(isinstance(arch, Architecture) and arch.name == m.group(1), f"facts: {found.name} is not {m.group(1)}'s architecture")
+    return arch
+
+
+def common(name: str) -> int:
+    """A fact every shipped architecture states alike (`regs_per_thread`, `warp_size`): refused where one differs or none
+    states it."""
+    values = {a: architecture(a).get(name) for a in architectures()}
+    _need(len(set(values.values())) == 1 and None not in values.values(),
+          f"facts: {name} is not one value on every architecture ({values})")
+    return next(iter(values.values()))
+
+
+def cards() -> dict[str, Path]:
+    """The shipped cards' files, by name (`slug` of the device: `h100-80gb-hbm3`)."""
+    return {p.stem: p for p in sorted(CARDS_DIR.glob("*.json"))}
+
+
+def card(name: str) -> Card:
+    """A shipped card by its name or its device's (`NVIDIA H100 80GB HBM3`)."""
+    known = cards()
+    found = known.get(name) or known.get(slug(name))
+    _need(found is not None, f"facts: no card {name!r} (the shipped: {', '.join(known) or 'none'})")
+    got = load(found.read_text(), found.name)
+    _need(isinstance(got, Card) and got.slug == found.stem, f"facts: {found.name} is not the card {found.stem}'s")
+    return got
+
+
+def rates_of(given: str) -> Rates:
+    """The rates a name gives: a file (a rates table, or a card's file with its rates), else a shipped card by its name or
+    its device's. A card with no rates measured is refused."""
+    path = Path(given)
+    if path.is_file():
+        doc = _json(path.read_text(), given)
+        if isinstance(doc, dict) and doc.get("format") == FORMAT:
+            found = load(path.read_text(), given)
+        else:
+            return rates_from(doc)
+    else:
+        known = cards()
+        if not (known.get(given) or known.get(slug(given))):
+            raise FactsError(f"rates: {given!r} is no file and no known card (the shipped: {', '.join(known) or 'none'}; a "
+                             f"card's own is the probe's table, docs/floor.md#the-probes)")
+        found = card(given)
+    _need(isinstance(found, Card) and found.rates is not None, f"rates: {given} holds no rates (a card's file with `rates`)")
+    return found.rates

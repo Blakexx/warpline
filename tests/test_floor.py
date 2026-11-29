@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from warpline import checkers, command, declare, floor, manifest
+from warpline import checkers, command, declare, facts, floor, manifest
 
 RATES = {"format": "warpline-rates/1", "device": "test card", "sms": 4, "clock_ghz": 2.0,
          "source": {"kind": "spec", "from": "the tests' card"}, "rows": [
@@ -27,7 +27,7 @@ WORK = {"format": "warpline-work/1", "kernel": "^k\\(", "parameters": ["n"], "ph
 
 
 def result(work=None, rates=None, **given):
-    return floor.floor(floor.load_work(json.dumps(work or WORK)), floor.load_rates(json.dumps(rates or RATES)),
+    return floor.floor(floor.load_work(json.dumps(work or WORK)), facts.load_rates(json.dumps(rates or RATES)),
                        given or {"n": 1000})
 
 
@@ -40,9 +40,10 @@ def counted(r=None, **change) -> dict:
     return out
 
 
-def run_manifest(ns, phases=None, counters=None):
-    """A run manifest of `k()` whose launch took `ns`, whose roles measured `phases` ({`role/phase`: cycles}) and whose
-    profiled launch counted `counters` (the default floor's expected counts: `counted`)."""
+def run_manifest(ns, phases=None, counters=None, twin=(1000.0, 1010.0)):
+    """A run manifest of `k()` whose launch took `ns`, whose roles measured `phases` ({`role/phase`: cycles}), whose plain
+    twin and stamped run took `twin` (plain, recorded; None: no twin) and whose profiled launch counted `counters` (the
+    default floor's expected counts: `counted`)."""
     figures = {"health": {"lanes": 2, "roles": 2, "stamps": 10, "dropped": 0, "findings": {}, "open_at_end": {"lanes": 0, "regions": 0}},
                "launch": {"cycles": ns * 2, "ns": ns * 0.98, "grid_ns": ns, "scopes": 4}}
     if phases is not None:
@@ -53,6 +54,8 @@ def run_manifest(ns, phases=None, counters=None):
                 "cycles": cycles, "cycles_se": 0.0, "share": 0.5, "jitter": 0.0, "held": 1.0}
         figures["window"] = {"anchor": "w.begin", "period": 100.0, "period_std": 0.0, "period_se": 0.0, "windows": 8}
         figures["roles"] = roles
+    if twin is not None:
+        figures["twin"] = {"plain": twin[0], "recorded": twin[1]}
     m = manifest.run_manifest("k()", [manifest.RunPart(figures=figures, counters=counted() if counters is None else counters)])
     return manifest.loads(manifest.dumps(m))
 
@@ -87,44 +90,15 @@ class Formats(unittest.TestCase):
         self.refused(floor.load_work, bad(phases=[{"role": "a", "phase": "p", "work": {"issue": {"Float": 1}}}]),
                      "not a class as a manifest spells it")
 
-    def test_rates_refusals(self):
-        self.refused(floor.load_rates, {**RATES, "rows": [{"stream": "dram", "rate": 1}]}, "no stream 'dram'")
-        self.refused(floor.load_rates, {**RATES, "rows": [{"stream": "l2.shared", "rate": 1}]}, "footprint")
-        self.refused(floor.load_rates, {**RATES, "rows": [{"stream": "hbm", "rate": 0}]}, "above 0")
-        self.refused(floor.load_rates, {**RATES, "rows": [{"stream": "hbm", "rate": 1}, {"stream": "hbm", "rate": 2}]},
-                     "a second time")
-        self.refused(floor.load_rates, {**RATES, "rows": [{"stream": "hbm", "rate": 1, "sms": 9}]}, "1 to 4")
-        self.refused(floor.load_rates, {**RATES, "clock_ghz": None}, "clock_ghz")
-        self.refused(floor.load_rates, {k: v for k, v in RATES.items() if k != "source"}, "source is")
-        self.refused(floor.load_rates, {**RATES, "source": {"kind": "measured", "card": "x"}}, "names card, probe")
-        self.refused(floor.load_rates, {**RATES, "source": {"kind": "spec", "from": "x", "probe": "y"}}, "probe is not one")
-
     def test_an_issue_class_tensor_is_refused(self):
         bad = {**WORK, "phases": [{"role": "a", "phase": "p", "work": {"issue": {"tensor": 4}}}]}
         self.refused(floor.load_work, bad, "count them twice")
-
-    def test_the_sources_said(self):
-        self.assertIn("a spec (the tests' card)", floor.load_rates(json.dumps(RATES)).said)
-        measured = {**RATES, "source": {"kind": "measured", "card": "a card", "probe": "abc123"}}
-        self.assertEqual(floor.load_rates(json.dumps(measured)).said, "measured on a card by the probe at abc123")
-
-
-class Descriptors(unittest.TestCase):
-    def test_a_shipped_descriptor_by_name(self):
-        known = floor.known_rates()
-        self.assertIn("h100-80gb-hbm3", known)
-        by_slug, by_device = floor.rates_of("h100-80gb-hbm3"), floor.rates_of("NVIDIA H100 80GB HBM3")
-        self.assertEqual(by_slug, by_device)
-        self.assertEqual((by_slug.sms, by_slug.source["kind"]), (132, "measured"))
-        with self.assertRaises(floor.FloorError) as e:
-            floor.rates_of("no such card")
-        self.assertIn("h100-80gb-hbm3", str(e.exception))
 
 
 class WorkFunction(unittest.TestCase):
     def test_a_work_function_is_its_files_work(self):
         tile = Path(__file__).parent / "floor" / "tile.work.json"
-        rates = floor.load_rates((Path(__file__).parent / "floor" / "tile.rates.json").read_text())
+        rates = facts.load_rates((Path(__file__).parent / "floor" / "tile.rates.json").read_text())
         made = floor.floor(floor.work_of("tile_work:work", {"n": 10}), rates, {"n": 10})
         declared = floor.floor(floor.work_of(str(tile), {"n": 10}), rates, {"n": 10})
         self.assertEqual(floor.declarations(made, "^t\\(", 1.15), floor.declarations(declared, "^t\\(", 1.15))
@@ -214,8 +188,9 @@ class Bound(unittest.TestCase):
 
     def test_the_declarations(self):
         d = self.decl()["declarations"]
-        self.assertEqual([e["check"] for e in d[:4]], ["present", "bound", "bound", "idle"])
-        self.assertTrue(all(e["check"] == "bound" and e["figure"].startswith("counters/") for e in d[4:]))
+        self.assertEqual([e["check"] for e in d[:5]], ["present", "bound", "bound", "idle", "twin"])
+        self.assertTrue(all(e["check"] == "bound" and e["figure"].startswith("counters/") for e in d[5:]))
+        self.assertEqual(d[4]["tolerance"], floor.TWIN)
         self.assertEqual((d[1]["at_most"], d[2]["at_least"]), (9200.0, 8000.0))
         self.assertEqual(d[3]["busy"], ["producer/load", "consumer/mma"])
         checkers.load(json.dumps(self.decl()))                 # the checkers read what the floor writes
@@ -257,6 +232,63 @@ class Bound(unittest.TestCase):
         for bad in ((0.9, "launch/grid_ns"), (1.15, "window/period")):
             with self.assertRaises(floor.FloorError):
                 floor.declarations(result(), "^k\\(", *bad)
+
+
+class Twin(unittest.TestCase):
+    """The `twin` check the floor writes: every stamped run within its tolerance of its plain twin."""
+    def twin(self, tolerance=0.05) -> dict:
+        return {"declarations": [{"kernel": "^k\\(", "check": "twin", "tolerance": tolerance, "reason": "the stamps' cost"}]}
+
+    def lines(self, *manifests, tolerance=0.05) -> str:
+        return "\n".join(line for r in checkers.judge(list(manifests), checkers.load(json.dumps(self.twin(tolerance))), [])
+                         for line in r.lines())
+
+    def test_within_passes_and_beyond_either_side_is_refused(self):
+        self.assertEqual(self.lines(run_manifest(9000.0, twin=(1000.0, 1049.0))), "")
+        over = self.lines(run_manifest(9000.0, twin=(1000.0, 1100.0)))
+        self.assertIn("k(): twin: stamped run 1 of 1: recorded 1100 / plain 1000 = 1.1000, more than 0.05 from 1", over)
+        self.assertIn("the stamps distort the kernel", over)
+        self.assertIn("= 0.9000, more than 0.05", self.lines(run_manifest(9000.0, twin=(1000.0, 900.0))))
+        self.assertEqual(self.lines(run_manifest(9000.0, twin=(1000.0, 1100.0)), tolerance=0.2), "")
+
+    def test_a_stamped_run_without_a_twin_is_unchecked_and_refused(self):
+        self.assertIn("stamped run 1 of 1 carries no plain twin: unchecked, never passing",
+                      self.lines(run_manifest(9000.0, twin=None)))
+
+    def test_each_stamped_run_is_judged_and_a_profiled_one_is_not_stamped(self):
+        profiled = manifest.loads(manifest.dumps(manifest.run_manifest("k()", [manifest.RunPart(counters=counted())])))
+        self.assertFalse(manifest.stamped(profiled.places[0]))
+        self.assertIn("no stamped run manifest of the kernel: nothing to judge", self.lines(profiled))
+        lines = self.lines(run_manifest(9000.0), profiled, run_manifest(9000.0, twin=(1000.0, 1200.0)))
+        self.assertIn("stamped run 2 of 2: recorded 1200", lines)
+        self.assertNotIn("stamped run 1", lines)
+
+    def test_several_records_twins_each_judged(self):
+        figures = json.loads(manifest.dumps(run_manifest(9000.0)))["places"][0]["figures"]
+        figures["twin"] = {"1": {"plain": 1000, "recorded": 1010}, "2": {"plain": 1000, "recorded": 1300}}
+        m = manifest.loads(manifest.dumps(manifest.run_manifest("k()", [manifest.RunPart(figures=figures)])))
+        self.assertEqual(manifest.twins(m.places[0]), {"1": (1000, 1010), "2": (1000, 1300)})
+        self.assertIn("stamped run 1 of 1, record 2: recorded 1300", self.lines(m))
+        self.assertNotIn("record 1:", self.lines(m))
+
+    def test_a_twin_is_two_times_above_0(self):
+        doc = json.loads(manifest.dumps(run_manifest(9000.0)))
+        for bad in ({"plain": 0, "recorded": 1}, {"plain": 1}, {"1": {"plain": 1, "recorded": 1}, "2": 3}):
+            doc["places"][0]["figures"]["twin"] = bad
+            with self.assertRaises(manifest.ManifestError):
+                manifest.loads(json.dumps(doc))
+
+    def test_it_covers_the_twin_and_its_tolerance_is_a_share(self):
+        decl = {**self.twin(), "coverage": True, "declarations": [*self.twin()["declarations"],
+                {"kernel": "^k\\(", "check": "waive", "fields": "(health|launch|window|roles|counters)/.*", "reason": "r"}]}
+        out = checkers.judge([run_manifest(9000.0, {"producer/load": 1.0})], checkers.load(json.dumps(decl)), [])
+        self.assertEqual([line for r in out for line in r.lines()], [])
+        for bad in (1, -0.1, "0.05", None):
+            with self.assertRaises(checkers.CheckerError):
+                checkers.load(json.dumps({"declarations": [{**self.twin()["declarations"][0], "tolerance": bad}]}))
+        with self.assertRaises(floor.FloorError):
+            floor.declarations(result(), "^k\\(", 1.15, twin=1.5)
+        self.assertEqual(floor.declarations(result(), "^k\\(", 1.15, twin=0.1)["declarations"][4]["tolerance"], 0.1)
 
 
 class Counters(unittest.TestCase):
@@ -355,6 +387,9 @@ class Verb(unittest.TestCase):
             code, _, _ = self.call("floor", str(work), "--rates", str(rates), "--param", "n=1000", "--bound", str(bound),
                                    "--factor", "1.15")
             self.assertEqual((code, json.loads(bound.read_text()), ), (0, floor.declarations(result(), "^k\\(", 1.15)))
+            code, _, _ = self.call("floor", str(work), "--rates", str(rates), "--param", "n=1000", "--bound", str(bound),
+                                   "--factor", "1.15", "--twin-tolerance", "0.1")
+            self.assertEqual((code, json.loads(bound.read_text())), (0, floor.declarations(result(), "^k\\(", 1.15, twin=0.1)))
             code, _, err = self.call("floor", str(work), "--rates", str(rates), "--param", "n=lots")
             self.assertEqual(code, 2)
             self.assertIn("parameter 'n' is not given as a number", err)

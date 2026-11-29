@@ -19,12 +19,12 @@ they came from:
   each module's verbs under its heading in `--help`, the common verbs after them, a refusal of a verb two modules would share);
 - `warpline/manifest.py`: both manifest formats, the static `warpline-manifest/1` ([the manifest](checker-manifest.md)) and the
   `warpline-run-manifest/1` of a run ([the run manifest](run-manifest.md)): their form, reading, writing, validation and fields;
-- `warpline/checkers.py` and `warpline/declare.py`: the checkers (`violations`, `bound`, `hash`, `present`, `idle`, coverage
+- `warpline/checkers.py` and `warpline/declare.py`: the checkers (`violations`, `bound`, `hash`, `present`, `idle`, `twin`, coverage
   and `waive`), the declarations and the comparison, over one manifest or several;
 - `warpline/run.py`: the runner, which starts a user's command once under the modules' instruments and collects what they
   made ([the run layer](run-layer.md));
-- `warpline/floor.py`: a kernel's floor from its declared work and a card's measured rates, and the bound declarations written
-  from it ([the floor](floor.md)): what judges a run manifest's time, read from neither module;
+- `warpline/floor.py`: a kernel's floor from its declared work and a card's measured rates (read through the hardware facts),
+  and the bound declarations written from it ([the floor](floor.md)): what judges a run manifest's time, read from neither module;
 - `warpline/cli.py`: the common verbs, `compare`, `run-manifest`, `run` and `floor`.
 
 The common part imports neither module. The checker writes the static manifest and gives a run manifest its `rules` (the profile
@@ -34,6 +34,14 @@ from: an input whose module is absent is refused by name (`--profile needs the c
 same reason: it drives both modules' instruments and writes the run manifest, and neither module may import the other. Each
 module gives what it does with a run through its `cli` (`RUN_TAKES`: the recorder `--stamps`, the checker `--profile`), and
 `run` refuses an instrument whose module is absent by name (`--stamps needs the recorder module`).
+
+## The hardware facts: a public module beside them
+
+`warpline/facts/` (target `//:facts`, and `//:facts_files` for the files alone; [the facts](facts.md)) is the standard facts
+of GPU architectures and cards and a card's measured rates, as versioned files with a schema and their reader. It imports
+nothing of warpline, and nothing of it is warpline's own: the floor (`//:shared`), the checker's step rules and its runner
+(`//:checker`) read it as any consumer does, and so may another project's code (a hardware descriptor that prices with the
+same numbers as the floor). `tests/test_facts.py` holds that it imports nothing of warpline.
 
 ## The command
 
@@ -49,7 +57,8 @@ A verb is in one module or in the common part. Each module's command alone is `p
 
 ## Depending on one alone
 
-- Bazel: depend on `@warpline//:checker` or `@warpline//:recorder` (each brings `:shared`, never the other module). `defs.bzl`
+- Bazel: depend on `@warpline//:checker` or `@warpline//:recorder` (each brings `:shared`, never the other module), or on
+  `@warpline//:facts` alone for the hardware facts. `defs.bzl`
   (`warpline_check`, `warpline_check_test`, `warpline_compare_test`, and `warpline_check_actions` for a rule of the project's own)
   depends on the checker alone.
 - Python: import `warpline.checker.*` or `warpline.recorder.*`, and the common `warpline.manifest`, `warpline.checkers`,

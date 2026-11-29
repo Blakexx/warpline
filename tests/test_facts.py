@@ -1,0 +1,154 @@
+"""THE HARDWARE FACTS (docs/facts.md): the schema, the shipped architectures and cards read against it, a rates table and its
+refusals, a card's file and its refusals, the names a card and an architecture are found by, and that the module imports
+nothing of warpline. No GPU."""
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from warpline import facts
+
+RATES = {"format": "warpline-rates/1", "device": "test card", "sms": 4, "clock_ghz": 2.0,
+         "source": {"kind": "spec", "from": "the tests' card"}, "rows": [{"stream": "hbm.read", "rate": 16}]}
+CARD = {"format": "warpline-facts/1", "card": "test card", "architecture": "sm_90",
+        "facts": {"sm_count": {"value": 4, "declared_by": "the tests' card"}}, "rates": RATES}
+
+
+class Schema(unittest.TestCase):
+    def test_the_schema_is_the_files_version(self):
+        self.assertEqual(facts.FORMAT, f"warpline-facts/{facts.VERSION}")
+        self.assertEqual(json.loads((facts.HERE / "schema.json").read_text())["format"], facts.FORMAT)
+        self.assertEqual(facts.SCHEMA.streams["hbm"].covers, ("hbm.read", "hbm.write"))
+        self.assertEqual({s.scope for n, s in facts.SCHEMA.streams.items() if n.split(".")[0] in ("hbm", "l2")}, {"device"})
+        self.assertEqual({s.scope for n, s in facts.SCHEMA.streams.items() if n.split(".")[0] not in ("hbm", "l2")}, {"sm"})
+
+    def test_every_shipped_file_reads(self):
+        for name in facts.architectures():
+            arch = facts.architecture(name)
+            self.assertEqual(arch.name, name)
+            self.assertEqual(arch["cc"], int(name[3:]) * 10)
+            self.assertTrue(all(f.provenance in facts.SCHEMA.provenance for f in arch.facts.values()))
+        for name in facts.cards():
+            self.assertEqual(facts.card(name).slug, name)
+
+    def test_the_module_imports_nothing_of_warpline(self):
+        for source in facts.HERE.rglob("*.py"):
+            found = re.findall(r"^\s*(?:from|import)\s+(?:warpline\b|\.\.)", source.read_text(), re.M)
+            self.assertEqual(found, [], f"{source} imports warpline")
+
+
+class Architectures(unittest.TestCase):
+    def test_a_feature_suffix_names_the_architecture(self):
+        self.assertEqual(facts.architecture("sm_90a"), facts.architecture("sm_90"))
+        hopper, ampere = facts.architecture("sm_90a"), facts.architecture("sm_80")
+        self.assertEqual((hopper["smem_per_sm"], hopper["warpgroup_warps"]), (233472, 4))
+        self.assertIsNone(ampere.get("warpgroup_warps"))
+        with self.assertRaises(facts.FactsError) as e:
+            ampere["warpgroup_warps"]
+        self.assertIn("sm_80 states no warpgroup_warps", str(e.exception))
+        with self.assertRaises(facts.FactsError):
+            hopper.get("no_such_fact")
+        with self.assertRaises(facts.FactsError) as e:
+            facts.architecture("sm_12")
+        self.assertIn("sm_90", str(e.exception))
+
+    def test_a_fact_every_architecture_shares(self):
+        self.assertEqual((facts.common("regs_per_thread"), facts.common("warp_size")), (255, 32))
+        with self.assertRaises(facts.FactsError):
+            facts.common("smem_per_sm")
+        with self.assertRaises(facts.FactsError):
+            facts.common("warpgroup_warps")
+
+    def test_refusals(self):
+        good = json.loads(facts.architectures()["sm_80"].read_text())
+        def refused(doc, needle):
+            with self.assertRaises(facts.FactsError) as e:
+                facts.load(json.dumps(doc))
+            self.assertIn(needle, str(e.exception))
+        refused({**good, "format": "warpline-facts/2"}, "not a facts file")
+        refused({**good, "architecture": "sm_80a"}, "no feature suffix")
+        refused({**good, "facts": {**good["facts"], "clock": {"value": 1, "documented_by": "x"}}}, "clock is no fact")
+        refused({**good, "facts": {k: v for k, v in good["facts"].items() if k != "warp_size"}}, "states no warp_size")
+        refused({**good, "facts": {**good["facts"], "warp_size": {"value": 32}}}, "exactly one provenance")
+        refused({**good, "facts": {**good["facts"], "warp_size": {"value": 32, "documented_by": "a", "measured_by": "b"}}},
+                "exactly one provenance")
+        refused({**good, "facts": {**good["facts"], "warp_size": {"value": 32.0, "documented_by": "a"}}}, "integer above 0")
+
+
+class Rates(unittest.TestCase):
+    def refused(self, doc, needle):
+        with self.assertRaises(facts.FactsError) as e:
+            facts.load_rates(json.dumps(doc))
+        self.assertIn(needle, str(e.exception))
+
+    def test_refusals(self):
+        self.refused({**RATES, "rows": [{"stream": "dram", "rate": 1}]}, "no stream 'dram'")
+        self.refused({**RATES, "rows": [{"stream": "l2.shared", "rate": 1}]}, "footprint")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 0}]}, "above 0")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1}, {"stream": "hbm", "rate": 2}]}, "a second time")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "sms": 9}]}, "1 to 4")
+        self.refused({**RATES, "rows": [{"stream": "issue.Float", "rate": 1}]}, "not a class")
+        self.refused({**RATES, "rows": [{"stream": "tensor", "rate": 1}]}, "shape and dtype")
+        self.refused({**RATES, "clock_ghz": None}, "clock_ghz")
+        self.refused({k: v for k, v in RATES.items() if k != "source"}, "source is")
+        self.refused({**RATES, "source": {"kind": "measured", "card": "x"}}, "names card, probe")
+        self.refused({**RATES, "source": {"kind": "spec", "from": "x", "probe": "y"}}, "probe is not one")
+        self.refused({**RATES, "rows": []}, "no rows")
+
+    def test_a_row_its_key_and_scope(self):
+        rows = facts.load_rates(json.dumps({**RATES, "rows": [
+            {"stream": "issue.float", "rate": 2}, {"stream": "l2.shared", "footprint": 64, "rate": 3},
+            {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "rate": 0.5}]})).rows
+        self.assertEqual([(r.stream, r.key, r.label, r.scope) for r in rows],
+                         [("issue", ("float",), "issue.float", "sm"), ("l2.shared", (64,), "l2.shared@64", "device"),
+                          ("tensor", ("m16n8k16", "f16.f32"), "tensor m16n8k16 f16.f32", "sm")])
+
+    def test_the_sources_said(self):
+        self.assertIn("a spec (the tests' card)", facts.load_rates(json.dumps(RATES)).said)
+        measured = {**RATES, "source": {"kind": "measured", "card": "a card", "probe": "abc123"}}
+        self.assertEqual(facts.load_rates(json.dumps(measured)).said, "measured on a card by the probe at abc123")
+
+
+class Cards(unittest.TestCase):
+    def test_a_shipped_card_by_name(self):
+        self.assertIn("h100-80gb-hbm3", facts.cards())
+        h100 = facts.card("NVIDIA H100 80GB HBM3")
+        self.assertEqual(h100, facts.card("h100-80gb-hbm3"))
+        self.assertEqual((h100["sm_count"], h100["l2_bytes"], h100["warpgroup_warps"]), (132, 52428800, 4))
+        self.assertEqual(h100.architecture.name, "sm_90")
+        by_slug, by_device = facts.rates_of("h100-80gb-hbm3"), facts.rates_of("NVIDIA H100 80GB HBM3")
+        self.assertEqual(by_slug, by_device)
+        self.assertEqual(by_slug, h100.rates)
+        self.assertEqual((by_slug.sms, by_slug.source["kind"]), (132, "measured"))
+        with self.assertRaises(facts.FactsError) as e:
+            facts.rates_of("no such card")
+        self.assertIn("h100-80gb-hbm3", str(e.exception))
+
+    def test_the_rates_of_a_file_a_table_or_a_card(self):
+        with tempfile.TemporaryDirectory() as d:
+            table, card, bare = (Path(d) / n for n in ("t.json", "c.json", "b.json"))
+            table.write_text(json.dumps(RATES))
+            card.write_text(json.dumps(CARD))
+            bare.write_text(json.dumps({k: v for k, v in CARD.items() if k != "rates"}))
+            self.assertEqual(facts.rates_of(str(table)), facts.rates_of(str(card)))
+            with self.assertRaises(facts.FactsError) as e:
+                facts.rates_of(str(bare))
+            self.assertIn("holds no rates", str(e.exception))
+
+    def test_refusals(self):
+        def refused(doc, needle):
+            with self.assertRaises(facts.FactsError) as e:
+                facts.load(json.dumps(doc))
+            self.assertIn(needle, str(e.exception))
+        refused({**CARD, "architecture": "sm_12"}, "no architecture 'sm_12'")
+        refused({**CARD, "facts": {}}, "states no sm_count")
+        refused({**CARD, "facts": {**CARD["facts"], "warp_size": {"value": 32, "declared_by": "x"}}}, "warp_size is no fact")
+        refused({**CARD, "card": "another card"}, "its rates are of 'test card'")
+        refused({**CARD, "facts": {"sm_count": {"value": 8, "declared_by": "x"}}}, "measured on 4 SMs, the card has 8")
+        refused({**CARD, "clock": 2}, "a card's file holds")
+        self.assertEqual(facts.load(json.dumps(CARD))["max_threads_per_sm"], 2048)
+
+
+if __name__ == "__main__":
+    unittest.main()

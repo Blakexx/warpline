@@ -1,0 +1,47 @@
+{
+ "format": "warpline-facts/1",
+ "about": "THE SCHEMA of warpline's hardware facts (docs/facts.md): the facts an ARCHITECTURE file states (`architectures/<sm_XY>.json`) and a CARD file states (`cards/<slug>.json`), each an integer with its unit, the provenances a fact may cite, and the streams a card's rates table (`warpline-rates/1`) may price. A fact a file states that this schema does not name is refused; a fact marked `optional` may be absent (the architecture has no such part); every other is required.",
+ "provenance": {
+  "measured_by": "a measurement on the hardware: the program and its commit",
+  "validated_by": "a check that holds the value against the hardware where it is read",
+  "documented_by": "the vendor's document that states it",
+  "declared_by": "the author's own declaration, with its reason"
+ },
+ "architecture": [
+  {"name": "cc", "unit": "major x 100 + minor x 10", "doc": "the compute capability, as __CUDA_ARCH__ spells it (900 for 9.0)"},
+  {"name": "warp_size", "unit": "threads", "doc": "the threads of a warp"},
+  {"name": "schedulers_per_sm", "unit": "warp schedulers", "doc": "the warp schedulers of an SM, each issuing one warp instruction a clock"},
+  {"name": "regs_per_thread", "unit": "32-bit registers", "doc": "the registers one thread may hold at most"},
+  {"name": "regs_per_cta", "unit": "32-bit registers", "doc": "the registers one CTA may hold at most"},
+  {"name": "regs_per_sm", "unit": "32-bit registers", "doc": "the registers of an SM's register file"},
+  {"name": "max_threads_per_cta", "unit": "threads", "doc": "the threads of one CTA at most"},
+  {"name": "max_threads_per_sm", "unit": "threads", "doc": "the threads resident on an SM at once at most"},
+  {"name": "max_ctas_per_sm", "unit": "CTAs", "doc": "the CTAs resident on an SM at once at most"},
+  {"name": "smem_per_sm", "unit": "bytes", "doc": "the shared memory of an SM at most (cudaDevAttrMaxSharedMemoryPerMultiprocessor)"},
+  {"name": "smem_per_cta_optin", "unit": "bytes", "doc": "the shared memory one CTA may opt in to (cudaDevAttrMaxSharedMemoryPerBlockOptin)"},
+  {"name": "shared_banks", "unit": "banks", "doc": "the banks of the shared memory, each serving one word a clock"},
+  {"name": "shared_bank_bytes", "unit": "bytes", "doc": "the width of a shared-memory bank: a wavefront moves shared_banks x shared_bank_bytes"},
+  {"name": "warpgroup_warps", "unit": "warps", "optional": true, "doc": "the warps of a warpgroup, which issues one warpgroup MMA (wgmma) together; absent where the architecture has none"}
+ ],
+ "card": [
+  {"name": "sm_count", "unit": "SMs", "doc": "the card's streaming multiprocessors (cudaDevAttrMultiProcessorCount); its rates table is measured on as many"},
+  {"name": "l2_bytes", "unit": "bytes", "optional": true, "doc": "the card's L2 cache (cudaDevAttrL2CacheSize)"}
+ ],
+ "rates": {
+  "format": "warpline-rates/1",
+  "about": "a card's measured rates: a row a stream, its `rate` the stream's work a cycle an SM, measured on `sms` SMs at `clock_ghz` (the table's by default); the probes write it (probes/rates.cu), a card file holds it as `rates`",
+  "sources": {"measured": ["card", "probe"], "spec": ["from"]},
+  "streams": [
+   {"name": "hbm.read", "covers": ["hbm.read"], "scope": "device", "unit": "bytes"},
+   {"name": "hbm.write", "covers": ["hbm.write"], "scope": "device", "unit": "bytes"},
+   {"name": "hbm", "covers": ["hbm.read", "hbm.write"], "scope": "device", "unit": "bytes"},
+   {"name": "l2.own", "covers": ["l2.own"], "scope": "device", "unit": "bytes"},
+   {"name": "l2.shared", "covers": ["l2.shared"], "scope": "device", "unit": "bytes", "keyed_by": ["footprint"], "doc": "a row a footprint: the bytes every CTA reads from, `footprint`"},
+   {"name": "shared.read", "covers": ["shared.read"], "scope": "sm", "unit": "bytes"},
+   {"name": "shared.write", "covers": ["shared.write"], "scope": "sm", "unit": "bytes"},
+   {"name": "shared", "covers": ["shared.read", "shared.write"], "scope": "sm", "unit": "bytes"},
+   {"name": "tensor", "covers": ["tensor"], "scope": "sm", "unit": "MMA instructions", "keyed_by": ["shape", "dtype"], "doc": "a row a warp-level MMA, `shape` (m16n8k16) and `dtype` (f16.f32)"},
+   {"name": "issue", "covers": ["issue"], "scope": "sm", "unit": "warp instructions", "keyed_by": ["class"], "doc": "`issue` prices every warp instruction (the MMAs too); `issue.<class>` one instruction class, spelled as a static manifest's `class/<name>`"}
+  ]
+ }
+}

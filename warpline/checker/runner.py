@@ -34,6 +34,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .. import facts
 from . import model, ncu, readers
 
 
@@ -159,10 +160,11 @@ def inline_listing(cubin: Path, toolkit: str | None = None) -> str:
     return _run([tool("nvdisasm", toolkit), "--print-line-info-inline", str(cubin)])
 
 
-#: nvdisasm prints no life ranges for a function at 255 registers (`Invalid register count`): such a function is read from a
-#: copy whose EIATTR_REGCOUNT says 254 -- the listing's columns still reach R253, past the R252 a 255-register function's code
+#: nvdisasm prints no life ranges for a function at the registers' maximum, 255 on every architecture (`facts`:
+#: `regs_per_thread`; `Invalid register count`): such a function is read from a copy whose EIATTR_REGCOUNT says 254 -- the
+#: listing's columns still reach R253, past the R252 a 255-register function's code
 #: reaches (two of the count are reserved)
-EIATTR_REGCOUNT, EIFMT_SVAL, MAX_LISTED = 0x2F, 0x04, 254
+EIATTR_REGCOUNT, EIFMT_SVAL, MAX_LISTED = 0x2F, 0x04, facts.common("regs_per_thread") - 1
 
 
 def listable(cubin: Path, scratch: Path) -> Path:

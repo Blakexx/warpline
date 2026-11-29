@@ -1,7 +1,7 @@
 """`warpline_floor_bound`: a kernel's FLOOR as a build action (docs/floor.md): its work (a declaration's file, or a work function
 called with the cell) at a card's rates, written as the bound declarations its run manifests are judged by
-(`warpline_compare_test`, `bazel/private/checker.bzl`): the time within the project's factor of the floor, and each counter the work
-expects within its band. A project's gate is floor, then bound, then check, with no number copied by hand. Its default output
+(`warpline_compare_test`, `bazel/private/checker.bzl`): the time within the project's factor of the floor, each counter the work
+expects within its band, and every stamped run within its tolerance of its plain twin. A project's gate is floor, then bound, then check, with no number copied by hand. Its default output
 is the declarations file (`<name>.json`); the output group `floor` holds the floor's text (`<name>.floor.txt`)."""
 
 load("@rules_python//python:defs.bzl", "py_binary")
@@ -22,6 +22,7 @@ def _floor_bound_impl(ctx):
     args.add("--bound", bound)
     args.add("--factor", ctx.attr.factor)
     args.add("--tolerance", ctx.attr.tolerance)
+    args.add("--twin-tolerance", ctx.attr.twin_tolerance)
     args.add("--figure", ctx.attr.figure)
     if ctx.attr.kernel:
         args.add("--kernel", ctx.attr.kernel)
@@ -44,12 +45,14 @@ _floor_bound = rule(
         "work": attr.label(allow_single_file = [".json"], doc = "the kernel's work declaration (`warpline-work/1`)"),
         "work_function": attr.string(doc = "the kernel's work function, `module.path:function`, called with the cell"),
         "rates": attr.label(mandatory = True, allow_single_file = [".json"],
-                            doc = "the card's rates (`warpline-rates/1`: the probes' table, or a shipped descriptor, " +
-                                  "`@warpline//:warpline/rates/<device>.json`)"),
+                            doc = "the card's rates (`warpline-rates/1`: the probes' table, or a card's facts with its " +
+                                  "rates, `@warpline//:warpline/facts/cards/<device>.json`)"),
         "parameters": attr.label(allow_single_file = [".json"], doc = "the cell, a JSON object (`params` after it)"),
         "params": attr.string_dict(doc = "fields of the cell: a name to a number's text (or a text)"),
         "factor": attr.string(mandatory = True, doc = "the bound's factor over the floor, the project's (`1.15`)"),
         "tolerance": attr.string(default = "0.05", doc = "the counters' band, a share of the floor at each stream's rate"),
+        "twin_tolerance": attr.string(default = "0.05", doc = "the twin's band: every stamped run within this share of " +
+                                                              "its plain twin's time"),
         "figure": attr.string(default = "launch/grid_ns", values = ["launch/grid_ns", "launch/ns", "launch/cycles"],
                               doc = "the run manifest's figure the time's bound is on"),
         "kernel": attr.string(doc = "the kernel's pattern (default: the work's `kernel`)"),
@@ -67,8 +70,8 @@ def warpline_floor_bound(name, work = None, work_function = None, deps = [], **k
       work_function: the work function, `module.path:function`, imported from `deps` and called with the cell (`parameters`
         and `params`): its object is the work.
       deps: the py_library targets the work function's module is in.
-      **kwargs: `rates` (mandatory), `parameters`, `params`, `factor` (mandatory), `tolerance`, `figure`, `kernel`,
-        `reason`, and the common attributes.
+      **kwargs: `rates` (mandatory), `parameters`, `params`, `factor` (mandatory), `tolerance`, `twin_tolerance`, `figure`,
+        `kernel`, `reason`, and the common attributes.
     """
     cli = None
     if work_function:
