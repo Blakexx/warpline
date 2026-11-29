@@ -7,3 +7,6 @@ filegroup(
     srcs = ["//bazel/private:starlark"],
     visibility = ["//visibility:public"],
 )
+
+#: the stub, which `//toolchain:stub` holds to fsla-devtools' own
+exports_files(["bazel"])

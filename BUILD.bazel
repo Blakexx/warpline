@@ -21,6 +21,7 @@ test_suite(
         "//toolchain:hermetic",
         "//toolchain:pinned_ncu",
         "//toolchain:starlark_layout",
+        "//toolchain:stub",
         ":test_command",
         ":test_facts",
         ":test_floor",
