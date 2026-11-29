@@ -53,7 +53,7 @@ def kernel_outputs(name, src, arch, lines = False, **kwargs):
             "%s -sass $(@D)/%s.cubin > $(location %s.sass)" % (cuobjdump, name, name),
             "$(execpath @cuda_tools//:bin/nvdisasm) -bbcfg -poff $(@D)/%s.cubin > $(location %s.cfg.dot)" % (name, name),
             "%s -res-usage $(@D)/%s.cubin > $(location %s.res)" % (cuobjdump, name, name),
-            "%s -sass $(@D)/%s.cubin | grep 'Function :' | awk '{print $$3}' | $(execpath @cuda_tools//:bin/cu++filt) > $(location %s.names)" % (cuobjdump, name, name),
+            "%s -sass $(@D)/%s.cubin | grep 'Function :' | sed -e 's/^.*Function : *//' -e 's/[[:space:]].*$$//' | $(execpath @cuda_tools//:bin/cu++filt) > $(location %s.names)" % (cuobjdump, name, name),
         ] + (["$(execpath @cuda_tools//:bin/nvdisasm) --print-line-info $(@D)/%s.cubin > $(location %s.lines)" % (name, name)] if lines else [])),
         **kwargs
     )

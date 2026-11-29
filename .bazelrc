@@ -4,3 +4,20 @@ common --symlink_prefix=.bazel/
 # THE MACHINE'S C++ COMPILER IS NEVER DETECTED: the one C++ toolchain is the pinned one (MODULE.bazel's `host_toolchain`);
 # rules_cc's auto-configured toolchain, which would find the machine's gcc, is off, so nothing can fall back to it
 common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+# A py_binary starts on its own hermetic runtime, never the machine's `python3` (rules_python's default bootstrap runs
+# `python3` from PATH, whose standard library no action declares, which the hermetic sandbox does not mount)
+common --@rules_python//python/config_settings:bootstrap_impl=script
+
+# THE HERMETIC SANDBOX (fsla-devtools' `hermetic.SANDBOX_FLAGS`, which the hermetic check's `sandbox = True` reads here): an
+# action sees only its declared inputs and these mounts -- each named with why in fsla-devtools' allowlist
+# (bazel/hermetic.json's `mounts`): Bazel's fixed action path, the dynamic loader and the C library -- and no network; a
+# target tagged out of the sandbox (an allowlist's `opt_outs`) runs locally
+build --experimental_use_hermetic_linux_sandbox
+build --sandbox_default_allow_network=false
+build --spawn_strategy=linux-sandbox,local
+build --sandbox_add_mount_pair=/bin
+build --sandbox_add_mount_pair=/usr/bin
+build --sandbox_add_mount_pair=/usr/local/bin
+build --sandbox_add_mount_pair=/lib64
+build --sandbox_add_mount_pair=/lib/x86_64-linux-gnu
+build --sandbox_add_mount_pair=/usr/lib/x86_64-linux-gnu

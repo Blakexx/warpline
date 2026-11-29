@@ -4,8 +4,7 @@ package a workspace that depends on warpline never loads, so the dev dependency'
 package."""
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("@fsla_devtools//bazel:hermetic.bzl", "hermetic_test")
-load("@fsla_devtools//bazel:rules.bzl", "bazel_version_test")
+load("@fsla_devtools//bazel:defs.bzl", "bazel_version_test", "hermetic_test")
 load("//probes:probe.bzl", "warpline_cuda_toolchain")
 
 exports_files(["cuda_tools.BUILD", "nsight_compute.BUILD"])
@@ -34,7 +33,7 @@ filegroup(
 #: libraries, the compiles of the example kernels, the floor's examples and the rate probes on the pinned toolkit and the
 #: pinned host C++ toolchain (`-ccbin`), the checker's actions -- no machine path, no machine tool but fsla-devtools'
 #: default allowlist's, the machine's C++ compiler never detected (`cc`); run on the toolchain's interpreter (warpline has
-#: no environment of fsla-devtools')
+#: no environment of fsla-devtools'); and the hermetic sandbox `.bazelrc` turns on: its flags, its mounts, every opt-out
 hermetic_test(
     name = "hermetic",
     size = "small",
@@ -42,6 +41,7 @@ hermetic_test(
     cc = True,
     check = "@hermetic//:check",
     python = "@rules_python//python/bin:python",
+    sandbox = True,
     targets = [
         ":bazelversion",
         ":pinned_ncu",

@@ -3,7 +3,7 @@ against (fsla-devtools' `fsla_devtools.docrefs`, a development dependency). Its 
 warpline never loads it: `bazel run //docs:docrefs -- accept <doc>` after reading a doc's citations against their
 targets."""
 
-load("@fsla_devtools//bazel:rules.bzl", "docrefs_test")
+load("@fsla_devtools//bazel:defs.bzl", "docrefs_test")
 
 #: the hermetic check (`//toolchain:hermetic`) reads the docs' check
 package(default_visibility = ["//toolchain:__pkg__"])
