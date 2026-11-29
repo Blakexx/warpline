@@ -127,6 +127,24 @@ class Readers(unittest.TestCase):
         with self.assertRaises(ncu.ReaderError):
             ncu.details_metrics('"ID","Kernel Name"\n"0","k"\n')
 
+    def test_an_instanced_metric_on_the_details_page(self):
+        #: as Nsight Compute 2025.3 prints them with `--print-metric-instances details` (`PAGES`): the aggregate, then the
+        #: instances `key: value` in parentheses; a section's text with parentheses is a text, never instances
+        page = ('"ID","Kernel Name","Section Name","Metric Name","Metric Unit","Metric Value","Rule Name"\n'
+                '"0","k(int)","Command line profiler metrics","sass__inst_executed_per_opcode","",'
+                '"381784 (IMAD: 58176; LDS: 52344; Load/Store: 8; X: n/a)",""\n'
+                '"0","k(int)","Launch Statistics","launch__registers_per_thread","register/thread","42 (0: 42)",""\n'
+                '"0","k(int)","Device","Name","","Hopper (sm_90)",""\n')
+        self.assertEqual(ncu.details_metrics(page), [("0", "k(int)", {"sass__inst_executed_per_opcode": 381784.0,
+                                                                       "launch__registers_per_thread": 42.0})])
+        self.assertEqual(ncu.details_instances(page), [("0", "k(int)", {
+            "sass__inst_executed_per_opcode": {"IMAD": 58176.0, "LDS": 52344.0, "Load/Store": 8.0},
+            "launch__registers_per_thread": {"0": 42.0}})])
+        self.assertIn("--print-metric-instances", ncu.PAGES["details"])
+        with self.assertRaisesRegex(ncu.ReaderError, "no keys"):        # `--print-metric-instances values`
+            ncu.details_instances(page.replace("IMAD: ", "").replace("LDS: ", "").replace("Load/Store: ", "")
+                                  .replace("X: ", ""))
+
     def test_a_bad_page_is_refused(self):
         for bad in ("", '"Kernel Name","k"\n"x","y"\n', '"Kernel Name","k"\n"Address","Source"\n"zz","s"\n'):
             with self.assertRaises(ncu.ReaderError, msg=bad):

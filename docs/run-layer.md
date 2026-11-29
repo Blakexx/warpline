@@ -48,7 +48,7 @@ is. warpline has no Python host piece: its Python reads records and exports.
 
 ## The runner
 
-    warpline run [--stamps] [--profile SPEC]... [--place NAME] -o DIR -- <command> [<argument>...]
+    warpline run [--stamps] [--profile SPEC]... [--place NAME [--launch I]] -o DIR -- <command> [<argument>...]
 
 - `--stamps` (the recorder's): the task is told where its records go (`WARPLINE_RECORD_DIR=DIR/records`), and after it every
   `DIR/records/*.record.json` is collected, each loaded; several are read together, in the order of their names, as
@@ -67,7 +67,9 @@ is. warpline has no Python host piece: its Python reads records and exports.
 - `--place NAME`: the kernel the run is of, as `run-manifest` takes it. With it the run manifest is written to
   `DIR/run.manifest.json` from the collected files by `run-manifest`'s code (the same bytes as `run-manifest` on those files,
   with the profiler's version said after the profile's lines); without it the files are collected and the `run-manifest`
-  command that writes it is printed.
+  command that writes it is printed. `--launch I` (with `--place`): the manifest is of the kernel's I-th launch in the profile,
+  as `run-manifest --launch` reads it ([one launch](run-manifest.md#one-launch)). A task that launches several kernels, or one
+  kernel from several variants, makes one run and its manifests are `run-manifest` over its directory's files, one a launch.
 - `-o DIR`: the run's directory, made; one that exists and holds anything is refused, so nothing of another run is collected.
 - `--`, then the command and its arguments, given to the task untouched. The command is the task's own; it runs in the
   directory the runner was started in.

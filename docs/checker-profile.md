@@ -19,7 +19,7 @@ profile. A run manifest made without `--profile` says `note: profile rules not r
 Text in, data out; a reader never runs the profiler. The flags each page is printed with are declared once, `ncu.PAGES`, and
 the runner exports with them:
 
-    ncu --import report.ncu-rep --page details --csv --print-units base > details.csv
+    ncu --import report.ncu-rep --page details --csv --print-units base --print-metric-instances details > details.csv
     ncu --import report.ncu-rep --page source --print-source sass --csv --launch-skip I --launch-count 1 > source.I.csv
 
 and pass any of them to `run-manifest`, `--profile` repeated. The two are told apart by their header (the source page starts
@@ -38,7 +38,15 @@ that stops exporting a column is a refusal, not a silent zero.
   metrics, `(ID, kernel name, {metric name: value})`: every row with a Metric Name and a numeric Metric Value (a metric
   collected with `--metrics` is named as given, under the section `Command line profiler metrics`), in base units (the page
   is printed with `--print-units base`, so a byte count is bytes, never an auto-scaled Mbyte); a value that is not a number
-  is left out, never read as 0. [The floor](floor.md#the-fixtures) reads a profiled run's counters with it.
+  is left out, never read as 0. [The floor](floor.md#the-fixtures) reads a profiled run's counters with it. An INSTANCED
+  metric (`sass__inst_executed_per_opcode`: one count an opcode) is printed with `--print-metric-instances details` as its
+  aggregate and then its instances, `key: value` each, in parentheses (`381784 (IMAD: 58176; LDS: 52344; ...)`, `42 (0: 42)`
+  for a launch-wide one; seen with Nsight Compute 2025.3): `details_metrics` keeps the aggregate, and `details_instances(text)`
+  gives `(ID, kernel name, {metric name: {key: value}})`, each instanced metric's instances by the profiler's key in the
+  page's order (`ncu.metric_value` reads one cell). A page printed with `values`, which leaves the keys off, is refused; the
+  default, `none`, prints no instances at all, so the flag is the page's (`PAGES`). A section's text that holds parentheses
+  (`Hopper (sm_90)`) is a text, never instances. `narrowed_details(text, keep)` writes the page with only the results `keep`
+  holds: the one launch `run-manifest --launch` selects ([the run manifest](run-manifest.md#one-launch)).
 - `source_rows(text)` returns a `SourceProfile(kernel, rows, reasons)`, a `SourceRow(address, source, executed, space,
   wavefronts, ideal, excess, stalls, samples)` for each instruction: Instructions Executed, its Address Space, the shared-memory
   wavefronts (L1 Wavefronts Shared, Ideal, Excessive), the stall samples by reason (`stall_long_sb` as `long_sb`, zero

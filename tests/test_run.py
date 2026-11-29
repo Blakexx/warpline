@@ -166,6 +166,27 @@ class Collecting(Run):
         self.assertEqual(m.said, (*plain.said, VERSION))
         self.assertEqual(m.places, plain.places)
 
+    def test_a_launch_selected_is_the_manifest_of_that_launch_of_the_kernel(self):
+        #: a region that captured two launches of the kernel: its details page holds both, a source page each
+        head = ('"ID","Kernel Name","Section Name","Metric Name","Metric Unit","Metric Value","Rule Name","Rule Type",'
+                '"Rule Description","Estimated Speedup Type","Estimated Speedup"')
+        rows = [f'"{i}","void sample::tile_kernel<0>(Params)","Command line profiler metrics","dram__bytes_read.sum","byte",'
+                f'"{n}",' for i, n in (("0", 100), ("1", 200))]
+        details = self.tmp / "two.details.csv"
+        details.write_text("\n".join([head, *rows]) + "\n")
+        os.environ.update({"STUB_NCU_DETAILS": str(details),
+                           "STUB_NCU_SOURCE1": str(PROFILES / "shared_wavefronts_excess" / "conflict_free" / "source.csv")})
+        code, _, err = call(["run", "--profile", "SourceCounters,dram__bytes_read.sum", "--place", PLACE, "--launch", "1",
+                             "-o", str(self.out), *self.task()])
+        self.assertEqual(code, 0, err)
+        (place,) = manifest.loads((self.out / "run.manifest.json").read_text()).places
+        self.assertEqual(place.figures["counters"], {"dram__bytes_read.sum": 200})
+        self.assertEqual(place.rules["shared_wavefronts_excess"].count, 0)
+        code, _, err = call(["run", "--profile", "SourceCounters", "--launch", "0", "-o", str(self.tmp / "other"),
+                             *self.task()])
+        self.assertEqual(code, 2)
+        self.assertIn("--launch selects a launch of the kernel --place names", err)
+
     def test_without_the_source_section_no_source_page_is_exported_and_its_rule_is_said_not_run(self):
         code, _, err = call(["run", "--profile", "SpeedOfLight", "--place", PLACE, "-o", str(self.out), *self.task()])
         self.assertEqual(code, 0, err)

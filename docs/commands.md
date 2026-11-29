@@ -123,18 +123,21 @@ by the source line that made it ([the checker](checker.md#what-a-loop-holds)). P
 
 ## The common `run`, `run-manifest` and `compare`
 
-`python -m warpline run [--stamps] [--profile SPEC]... [--place NAME] -o DIR -- <command> [<argument>...]` runs the user's
+`python -m warpline run [--stamps] [--profile SPEC]... [--place NAME [--launch I]] -o DIR -- <command> [<argument>...]` runs the user's
 command once, stamped (`--stamps`: the records it writes through `Record::write_to_run` are collected from `DIR/records/`),
 profiled (`--profile SPEC`: under Nsight Compute, limited to the task's marked regions, the sections and metrics of SPEC, the
 report's pages exported into DIR) or both, and with `--place` writes `DIR/run.manifest.json` from the collected files by
-`run-manifest`'s code, the profiler's version said in it ([the run layer](run-layer.md)). It prints what each instrument
+`run-manifest`'s code (of the kernel's I-th launch in the profile with `--launch`), the profiler's version said in it ([the run
+layer](run-layer.md)). It prints what each instrument
 collected and the manifest it wrote. Exit 0; 2 when refused (no instrument, no command, DIR not empty, an absent module's
 instrument, a task that exited nonzero, nothing collected, an export a reader refuses).
 
-`python -m warpline run-manifest [--record R]... [--profile CSV]... --place NAME [-o FILE] [--text]` writes the RUN MANIFEST of one
-run of the kernel NAME ([the run manifest](run-manifest.md)): its `figures` are the records' `summary` (the same code, the same
-defaults; several records read as `summary A B C` reads them), under paths a `bound` names, and its `rules` the profile rules on
-a profiler's exports. The figures are the `--json` keys above where a figure is a number: `health` (`lanes`, `roles` counted,
+`python -m warpline run-manifest [--record R]... [--profile CSV]... --place NAME [--launch I] [-o FILE] [--text]` writes the RUN
+MANIFEST of one launch of the kernel NAME ([the run manifest](run-manifest.md)): its `figures` are the records' `summary` (the
+same code, the same defaults; several records read as `summary A B C` reads them), under paths a `bound` names, its `counters`
+and `instances` the launch's metrics on a profiler's details page, and its `rules` the profile rules on a profiler's exports.
+`--launch I` reads the profile as the kernel's I-th launch in it, 0 the first in the order its regions captured them
+([one launch](run-manifest.md#one-launch)): a profile of several launches writes no counters without it. The figures are the `--json` keys above where a figure is a number: `health` (`lanes`, `roles` counted,
 `stamps`, `dropped`, `findings`, `open_at_end`), `launch` (`cycles`, `ns`), `window` (`anchor`, `period`, `period_std`,
 `period_se`, `windows`) and each role's `period`, `work`, `work_share`, `waits` (`count`, `cycles`, `cycles_se` from `se`,
 `share`, `by_barrier`) and `phases` by label (`cycles`, `cycles_se` from `se`, `share`, `jitter`, `held`). A null of `summary` is an

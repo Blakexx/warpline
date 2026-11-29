@@ -8,7 +8,7 @@ one JSON file a run of a kernel that holds them, in the same family as the stati
 from a run, whether the run was stamped, profiled or both.
 
     python -m warpline run --stamps --profile SourceCounters --place NAME -o DIR -- ./task   # a run made and written: DIR/run.manifest.json
-    python -m warpline run-manifest [--record R]... [--profile CSV]... --place NAME -o run.manifest.json
+    python -m warpline run-manifest [--record R]... [--profile CSV]... --place NAME [--launch I] -o run.manifest.json
     python -m warpline run-manifest ... --place NAME --text          # every field, a line each, then the lines said
     python -m warpline compare run.manifest.json --declare declarations.json
     python -m warpline check <binary> --declare declarations.json --run run.manifest.json   # the binary and its run, judged as one
@@ -25,6 +25,7 @@ other way.
   `place`, the demangled kernel name (`sample::tile()`). A profile's kernel is matched to it by the name before the parameter
   list (`warpline.checker.manifest.same_kernel`, the rule a profile is matched to a binary's kernel by); a lone profile is paired
   with the place whatever it is called, and a profile of another kernel is a place of its own, said to match no place.
+- `--launch I`: the kernel's I-th launch in the profile, 0 the first ([one launch](#one-launch)).
 
 At least one input is given. A stamped-only run gives records alone, a profiled-only run exports alone, a run with both gives
 both. `run-manifest` exits 0, and 2 when an input is not usable or not given. The command is assembled from the modules present
@@ -48,7 +49,8 @@ only the checker, of its profile rules.
                                 "by_barrier": {"ack": {"count": 1.0, "cycles": 290.0, "share": 0.29}}},
                       "phases": {"load": {"cycles": 300.0, "cycles_se": 3.16, "share": 0.3, "jitter": 10.0, "held": 1.0}, ...}},
          "consumer": {"period": 1000.0, "phases": {...}}},
-        "counters": {"dram__bytes_read.sum": 110016, "sm__inst_executed.sum": 6301, ...}},
+        "counters": {"dram__bytes_read.sum": 110016, "sass__inst_executed_per_opcode": 6301, "sm__inst_executed.sum": 6301, ...},
+        "instances": {"sass__inst_executed_per_opcode": {"IMAD": 4096, "LDS": 2048, "EXIT": 157, ...}}},
        "rules": {
         "shared_wavefronts_excess": {"count": 98304, "bound": false, "default": 0, "declarable": true,
                                      "message": "...", "fix": "...",
@@ -79,8 +81,15 @@ given); a place a profile names that is not it has `rules` and no `figures`. A r
   - `counters` (the checker's, from a profile's details page): each raw metric the profiler collected on the kernel's
     launch, by its name (`dram__bytes_read.sum`, `sm__inst_executed.sum`; a section's figures named in words, `DRAM
     Throughput`, are not counters), what [the floor's counters](floor.md#the-counters) are judged on
-    (`counters/<metric>`). They are one launch's: where the pages hold several launches of the kernel, none is written and a
-    line of `said` says so (`warpline.checker.manifest.run_counters`).
+    (`counters/<metric>`); an instanced metric's is its aggregate. They are one launch's: where the pages hold several launches
+    of the kernel, none is written and a line of `said` says so (`warpline.checker.manifest.run_counters`), unless `--launch`
+    selects one ([one launch](#one-launch)).
+  - `instances` (the checker's, from the same page): each instanced raw metric's instances, by the metric and the
+    profiler's key (`instances/sass__inst_executed_per_opcode/IMAD`, `instances/sass__inst_executed_per_opcode_category/Load/Store`;
+    `instances/launch__registers_per_thread/0` for a launch-wide metric printed as one instance), as the details page prints
+    them with `--print-metric-instances details` ([the exports](checker-profile.md#the-exports-ncupy)): the executed
+    instructions by opcode that an instruction budget by class is judged on. A key is the profiler's text, kept whole (a
+    `/` in it is part of the path's last name). One launch's, as the counters are.
 
   Where `summary` gives a standard error it is kept beside its figure (`period_se`, `cycles_se`). Where `summary` gives null,
   the figure is ABSENT and a line of `said` says why, never 0 in place of not measured: a role whose waits the record does not
@@ -106,6 +115,31 @@ checker's `manifest.run_rules(profiles, place, profile_rules)`).
 A FIELD is a number of the figures or a rule's count, at its path: `health/lanes`, `window/period`,
 `roles/producer/phases/load/cycles`, `roles/producer/waits/by_barrier/ack/share`, `rules/shared_wavefronts_excess`. `--text`
 prints each, `path = value`, and `warpline.manifest.fields(place)` returns them.
+
+## <a id="one-launch"></a>One launch
+
+A run manifest is ONE LAUNCH's. A record is one launch's by construction (a task collects a launch's rows and writes them as
+a record; a task of several launches writes a record a launch, each under its own name, and the caller gives the launch's).
+A profile holds every launch its regions captured: a task that warms a kernel up inside the region, repeats it, or runs two
+variants that launch the same kernel profiles it several times, and its details page holds a result a launch. Then the
+manifest's counters are not written (a line of `said`), and `--launch I` selects one:
+
+- the launches of the place are the details pages' results of its kernel (`same_kernel`; a page of one kernel is paired
+  whatever it is called), counted from 0 in the order the pages are given and each page's own: the order the regions
+  captured them. A launch the pages do not hold is refused (`--launch 2: the profile's details pages hold 2 launch(es) of
+  'sample::tile()' (0 to 1)`).
+- the details pages are read with that result's rows alone of the kernel's (`warpline.checker.manifest.one_launch`,
+  `ncu.narrowed_details`): its counters, instances and the profiler's verdicts on it. Another kernel's results are kept: a
+  place of its own, as without the flag.
+- the kernel's source pages are one a launch, given in the report's order (`warpline run` exports `source.<I>.csv` a result
+  I, so its directory's pages in their order are): the launch's own is read and the others are not. Source pages of the
+  kernel that are neither none nor one a launch are refused: which is the launch's cannot be told.
+- `--launch` is refused without `--profile`: a record is one launch's already.
+
+So a task makes ONE run and every launch it profiled has its manifest: `run-manifest --profile DIR/details.csv --profile
+DIR/source.<I>.csv... --place K --launch I` a launch, beside the launch's record (`--record DIR/records/<name>.record.json`).
+Without the flag, a profile of one launch of the kernel reads as before, and a profile of several writes its rules over all of
+them and no counters.
 
 ## Judging values that vary
 

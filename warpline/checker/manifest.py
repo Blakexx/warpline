@@ -4,7 +4,9 @@ the common module, holds their form, their reading and writing). It is data abou
 `collect` makes the static manifest (`warpline-manifest/1`) of a binary: per PLACE (a kernel, or the function or file a notice
 names) each rule's count and sites, and for a kernel its FIGURES (`of_kernel`). The rules of the model and the notices (each a row
 of the ledger, which counts it under a rule) are the writers. `run_rules` gives a run manifest (`warpline-run-manifest/1`) its
-`rules`: the profile rules on a profiler's exports, at the place the caller names. A profile rule is never in the static manifest.
+`rules`: the profile rules on a profiler's exports, at the place the caller names, and `run_counters` its `counters` and
+`instances`, one launch's; `one_launch` narrows a profile of several launches to the one the caller names (`--launch I`). A
+profile rule is never in the static manifest.
 
 A kernel's FIGURES have no instruction address in any field a checker can read (addresses move with every edit):
 
@@ -48,6 +50,7 @@ from . import ncu
 from . import notices as notices_mod
 from .model import INSTRUCTION_CLASSES, Kernel, Loop
 from .ncu import Profile
+from .readers import ReaderError
 from .rule import ProfileRule, Rule
 
 _KIND = ("load", "store")
@@ -281,22 +284,66 @@ def run_rules(profiles: list[Profile], place: str, profile_rules: dict[str, Prof
 _METRIC = re.compile(r"^[a-z0-9]+__[a-z0-9_]+(?:\.[a-z0-9_]+)*$")
 
 
-def run_counters(texts: list[str], place: str) -> tuple[dict[str, int | float] | None, tuple[str, ...]]:
-    """A run manifest's COUNTERS: each raw metric the details pages among `texts` hold for the one launch of the kernel `place`
-    (`same_kernel`; the one kernel a page holds is paired whatever it is called), by name, and the lines said: none where no
-    page holds a launch of it, or where the pages hold several (a run manifest's counters are one launch's)."""
+def run_counters(texts: list[str], place: str) -> tuple[dict[str, int | float] | None, dict[str, dict[str, int | float]] | None,
+                                                 tuple[str, ...]]:
+    """A run manifest's COUNTERS and INSTANCES: each raw metric the details pages among `texts` hold for the one launch of the
+    kernel `place` (`same_kernel`; the one kernel a page holds is paired whatever it is called), by name, an instanced
+    metric's its aggregate; each instanced raw metric's instances by the profiler's key (`ncu.details_instances`); and the
+    lines said. None where no page holds a launch of it, or where the pages hold several (a run manifest's counters are one
+    launch's: `one_launch` narrows the pages to the one a caller selects)."""
     launches = []
     for text in texts:
         if ncu.kind_of(text) != "details":
             continue
-        found = ncu.details_metrics(text)
-        names = {ncu.kernel_key(k) for _, k, _ in found}
-        launches += [metrics for _, kernel, metrics in found if len(names) == 1 or same_kernel(kernel, place)]
+        found = ncu.details_values(text)
+        names = {ncu.kernel_key(k) for _, k, _, _ in found}
+        launches += [(metrics, instanced) for _, kernel, metrics, instanced in found
+                     if len(names) == 1 or same_kernel(kernel, place)]
     if len(launches) != 1:
-        return None, ((f"note: counters not written: the profile holds {len(launches)} launches of {place!r} (a run manifest's "
-                       f"counters are one launch's: profile one)",) if launches else ())
-    raw = {k: (int(v) if float(v).is_integer() else v) for k, v in sorted(launches[0].items()) if _METRIC.match(k)}
-    return raw or None, ()
+        return None, None, ((f"note: counters not written: the profile holds {len(launches)} launches of {place!r} (a run "
+                             f"manifest's counters are one launch's: profile one, or select one with --launch)",)
+                            if launches else ())
+    metrics, instanced = launches[0]
+    raw = {k: _exact(v) for k, v in sorted(metrics.items()) if _METRIC.match(k)}
+    instances = {k: {key: _exact(v) for key, v in found.items()} for k, found in sorted(instanced.items()) if _METRIC.match(k)}
+    return raw or None, instances or None, ()
+
+
+def _exact(v: float) -> int | float:
+    return int(v) if float(v).is_integer() else v
+
+
+def one_launch(texts: list[str], place: str, launch: int) -> list[str]:
+    """THE LAUNCH SELECTED: the exports `texts` narrowed to the `launch`-th launch (0 the first) of the kernel `place` in the
+    details pages, in the order given and each page's own (the results the region captured, in the order they ran; a page
+    of one kernel is paired whatever it is called): its details rows alone of that kernel's (another kernel's are kept, a
+    place of its own), and of the kernel's source pages, given in the report's order, the launch's own. A launch the pages
+    do not hold is refused; so are source pages of the kernel that are neither none nor one a launch (`warpline run`
+    exports one a result, `source.<I>.csv`)."""
+    found = []
+    for t, text in enumerate(texts):
+        if ncu.kind_of(text) == "details":
+            results = ncu.details_results(text)
+            names = {ncu.kernel_key(k) for _, k in results}
+            found += [(t, rid, kernel) for rid, kernel in results if len(names) == 1 or same_kernel(kernel, place)]
+    if not 0 <= launch < len(found):
+        held = f" (0 to {len(found) - 1})" if found else ""
+        raise ReaderError(f"--launch {launch}: the profile's details pages hold {len(found)} launch(es) of {place!r}{held}")
+    t, rid, kernel = found[launch]
+    key = ncu.kernel_key(kernel)
+    ours = [(i, r) for i, r, k in found if ncu.kernel_key(k) == key]
+    pages = [i for i, text in enumerate(texts) if ncu.kind_of(text) == "source" and ncu.kernel_key(ncu.source_rows(text).kernel) == key]
+    if pages and len(pages) != len(ours):
+        raise ReaderError(f"--launch {launch}: {len(pages)} source page(s) of {place!r} for its {len(ours)} launches: give "
+                          f"every launch's page in the report's order (`warpline run` exports one a result), or none")
+    mine = pages[ours.index((t, rid))] if pages else None
+    out = []
+    for i, text in enumerate(texts):
+        if ncu.kind_of(text) == "details":
+            out.append(ncu.narrowed_details(text, lambda r, k, i=i: ncu.kernel_key(k) != key or (i, r) == (t, rid)))
+        elif i not in pages or i == mine:
+            out.append(text)
+    return out
 
 
 def rule_names(ledger: list[notices_mod.Row] | None = None) -> list[str]:

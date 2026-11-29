@@ -3,7 +3,9 @@
     details_rules(text)   `ncu --import R --page details --csv`                   -> [RuleResult]
                           (the built-in rules' results: Rule Name / Type / Description / Estimated Speedup)
     details_metrics(text) the same page                                           -> [(ID, kernel, {metric: value})]
-                          (every metric row a result, in base units: `--print-units base`)
+                          (every metric row a result, in base units: `--print-units base`; an instanced metric's aggregate)
+    details_instances(text) the same page                                         -> [(ID, kernel, {metric: {key: value}})]
+                          (an instanced metric's instances by their keys: `--print-metric-instances details`)
     source_rows(text)     `ncu --import R --page source --print-source sass --csv` -> SourceProfile
                           (one row an instruction: executed count, shared wavefronts, stall samples, all and by reason)
     profiles_of(texts)    the two exports of one profile, matched by kernel name  -> [Profile]
@@ -89,8 +91,10 @@ class Profile:
 
 #: the flags `ncu --import REPORT` prints each page with: the one place the runner and the readers agree on the exports
 PAGES = {
-    #: base units, so a metric's value is a count or a byte count as collected (`details_metrics`), never auto-scaled
-    "details": ("--page", "details", "--csv", "--print-units", "base"),
+    #: base units, so a metric's value is a count or a byte count as collected (`details_metrics`), never auto-scaled; and an
+    #: instanced metric's instances after its aggregate, each with its key (`details_instances`: `sass__inst_executed_per_opcode`
+    #: by opcode), which the default (`none`) leaves out and `values` prints without their keys
+    "details": ("--page", "details", "--csv", "--print-units", "base", "--print-metric-instances", "details"),
     "source": ("--page", "source", "--print-source", "sass", "--csv"),
 }
 #: the section whose metrics are the source page's columns: a profile that did not collect it has no source page to read
@@ -223,24 +227,84 @@ def details_results(text: str) -> list[tuple[str, str]]:
 METRIC_COLUMNS = ("ID", "Kernel Name", "Metric Name", "Metric Value")
 
 
-def details_metrics(text: str) -> list[tuple[str, str, dict[str, float]]]:
-    """The metrics of the details page, `(ID, kernel name, {metric name: value})` a result in order: every row with a metric
-    name and a numeric value (a metric collected with `--metrics` is named as given; the page is printed in base units,
-    `PAGES`); a value that is not a number (`n/a`, a text) is left out, never read as 0."""
+#: an instanced metric's value as the details page prints it with `--print-metric-instances details`: the aggregate, then
+#: the instances in parentheses, `key: value` each, `; ` between (`381784 (IMAD: 58176; LDS: 52344)`, `42 (0: 42)`)
+_INSTANCED = re.compile(r"^(?P<aggregate>[^()]*?)\s*\((?P<instances>.*)\)$", re.S)
+
+
+def _number(text: str) -> float | None:
+    """A metric's number (its thousands' commas left off), or None for one that is not (`n/a`, a text, empty)."""
+    try:
+        return float(text.replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def metric_value(text: str) -> tuple[float | None, dict[str, float]]:
+    """A Metric Value cell: its number (the aggregate, for an instanced metric; None where it is not a number) and its
+    instances by key, in the page's order ({} for a metric with none). A number followed by `key: value` items in parentheses
+    is an instanced metric's (an instance whose value is not a number is left out, never read as 0); a number followed by
+    numbers and no key is the page printed with `--print-metric-instances values`, refused; any other text is a text."""
+    text = text.strip()
+    found = _INSTANCED.match(text)
+    aggregate = _number(found["aggregate"]) if found else _number(text)
+    if not found or (aggregate is None and found["aggregate"].strip()):
+        return aggregate, {}
+    items = [item.strip().rpartition(":") for item in found["instances"].split(";")]
+    if all(sep and key.strip() for key, sep, _ in items):
+        return aggregate, {key.strip(): n for key, _, value in items if (n := _number(value)) is not None}
+    if not any(sep for _, sep, _ in items) and any(_number(value) is not None for _, _, value in items):
+        raise ReaderError(f"instances with no keys, {text[:60]!r}: the details page is printed with "
+                          f"`--print-metric-instances details` (`PAGES`), which names each instance")
+    return aggregate, {}
+
+
+def details_values(text: str) -> list[tuple[str, str, dict[str, float], dict[str, dict[str, float]]]]:
+    """The details page's metric rows, `(ID, kernel name, metrics, instances)` a result in order: `details_metrics`'s and
+    `details_instances`' of the result, read once."""
     table = _table(text)
     if not table or _missing(table[0], METRIC_COLUMNS):
         raise ReaderError(f"the details page needs the columns {', '.join(METRIC_COLUMNS)} (`--page details --csv`)")
     i, k, n, v = (table[0].index(c) for c in METRIC_COLUMNS)
-    out: dict[tuple[str, str], dict[str, float]] = {}
+    out: dict[tuple[str, str], tuple[dict, dict]] = {}
     for row in table[1:]:
         if len(row) <= max(i, k, n, v) or not row[n].strip():
             continue
-        metrics = out.setdefault((row[i], row[k]), {})
-        try:
-            metrics[row[n].strip()] = float(row[v].replace(",", "").strip())
-        except ValueError:
-            continue
-    return [(rid, kernel, metrics) for (rid, kernel), metrics in out.items()]
+        metrics, instanced = out.setdefault((row[i], row[k]), ({}, {}))
+        value, instances = metric_value(row[v])
+        if value is not None:
+            metrics[row[n].strip()] = value
+        if instances:
+            instanced[row[n].strip()] = instances
+    return [(rid, kernel, metrics, instanced) for (rid, kernel), (metrics, instanced) in out.items()]
+
+
+def details_metrics(text: str) -> list[tuple[str, str, dict[str, float]]]:
+    """The metrics of the details page, `(ID, kernel name, {metric name: value})` a result in order: every row with a metric
+    name and a numeric value (a metric collected with `--metrics` is named as given; the page is printed in base units,
+    `PAGES`), an instanced metric's its aggregate; a value that is not a number (`n/a`, a text) is left out, never read as 0."""
+    return [(rid, kernel, metrics) for rid, kernel, metrics, _ in details_values(text)]
+
+
+def details_instances(text: str) -> list[tuple[str, str, dict[str, dict[str, float]]]]:
+    """The instanced metrics of the details page, `(ID, kernel name, {metric name: {instance key: value}})` a result in
+    order, as `details_metrics` lists the results: each metric the page prints instances of, its instances by the
+    profiler's key (an opcode, `IMAD`; a category, `Load/Store`; `0` for a launch-wide one) in the page's order."""
+    return [(rid, kernel, instanced) for rid, kernel, _, instanced in details_values(text)]
+
+
+def narrowed_details(text: str, keep) -> str:
+    """The details page with only the rows of the results `keep(ID, kernel name)` holds, written as the profiler writes it
+    (every cell quoted): a page of one launch where the report holds several."""
+    table = _table(text)
+    if not table or _missing(table[0], ("ID", "Kernel Name")):
+        raise ReaderError("the details page needs a header with ID and Kernel Name columns (`--page details --csv`)")
+    i, k = table[0].index("ID"), table[0].index("Kernel Name")
+    out = io.StringIO()
+    writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n")
+    writer.writerow(table[0])
+    writer.writerows(row for row in table[1:] if len(row) > max(i, k) and keep(row[i], row[k]))
+    return out.getvalue()
 
 
 def kernel_key(name: str) -> str:

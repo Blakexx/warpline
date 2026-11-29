@@ -5,13 +5,13 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   project's declarations (`declare.compare`): the one verdict. Several manifests are judged as one (a binary's manifest and its
   kernels' run manifests), and several declarations files are read as one (`declare.joined`: a floor's bound and the
   project's coverage and waivers).
-- `warpline run-manifest [--record R]... [--profile CSV]... --place NAME [-o FILE] [--text]`: the RUN MANIFEST of one run of
-  the kernel NAME (docs/run-manifest.md), from what the modules present give: the recorder the figures of the record(s), the
-  checker the profile rules' findings on a profiler's exports. At least one input; an input whose module is absent is refused
-  by name.
-- `warpline run [--stamps] [--profile SPEC]... [--place NAME] -o DIR -- <command>`: the user's command run once, instrumented
-  (`run.py`, docs/run-layer.md): its records and the profiler's exports collected into DIR, and, with `--place`, the run
-  manifest written there from them (`DIR/run.manifest.json`, by `run-manifest`'s code). At least one instrument; an
+- `warpline run-manifest [--record R]... [--profile CSV]... --place NAME [--launch I] [-o FILE] [--text]`: the RUN MANIFEST
+  of one launch of the kernel NAME (docs/run-manifest.md), from what the modules present give: the recorder the figures of
+  the record(s), the checker the profile rules' findings, counters and instances on a profiler's exports, of the kernel's
+  I-th launch in them with `--launch`. At least one input; an input whose module is absent is refused by name.
+- `warpline run [--stamps] [--profile SPEC]... [--place NAME [--launch I]] -o DIR -- <command>`: the user's command run once,
+  instrumented (`run.py`, docs/run-layer.md): its records and the profiler's exports collected into DIR, and, with `--place`,
+  the run manifest written there from them (`DIR/run.manifest.json`, by `run-manifest`'s code). At least one instrument; an
   instrument whose module is absent is refused by name.
 - `warpline floor <work> --rates FILE|DEVICE [--param NAME=VALUE]... [--parameters FILE] [--json] [-o FILE] [--bound FILE
   --factor F [--tolerance T] [--kernel REGEX] [--figure launch/grid_ns|launch/ns|launch/cycles] [--reason TEXT]]`: a kernel's
@@ -21,7 +21,7 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   and each counter, written to FILE.
 
 A module gives what it can through its `cli`: `RUN_GIVES`, a flag of `run-manifest` to a function `(paths, place) ->
-manifest.RunPart`; `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); and `rule_names(ledger)`, the rule
+manifest.RunPart` (the `SELECTED` input's also takes `launch`, `--launch I`); `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); and `rule_names(ledger)`, the rule
 names a declaration may name (with the project's ledger, `--ledger`). This file imports neither module: it asks the modules the
 command was assembled from (`args.modules`).
 """
@@ -43,6 +43,9 @@ RUN_MANIFEST = "run.manifest.json"
 #: what a run manifest says of an input not given
 NOT_GIVEN = {"--record": "note: no record given: the run's figures are not measured",
              "--profile": "note: profile rules not run (no --profile)"}
+#: the input `--launch` selects in: a profile holds every launch its region captured, a record is one launch's (the caller
+#: gives that launch's record)
+SELECTED = "--profile"
 _USER_ERRORS = (declare.DeclarationError, checkers.CheckerError, manifest_mod.ManifestError, manifest_mod.InputError,
                 run_mod.RunError, floor_mod.FloorError, OSError)
 
@@ -114,12 +117,16 @@ def compare_manifests(a) -> int:
 
 
 def made_run_manifest(modules, given: dict[str, list[str]], place: str,
-                      said: dict[str, tuple[str, ...]] | None = None) -> manifest_mod.Manifest:
+                      said: dict[str, tuple[str, ...]] | None = None, launch: int | None = None) -> manifest_mod.Manifest:
     """The run manifest of the kernel `place` from the inputs given (`run-manifest`'s flags to their files), each read by the
-    module that gives it, with the lines `said` of an input after its part (the profiler's version, from `run`)."""
+    module that gives it, with the lines `said` of an input after its part (the profiler's version, from `run`); with
+    `launch`, the profile read as the kernel's `launch`-th launch in it (`SELECTED`)."""
     if not any(given.values()):
         raise _Refused("a run manifest needs at least one input: --record (the stamps' record) or --profile "
                        "(a profiler's export)")
+    if launch is not None and not given.get(SELECTED):
+        raise _Refused(f"--launch selects a launch in a profile: give {SELECTED} (a record is one launch's: give that "
+                       f"launch's record)")
     gives = _gathered(modules, "RUN_GIVES")
     for flag, paths in given.items():
         if paths and flag not in gives:
@@ -127,7 +134,8 @@ def made_run_manifest(modules, given: dict[str, list[str]], place: str,
     parts: list = []
     for flag in NOT_GIVEN:
         paths = given.get(flag) or []
-        parts += [gives[flag](paths, place) if paths else NOT_GIVEN[flag], *(said or {}).get(flag, ())]
+        selected = {"launch": launch} if flag == SELECTED and launch is not None else {}
+        parts += [gives[flag](paths, place, **selected) if paths else NOT_GIVEN[flag], *(said or {}).get(flag, ())]
     return manifest_mod.run_manifest(place, parts)
 
 
@@ -135,7 +143,8 @@ def write_run_manifest(a) -> int:
     """`run-manifest`: the run manifest of the kernel `--place` from the inputs given, written to `-o FILE` (else stdout), or
     with `--text` every field as a line."""
     try:
-        made = made_run_manifest(a.modules, {"--record": a.record or [], "--profile": a.profile or []}, a.place)
+        made = made_run_manifest(a.modules, {"--record": a.record or [], "--profile": a.profile or []}, a.place,
+                                 launch=a.launch)
         text = (manifest_mod.report(made) or "no kernel\n") if a.text else manifest_mod.dumps(made)
         if a.out:
             Path(a.out).write_text(text)
@@ -155,6 +164,8 @@ def run_task(a) -> int:
     try:
         if not asked:
             raise _Refused("a run takes an instrument: --stamps (the task's records), --profile SPEC (the profiler), or both")
+        if a.launch is not None and a.place is None:
+            raise _Refused("--launch selects a launch of the kernel --place names: give --place")
         takes = _gathered(a.modules, "RUN_TAKES")
         for flag, _ in asked:
             if flag not in takes:
@@ -166,10 +177,10 @@ def run_task(a) -> int:
         said = {takes[flag].gives: got.said for flag, got in collected.items()}
         if a.place is None:
             inputs = " ".join(f"{flag} {p}" for flag, paths in given.items() for p in paths)
-            print(f"no --place: no run manifest written; it is `warpline run-manifest {inputs} --place NAME`")
+            print(f"no --place: no run manifest written; it is `warpline run-manifest {inputs} --place NAME [--launch I]`")
             return 0
         path = out / RUN_MANIFEST
-        path.write_text(manifest_mod.dumps(made_run_manifest(a.modules, given, a.place, said)))
+        path.write_text(manifest_mod.dumps(made_run_manifest(a.modules, given, a.place, said, a.launch)))
         print(f"wrote {path}")
     except (_Refused, *_USER_ERRORS) as e:
         return _fail(e)
@@ -247,6 +258,9 @@ def register(sub) -> None:
                          "the checker's); repeat for both pages")
     rm.add_argument("--place", metavar="NAME", required=True,
                     help="the kernel the run is of: its demangled name, the static manifest's place (`sample::tile()`)")
+    rm.add_argument("--launch", metavar="I", type=int,
+                    help="the kernel's I-th launch in the profile (0 the first, in the order its regions captured them): "
+                         "its counters, instances and rules alone (a profile of several launches writes no counters without it)")
     rm.add_argument("-o", "--out", metavar="FILE", help="write the run manifest here (default: stdout)")
     rm.add_argument("--text", action="store_true", help="print every field as `path = value` (what a bound or coverage names)")
     rm.set_defaults(fn=write_run_manifest)
@@ -259,6 +273,8 @@ def register(sub) -> None:
                          "section identifiers and metrics (an item with `__` is a metric); repeat to add")
     rn.add_argument("--place", metavar="NAME",
                     help="the kernel the run is of (its demangled name): write DIR/run.manifest.json")
+    rn.add_argument("--launch", metavar="I", type=int,
+                    help="with --place: the kernel's I-th launch in the profile, as `run-manifest --launch` reads it")
     rn.add_argument("-o", "--out", metavar="DIR", required=True, help="the run's directory: made, refused when not empty")
     rn.add_argument("command", nargs=argparse.REMAINDER, help="after `--`: the task's command and its arguments")
     rn.set_defaults(fn=run_task)

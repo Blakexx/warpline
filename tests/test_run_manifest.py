@@ -63,8 +63,8 @@ class Files(unittest.TestCase):
         text = Path(out).read_text()
         return manifest.loads(text), text
 
-    def declarations(self, *entries, coverage=None, name="declarations.json"):
-        base = {"kernel": "tile", "reason": "the run's own budget"}
+    def declarations(self, *entries, coverage=None, name="declarations.json", base_kernel="tile"):
+        base = {"kernel": base_kernel, "reason": "the run's own budget"}
         return self.write(name, {"declarations": [{**base, **e} for e in entries],
                                                 **({"coverage": coverage} if coverage is not None else {})})
 
@@ -126,6 +126,79 @@ class Writing(Files):
         m, _ = self.run_manifest("--profile", twice, place="sample::tile()")
         self.assertNotIn("counters", m.places[0].figures)
         self.assertIn("note: counters not written: the profile holds 2 launches of 'sample::tile()'", "\n".join(m.said))
+
+    def test_an_instanced_metric_gives_its_aggregate_as_a_counter_and_its_instances_by_key(self):
+        #: the details page as `PAGES` prints it (`--print-metric-instances details`): the aggregate, then `key: value` each
+        counters = self.instanced()
+        m, text = self.run_manifest("--profile", counters, place="sample::tile()")
+        f = m.places[0].figures
+        self.assertEqual(f["counters"]["sass__inst_executed_per_opcode"], 6301)
+        self.assertEqual(f["counters"]["launch__registers_per_thread"], 40)
+        self.assertEqual(f["instances"]["sass__inst_executed_per_opcode"], {"IMAD": 4096, "LDS": 2048, "EXIT": 157})
+        self.assertEqual(list(f), ["counters", "instances"])
+        fields = manifest.fields(m.places[0])
+        self.assertEqual(fields["instances/sass__inst_executed_per_opcode/LDS"], 2048)
+        self.assertEqual(fields["instances/sass__inst_executed_per_opcode_category/Load/Store"], 2048)
+        self.assertEqual(manifest.dumps(manifest.loads(text)), text)
+        #: a bound names an instance as any field: the s29 instruction budget's input reaches the judge
+        decl = self.declarations({"check": "bound", "figure": "instances/sass__inst_executed_per_opcode/LDS", "at_most": 1024},
+                                 base_kernel="tile")
+        code, out, _ = call(["compare", self.path("run.manifest.json"), "--declare", decl])
+        self.assertEqual(code, 1, out)
+        self.assertIn("instances/sass__inst_executed_per_opcode/LDS is 2048", out)
+
+    def test_a_page_printed_without_the_instances_keys_is_refused(self):
+        lines = Path(self.instanced()).read_text().replace("IMAD: ", "").replace("LDS: ", "").replace("EXIT: ", "")
+        code, _, err = call(["run-manifest", "--profile", self.write("keyless.csv", lines), "--place", "sample::tile()"])
+        self.assertEqual(code, 2)
+        self.assertIn("--print-metric-instances details", err)
+
+    def test_a_launch_selected_is_that_launchs_counters_rules_and_source_page(self):
+        #: two launches of one kernel (two variants, or a warm-up and a timed launch inside one region), each its own counters
+        page = self.launches(("0", "110016"), ("1", "220032"))
+        m, _ = self.run_manifest("--profile", page, place="sample::tile()")
+        self.assertNotIn("counters", m.places[0].figures)
+        self.assertIn("select one with --launch", "\n".join(m.said))
+        for i, dram in ((0, 110016), (1, 220032)):
+            m, _ = self.run_manifest("--profile", page, "--launch", str(i), place="sample::tile()")
+            self.assertEqual(m.places[0].figures["counters"]["dram__bytes_read.sum"], dram)
+        code, _, err = call(["run-manifest", "--profile", page, "--launch", "2", "--place", "sample::tile()"])
+        self.assertEqual(code, 2)
+        self.assertIn("--launch 2: the profile's details pages hold 2 launch(es) of 'sample::tile()' (0 to 1)", err)
+        #: the source pages, one a launch in the report's order (`warpline run`'s `source.<I>.csv`): the launch's own is read
+        free = str(PROFILES / "shared_wavefronts_excess" / "conflict_free" / "source.csv")
+        details = self.launches(("0", "1"), ("1", "2"), kernel="void sample::tile_kernel<0>(Params)", name="tk.csv")
+        rules = {i: self.run_manifest("--profile", details, "--profile", SOURCE, "--profile", free, "--launch", str(i))[0]
+                 for i in (0, 1)}
+        self.assertEqual(rules[0].places[0].rules["shared_wavefronts_excess"].count, 98304)
+        self.assertEqual(rules[1].places[0].rules["shared_wavefronts_excess"].count, 0)
+        self.assertEqual(rules[1].places[0].figures["counters"]["dram__bytes_read.sum"], 2)
+        code, _, err = call(["run-manifest", "--profile", details, "--profile", SOURCE, "--launch", "0", "--place", PLACE])
+        self.assertEqual(code, 2)
+        self.assertIn("1 source page(s) of", err)
+        #: a launch is a profile's: a record is one launch's already
+        code, _, err = call(["run-manifest", "--record", self.record(), "--launch", "0", "--place", PLACE])
+        self.assertEqual(code, 2)
+        self.assertIn("--launch selects a launch in a profile", err)
+
+    def instanced(self):
+        """The test kernel's counters page with three instanced metrics, as the details page prints them."""
+        lines = (HERE / "floor" / "tile.counters.csv").read_text().splitlines()
+        row = lines[1].rsplit(",", 1)[0].rsplit('","', 4)[0]          # the result's cells before its section
+        extra = [f'{row}","Command line profiler metrics","sass__inst_executed_per_opcode","","6301 (IMAD: 4096; LDS: 2048; '
+                 f'EXIT: 157)",',
+                 f'{row}","Command line profiler metrics","sass__inst_executed_per_opcode_category","","6301 (Integer: 4096; '
+                 f'Load/Store: 2048; Control: 157)",',
+                 f'{row}","Launch Statistics","launch__registers_per_thread","register/thread","40 (0: 40)",']
+        return self.write("instanced.csv", "\n".join([*lines, *extra]) + "\n")
+
+    def launches(self, *results, kernel="void sample::tile()", name="launches.csv"):
+        """A details page of several launches of `kernel`: (ID, dram bytes read) a launch."""
+        head = ('"ID","Kernel Name","Section Name","Metric Name","Metric Unit","Metric Value","Rule Name","Rule Type",'
+                '"Rule Description","Estimated Speedup Type","Estimated Speedup"')
+        rows = [f'"{rid}","{kernel}","Command line profiler metrics","dram__bytes_read.sum","byte","{dram}",'
+                for rid, dram in results]
+        return self.write(name, "\n".join([head, *rows]) + "\n")
 
     def test_a_run_with_both_gives_both(self):
         m, _ = self.run_manifest("--record", self.record(), "--profile", SOURCE, "--profile", DETAILS)

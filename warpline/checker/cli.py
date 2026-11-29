@@ -65,17 +65,20 @@ def rule_names(ledger: str | None) -> list[str]:
     return manifest_mod.rule_names(rows)
 
 
-def give_rules(paths: list[str], place: str) -> formats.RunPart:
+def give_rules(paths: list[str], place: str, launch: int | None = None) -> formats.RunPart:
     """`run-manifest --profile`: the profile rules on the exports, at the place (`manifest.run_rules`), and the launch's
-    counters, each metric the details page holds (`manifest.run_counters`)."""
+    counters and instances, each metric the details page holds (`manifest.run_counters`); with `launch` (`--launch I`), the
+    exports narrowed first to the place's I-th launch (`manifest.one_launch`)."""
     texts = [Path(p).read_text() for p in paths]
     try:
+        if launch is not None:
+            texts = manifest_mod.one_launch(texts, place, launch)
         profiles = ncu.profiles_of(texts)
-        counters, said = manifest_mod.run_counters(texts, place)
+        counters, instances, said = manifest_mod.run_counters(texts, place)
     except readers.ReaderError as e:
         raise formats.InputError(str(e)) from e
     part = manifest_mod.run_rules(profiles, place, profile_registry())
-    return dataclasses.replace(part, counters=counters, said=(*part.said, *said))
+    return dataclasses.replace(part, counters=counters, instances=instances, said=(*part.said, *said))
 
 
 #: what the checker gives a run manifest (`warpline/cli.py`)
