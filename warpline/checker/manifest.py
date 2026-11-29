@@ -258,8 +258,10 @@ def collect(kernels: list[Kernel], rules: dict[str, Rule], *, notices: list[noti
 def run_rules(profiles: list[Profile], place: str, profile_rules: dict[str, ProfileRule]) -> RunPart:
     """A run manifest's rules: every profile rule on every profile. A profile of the kernel `place` (`same_kernel`; a lone
     profile is paired whatever it is called) gives the rules at the place; any other profile gives a place of its own, under
-    the profiler's kernel name, said to match no place. A rule whose page a profile has not got is not run on it, and said.
-    A site keeps its rule's `where` (an instruction's offset in the kernel, a profiler's rule name)."""
+    the profiler's kernel name, said to match no place. A rule whose page a profile has not got is not run on it, and said;
+    a rule over the details page's rule results is not run on a details page that carries none (a profile of metrics alone
+    collected no section, so no rule of the profiler's ran: `Profile.has_rules`), and said. A site keeps its rule's `where`
+    (an instruction's offset in the kernel, a profiler's rule name)."""
     mine: dict[str, RuleFindings] = {}
     others: dict[str, dict[str, RuleFindings]] = {}
     said = []
@@ -273,6 +275,10 @@ def run_rules(profiles: list[Profile], place: str, profile_rules: dict[str, Prof
             if not (profile.has_details if rule.needs == "details" else profile.has_source):
                 said.append(f"note: profile rule {rule.name} not run on {where!r}: the profile has no "
                             f"{'details page' if rule.needs == 'details' else 'source page'}")
+                continue
+            if rule.needs == "details" and not profile.has_rules:
+                said.append(f"note: profile rule {rule.name} not run on {where!r}: its details page carries no rule results "
+                            f"(a profile of metrics alone collects no section, whose rules they are)")
                 continue
             found = rule.check(profile)
             entry[rule.name] = RuleFindings(sum(f.count for f in found), tuple(found), rule.refusal, rule.fix, bound=rule.bound)

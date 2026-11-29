@@ -15,6 +15,12 @@ from warpline.checker import manifest as collection, ncu
 from warpline.checker.rules import profile_registry, registry
 
 FIXTURES = Path(__file__).parent / "fixtures" / "profile_rules"
+#: a details page of metrics alone, as `warpline run --profile <metrics>` exported it with Nsight Compute 2026.4.0
+#: (`ncu-version.txt` beside it) from `examples/two_roles.cu` on an RTX 3080 Ti, profiled with the metrics a counted run
+#: collects (executed instructions by opcode and the pipe, wavefront, traffic, cycle and stall counters): no section was
+#: collected, so the page has no rule column
+METRICS_ONLY = Path(__file__).parent / "fixtures" / "exports" / "metrics_only"
+TWO_ROLES = "void two_roles<true, true>(warpline::Entry*, float*)"
 STEM = str(Path(__file__).parent / "fixtures" / "rules" / "stack_memory" / "no_stack" / "kernel")
 
 
@@ -79,10 +85,9 @@ class Readers(unittest.TestCase):
             ncu.source_rows(drop_column(page, 1, "Address Space"))
         self.assertIn(ncu.SOURCE_SECTION, str(e.exception))                 # the section that exports them is named
         details = texts("profiler_verdicts", "fired")[0]
-        for column in ncu.DETAILS_COLUMNS:
-            if column != "Rule Name":
-                with self.assertRaises(ncu.ReaderError, msg=column):
-                    ncu.details_rules(drop_column(details, 0, column))
+        for column in ncu.DETAILS_COLUMNS:            # a page with some of the rule columns is refused, Rule Name too
+            with self.assertRaises(ncu.ReaderError, msg=column):
+                ncu.details_rules(drop_column(details, 0, column))
         # a page of the instructions' counts alone (a profile without the source counters' section): refused, not read
         with self.assertRaises(ncu.ReaderError):
             ncu.source_rows('"Kernel Name","k",""\n"Address","Source","Instructions Executed"\n"0x10","LDS R0","5"\n')
@@ -144,6 +149,23 @@ class Readers(unittest.TestCase):
         with self.assertRaisesRegex(ncu.ReaderError, "no keys"):        # `--print-metric-instances values`
             ncu.details_instances(page.replace("IMAD: ", "").replace("LDS: ", "").replace("Load/Store: ", "")
                                   .replace("X: ", ""))
+
+    def test_a_details_page_of_metrics_alone_has_no_rule_columns_and_no_rule_results(self):
+        page = (METRICS_ONLY / "details.csv").read_text()
+        self.assertTrue((METRICS_ONLY / "ncu-version.txt").read_text().startswith("2026.4."))
+        self.assertEqual(ncu.kind_of(page), "details")
+        self.assertFalse(ncu.has_rules(page))
+        self.assertTrue(ncu.has_rules(texts("profiler_verdicts", "fired")[0]))
+        self.assertEqual(ncu.details_rules(page), [])
+        (rid, kernel, metrics), = ncu.details_metrics(page)
+        self.assertEqual((rid, kernel), ("0", "void two_roles<1, 1>(Entry *, float *)"))
+        self.assertEqual(len(metrics), 45)
+        self.assertEqual(metrics["smsp__inst_executed.sum"], 1241618)
+        (_, _, instanced), = ncu.details_instances(page)
+        self.assertEqual(sum(instanced["sass__inst_executed_per_opcode"].values()), 1241618)
+        (p,) = ncu.profiles_of([page])
+        self.assertEqual((p.has_details, p.has_rules, p.has_source, p.rules), (True, False, False, ()))
+        self.assertTrue(same_kernel(p.kernel, TWO_ROLES))
 
     def test_a_bad_page_is_refused(self):
         for bad in ("", '"Kernel Name","k"\n"x","y"\n', '"Kernel Name","k"\n"Address","Source"\n"zz","s"\n'):
@@ -272,6 +294,20 @@ class Command(unittest.TestCase):
         self.assertEqual(out.splitlines()[-1], f"1 kernel(s), {len(registry())} rule(s): 0 refusal(s)")
         code, out, _ = self.invoke("manifest", STEM, "--fixture")
         self.assertFalse(set(json.loads(out)["places"][0]["rules"]) & set(profile_registry()))
+
+    def test_a_counted_runs_export_gives_its_launchs_counters_and_runs_no_rule_it_cannot(self):
+        #: the counted run's form (`run --profile <metrics>`, `run-manifest --profile details.csv --launch 0`): its counters
+        #: and instances, and the profiler's verdicts said not run, never refused and never a pass
+        out = Path(tempfile.mkdtemp()) / "m.json"
+        code, _, err = self.invoke("run-manifest", "--profile", str(METRICS_ONLY / "details.csv"), "--place", TWO_ROLES,
+                                   "--launch", "0", "-o", str(out))
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out.read_text())
+        (place,) = doc["places"]
+        self.assertEqual(len(place["figures"]["counters"]), 45)
+        self.assertEqual(place["figures"]["instances"]["sass__inst_executed_per_opcode"]["FFMA"], 307200)
+        self.assertNotIn("profiler_verdicts", place["rules"])
+        self.assertTrue(any("profiler_verdicts not run" in s and "carries no rule results" in s for s in doc["said"]))
 
     def test_a_profile_that_is_not_an_export_exits_2(self):
         bad = Path(tempfile.mkdtemp()) / "x.csv"

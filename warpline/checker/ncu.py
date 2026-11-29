@@ -10,15 +10,19 @@
                           (one row an instruction: executed count, shared wavefronts, stall samples, all and by reason)
     profiles_of(texts)    the two exports of one profile, matched by kernel name  -> [Profile]
 
-The two exports are told apart by their header: the source page starts with a `Kernel Name` line, the details page has a
-`Rule Name` column. THE EXPORTS ARE DECLARED HERE ONCE: `PAGES` holds the flags each page is printed with, the one place the
-runner (`warpline run --profile`, `runner.export`) and these readers agree on. A COLUMN A READER READS IS REQUIRED
-(`DETAILS_COLUMNS`, `SOURCE_COLUMNS`): a page without one is refused, naming it, never read as 0. The source page's columns are
-the metrics of the sections collected (a profile without `SOURCE_SECTION` exports no address space and no wavefronts), so the
-refusal names that section. The shared-memory wavefronts (`SHARED_COLUMNS`) are required where an instruction's address space
-is shared; a kernel with no shared-memory instruction has none to export, and its wavefronts are 0 because no instruction
-takes one. A stall reason is a column too: the reasons a page exports are listed (`SourceProfile.reasons`), so a reason it
-does not export is told apart from a reason that sampled nothing.
+The two exports are told apart by their header: the source page starts with a `Kernel Name` line, the details page's header
+names its results and metrics (`METRIC_COLUMNS`). THE RULE COLUMNS (`RULE_COLUMNS`) ARE A SECTION'S: Nsight Compute prints
+them only where the profile collected a section, whose rules they report; a profile of metrics alone (`--metrics`, the
+counters' profiled run) has a details page without them (seen with 2025.3 and 2026.4), which holds no rule result and is
+read as one that ran no rule (`has_rules`), never refused and never read as rules that passed. THE EXPORTS ARE DECLARED
+HERE ONCE: `PAGES` holds the flags each page is printed with, the one place the runner (`warpline run --profile`,
+`runner.export`) and these readers agree on. A COLUMN A READER READS IS REQUIRED (`DETAILS_COLUMNS` where a page carries
+rule results, `METRIC_COLUMNS`, `SOURCE_COLUMNS`): a page without one is refused, naming it, never read as 0. The source
+page's columns are the metrics of the sections collected (a profile without `SOURCE_SECTION` exports no address space and
+no wavefronts), so the refusal names that section. The shared-memory wavefronts (`SHARED_COLUMNS`) are required where an
+instruction's address space is shared; a kernel with no shared-memory instruction has none to export, and its wavefronts
+are 0 because no instruction takes one. A stall reason is a column too: the reasons a page exports are listed
+(`SourceProfile.reasons`), so a reason it does not export is told apart from a reason that sampled nothing.
 """
 from __future__ import annotations
 
@@ -87,6 +91,9 @@ class Profile:
     has_source: bool = False
     #: the stall reasons the source page(s) export
     reasons: tuple[str, ...] = ()
+    #: its details page carries the rule columns (the profile collected a section, whose rules ran); a details page of
+    #: metrics alone does not, and a rule over the rule results is not run on it
+    has_rules: bool = False
 
 
 #: the flags `ncu --import REPORT` prints each page with: the one place the runner and the readers agree on the exports
@@ -99,9 +106,11 @@ PAGES = {
 }
 #: the section whose metrics are the source page's columns: a profile that did not collect it has no source page to read
 SOURCE_SECTION = "SourceCounters"
-#: the columns the details page must have: every one `details_rules` reads
-DETAILS_COLUMNS = ("ID", "Kernel Name", "Section Name", "Rule Name", "Rule Type", "Rule Description", "Estimated Speedup Type",
-                   "Estimated Speedup")
+#: the columns of the details page's rule results, a section's: all of them where the profile collected a section, none
+#: where it collected metrics alone (Nsight Compute 2025.3 and 2026.4 alike); a page with some of them is refused
+RULE_COLUMNS = ("Rule Name", "Rule Type", "Rule Description", "Estimated Speedup Type", "Estimated Speedup")
+#: the columns a details page with rule results must have: every one `details_rules` reads
+DETAILS_COLUMNS = ("ID", "Kernel Name", "Section Name", *RULE_COLUMNS)
 #: the columns the source page must have (the stall reasons are the `stall_*` columns present)
 SOURCE_COLUMNS = ("Address", "Source", "Instructions Executed", "Address Space", "Warp Stall Sampling (All Samples)")
 #: the columns of the shared-memory wavefronts, which the page must have where an instruction's address space is shared:
@@ -132,17 +141,32 @@ def kind_of(text: str) -> str:
     table = _table(text)
     if table and table[0][0] == "Kernel Name":
         return "source"
-    if table and "Rule Name" in table[0]:
+    if table and not _missing(table[0], METRIC_COLUMNS):
         return "details"
-    raise ReaderError("not a Nsight Compute export this reader knows (the details page needs a Rule Name column; "
-                      "the source page starts with a Kernel Name line)")
+    raise ReaderError(f"not a Nsight Compute export this reader knows (the details page's header has the columns "
+                      f"{', '.join(METRIC_COLUMNS)}; the source page starts with a Kernel Name line)")
+
+
+def has_rules(text: str) -> bool:
+    """Whether a details page carries the rule columns (`RULE_COLUMNS`, all of them: the profile collected a section) or
+    none (metrics alone); a page with some of them is refused, naming the rest."""
+    table = _table(text)
+    head = table[0] if table else []
+    present = [c for c in RULE_COLUMNS if c in head]
+    if present and (missing := _missing(head, RULE_COLUMNS)):
+        raise ReaderError(f"the details page lacks the column(s) {missing}: a profiler version that does not export them is "
+                          f"refused, never read as empty")
+    return bool(present)
 
 
 def details_rules(text: str) -> list[RuleResult]:
-    """The rule results of the details page: every row with a Rule Name, in file order."""
+    """The rule results of the details page: every row with a Rule Name, in file order; none on a page of metrics alone,
+    which carries no rule column (`has_rules`)."""
     table = _table(text)
-    if not table or "Rule Name" not in table[0]:
-        raise ReaderError("the details page needs a header with a Rule Name column (`--page details --csv`)")
+    if not table or _missing(table[0], ("ID", "Kernel Name")):
+        raise ReaderError("the details page needs a header with ID and Kernel Name columns (`--page details --csv`)")
+    if not has_rules(text):
+        return []
     head = {name: i for i, name in enumerate(table[0])}
     if missing := _missing(head, DETAILS_COLUMNS):
         raise ReaderError(f"the details page lacks the column(s) {missing}: a profiler version that does not export them is "
@@ -323,11 +347,14 @@ def profiles_of(texts: list[str]) -> list[Profile]:
     reasons: dict[str, tuple[str, ...]] = {}
     named: dict[str, str] = {}
     detailed: set[str] = set()
+    ruled: set[str] = set()
     for text in texts:
         if kind_of(text) == "details":
             for _, kernel in details_results(text):
                 named.setdefault(kernel_key(kernel), kernel)
                 detailed.add(kernel_key(kernel))
+                if has_rules(text):
+                    ruled.add(kernel_key(kernel))
             for result in details_rules(text):
                 rules.setdefault(kernel_key(result.kernel), []).append(result)
         else:
@@ -336,5 +363,6 @@ def profiles_of(texts: list[str]) -> list[Profile]:
             named.setdefault(key, sp.kernel)
             sources[key] = sources.get(key, ()) + sp.rows
             reasons[key] = tuple(dict.fromkeys([*reasons.get(key, ()), *sp.reasons]))
-    return [Profile(name, tuple(rules.get(key, ())), sources.get(key, ()), key in detailed, key in sources, reasons.get(key, ()))
+    return [Profile(name, tuple(rules.get(key, ())), sources.get(key, ()), key in detailed, key in sources,
+                    reasons.get(key, ()), key in ruled)
             for key, name in named.items()]

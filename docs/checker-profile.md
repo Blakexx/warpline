@@ -23,7 +23,13 @@ the runner exports with them:
     ncu --import report.ncu-rep --page source --print-source sass --csv --launch-skip I --launch-count 1 > source.I.csv
 
 and pass any of them to `run-manifest`, `--profile` repeated. The two are told apart by their header (the source page starts
-with a `Kernel Name` line; the details page has a `Rule Name` column). A SOURCE PAGE IS ONE RESULT'S: a report of several
+with a `Kernel Name` line; the details page's header has the ID, Kernel Name, Metric Name and Metric Value columns,
+`METRIC_COLUMNS`). THE RULE COLUMNS ARE A SECTION'S: Nsight Compute prints Rule Name, Rule Type, Rule Description, Estimated
+Speedup Type and Estimated Speedup (`RULE_COLUMNS`) only where the profile collected a section, whose rules they report. A
+profile of metrics alone (`--profile` naming no section, as a counted run's) has a details page without them, seen with
+Nsight Compute 2025.3 and 2026.4 alike (the fixture `tests/checker/fixtures/exports/metrics_only/`, a 2026.4 export): it is
+a details page that carries no rule result (`has_rules(text)` is false), never refused, and a rule over the rule results is
+not run on it and said so, never read as rules that passed. A page with some of the rule columns is refused. A SOURCE PAGE IS ONE RESULT'S: a report of several
 results prints a block a result, so result I is exported alone (`--launch-skip I --launch-count 1`); Nsight Compute may print
 a result's block more than once, and identical copies are read once, while blocks that differ are refused.
 
@@ -32,8 +38,9 @@ that stops exporting a column is a refusal, not a silent zero.
 
 - `details_rules(text)` returns `RuleResult(kernel, launch, section, name, type, description, speedup_type, speedup)` for
   every row that carries a rule: the built-in rules' Rule Name, Rule Type (`OPT`, `WRN`, `INF`), Rule Description and
-  Estimated Speedup (percent; `None` where the rule gives none). The page has every column it reads (`DETAILS_COLUMNS`: ID,
-  Kernel Name, Section Name, Rule Name, Rule Type, Rule Description, Estimated Speedup Type, Estimated Speedup).
+  Estimated Speedup (percent; `None` where the rule gives none). A page with rule columns has every column it reads
+  (`DETAILS_COLUMNS`: ID, Kernel Name, Section Name, Rule Name, Rule Type, Rule Description, Estimated Speedup Type,
+  Estimated Speedup); a page of metrics alone has none of the rule columns and no result.
   `details_results(text)` lists its results, `(ID, kernel name)` in order. `details_metrics(text)` gives each result's
   metrics, `(ID, kernel name, {metric name: value})`: every row with a Metric Name and a numeric Metric Value (a metric
   collected with `--metrics` is named as given, under the section `Command line profiler metrics`), in base units (the page
@@ -57,8 +64,8 @@ that stops exporting a column is a refusal, not a silent zero.
   the three wavefront columns where an instruction's address space is shared. Nsight Compute exports no wavefront column for a
   kernel with no shared-memory instruction (seen with 2025.3 and the full set): there each instruction's wavefronts are 0,
   since none takes one.
-- `profiles_of(texts)` groups both into a `Profile(kernel, rules, source, has_details, has_source, reasons)` for each kernel
-  name: the source pages of several results of one kernel are its rows together (a count over the profiled window).
+- `profiles_of(texts)` groups both into a `Profile(kernel, rules, source, has_details, has_source, reasons, has_rules)` for
+  each kernel name (`has_rules`: its details page carries the rule columns): the source pages of several results of one kernel are its rows together (a count over the profiled window).
 
 A profile is matched to the run manifest's place (`--place`, the binary's demangled kernel name) by the name before the
 parameter list, with the profiler's `void ` prefix, its `(bool)` casts and spaces removed and a bool template argument read
@@ -67,7 +74,9 @@ as `1`/`0` (`warpline.checker.ncu.kernel_key`, which also pairs a profile's two 
 `match_profile(profile, kernels)` is the same rule over a binary's kernels); a lone profile is paired with the place whatever
 it is called, and a profile that matches it not is named in a note and judged under the profiler's own kernel name, a place of
 its own. A declaration's regex is searched over that place. A rule needs one of the pages (`needs`): where the profile has not
-got it, the run manifest says `profile rule X not run on 'K': the profile has no source page`, never a silent zero.
+got it, the run manifest says `profile rule X not run on 'K': the profile has no source page`, never a silent zero; a rule
+over the rule results (`needs = "details"`) on a details page of metrics alone says `... not run on 'K': its details page
+carries no rule results`.
 `warpline.checker.manifest.run_rules(profiles, place, profile_rules)` gives a run manifest its rules.
 
 ## The two rules
