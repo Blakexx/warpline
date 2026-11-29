@@ -51,7 +51,7 @@
   {"doc": "docs/checker-model.md", "pinned_at": "9d9c3685275d", "reviewed": true, "sha256": "35391ac9bbb66d38", "target": "docs/checker-manifest.md#a-kernels-figures"},
   {"doc": "docs/checker-model.md", "pinned_at": "9d9c3685275d", "reviewed": true, "sha256": "6f92819763d05a99", "target": "docs/checker-model.md#register-liveness"},
   {"doc": "docs/checker-model.md", "pinned_at": "9d9c3685275d", "reviewed": true, "sha256": "89b07369c598613e", "target": "docs/checker-model.md#register-pressure"},
-  {"doc": "docs/checker-model.md", "pinned_at": "19749296c7cc", "reviewed": true, "sha256": "46a1d4c807dd1179", "target": "docs/checker-model.md#source-lines"},
+  {"doc": "docs/checker-model.md", "pinned_at": "a68d866b8e91", "reviewed": true, "sha256": "06f5c092b4feabfa", "target": "docs/checker-model.md#source-lines"},
   {"doc": "docs/checker-model.md", "pinned_at": "971a50c974c8", "reviewed": true, "sha256": "c383d701192e098f", "target": "docs/checker-model.md#step-kinds"},
   {"doc": "docs/checker-model.md", "pinned_at": "971a50c974c8", "reviewed": true, "sha256": "a62f729fd627ff68", "target": "docs/checker-model.md#the-example-kernels-and-their-saved-outputs"},
   {"doc": "docs/checker-model.md", "pinned_at": "9d9c3685275d", "reviewed": true, "sha256": "636158f1ee890a49", "target": "docs/checker-model.md#the-opcode-table"},

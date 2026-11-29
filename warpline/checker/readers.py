@@ -157,7 +157,7 @@ def demangled(text: str, names: list[str]) -> dict[str, str]:
 
 
 _MARK = re.compile(r'^\s*//##\s+File\s+"([^"]+)",\s+line\s+(\d+)')
-_EXECROOT = re.compile(r"^.*/execroot/[^/]+/")
+_EXECROOT = re.compile(r"^.*/(?:execroot/[^/]+|buildbuddy-execroot)/")
 
 
 def source_lines(text: str) -> dict[str, dict[int, tuple[str, int]]]:
@@ -166,7 +166,7 @@ def source_lines(text: str) -> dict[str, dict[int, tuple[str, int]]]:
     stands before the instructions it covers and is printed again only where the line changes, so an instruction with no mark
     of its own keeps the place of the one before it; an instruction's place is the FIRST mark since the instruction before it
     (marks that follow it, `... inlined at ...`, name the callers: the first is the innermost source line). The path is cut to
-    what follows the build's execution root (`.../execroot/<workspace>/`) where one is present, so a listing built in a
+    what follows the build's execution root (`.../execroot/<workspace>/`, or the remote executor's `/buildbuddy-execroot/`) where one is present, so a listing built in a
     sandbox names the same file wherever it was built. A function is a `.text.<name>` section; an address before any mark of
     its function has no place."""
     found: dict[str, dict[int, tuple[str, int]]] = {}

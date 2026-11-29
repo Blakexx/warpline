@@ -1,5 +1,5 @@
 load("//:defs.bzl", "warpline_check", "warpline_check_test")
-load("//bazel/private:cuda.bzl", "kernel_outputs")
+load("//bazel/private:cuda.bzl", "CUT_EXECROOT", "kernel_outputs")
 
 #: the hermetic check (`//toolchain:hermetic`) reads the checker's actions on the kernels
 package(default_visibility = ["//toolchain:__pkg__"])
@@ -59,7 +59,7 @@ kernel_outputs(name = "ranges", src = "ranges.cu", arch = "sm_90a", lines = True
     name = "ranges_" + kind,
     srcs = [":ranges.cubin"],
     outs = ["ranges." + kind],
-    cmd = "$(execpath @cuda_tools//:bin/nvdisasm) %s $(execpath :ranges.cubin) > $@" % flag,
+    cmd = "$(execpath @cuda_tools//:bin/nvdisasm) %s $(execpath :ranges.cubin)%s > $@" % (flag, CUT_EXECROOT if kind == "inline" else ""),
     tools = ["@cuda_tools//:bin/nvdisasm"],
     visibility = ["//visibility:public"],
 ) for kind, flag in [("life", "--print-life-ranges"), ("inline", "--print-line-info-inline")]]

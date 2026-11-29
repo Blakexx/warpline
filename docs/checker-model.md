@@ -98,7 +98,7 @@ loop's `class/<name>` figures are its classes ([the manifest](checker-manifest.m
 spellings; `--print-line-info-inline` adds the `inlined at` marks, which the reader accepts): a function is a `.text.<name>`
 section, a mark `//## File "f.cu", line 12` stands before the instructions it covers and is printed again only where the line
 changes, and an instruction's place is the FIRST mark since the instruction before it, the innermost source line (an instruction
-with no mark of its own keeps the place before it). The path is cut to what follows `.../execroot/<workspace>/`, so a listing
+with no mark of its own keeps the place before it). The path is cut to what follows `.../execroot/<workspace>/` (or `/buildbuddy-execroot/`, the remote executor's root; the build's own listings are cut at the write), so a listing
 built in a Bazel sandbox names `examples/checker/held_many.cu`, the same on every machine; a path with no execution root is kept
 whole. `readers.inline_frames` reads the same listing with every mark (`--print-line-info-inline`): each instruction's whole chain, the
 innermost place first and each caller after it, what attributes an instruction to the function it was inlined from. The

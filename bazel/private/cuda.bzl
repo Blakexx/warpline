@@ -35,6 +35,10 @@ host_compiler = rule(
           "names it in `toolchains` and `tools`, so nvcc's `-ccbin` is the registered toolchain's, never the machine's.",
 )
 
+#: a listing's source paths cut to what follows the build's execution root, at the write: `.../execroot/<workspace>/` (a local
+#: sandbox's) and `/buildbuddy-execroot/` (the remote executor's) both name the same `examples/checker/k.cu`
+CUT_EXECROOT = " | sed -E 's#\"[^\"]*/(execroot/[^/\"]+|buildbuddy-execroot)/#\"#g'"
+
 def kernel_outputs(name, src, arch, lines = False, **kwargs):
     """The checker's saved tool outputs of one example kernel, regenerated: `<name>.cubin` (the binary `warpline_check`
     reads), `<name>.sass`, `.cfg.dot`, `.res`, `.names` and `.ptxas` (the same recipe docs/checker-model.md gives by hand).
@@ -54,7 +58,7 @@ def kernel_outputs(name, src, arch, lines = False, **kwargs):
             "$(execpath @cuda_tools//:bin/nvdisasm) -bbcfg -poff $(@D)/%s.cubin > $(location %s.cfg.dot)" % (name, name),
             "%s -res-usage $(@D)/%s.cubin > $(location %s.res)" % (cuobjdump, name, name),
             "%s -sass $(@D)/%s.cubin | grep 'Function :' | sed -e 's/^.*Function : *//' -e 's/[[:space:]].*$$//' | $(execpath @cuda_tools//:bin/cu++filt) > $(location %s.names)" % (cuobjdump, name, name),
-        ] + (["$(execpath @cuda_tools//:bin/nvdisasm) --print-line-info $(@D)/%s.cubin > $(location %s.lines)" % (name, name)] if lines else [])),
+        ] + (["$(execpath @cuda_tools//:bin/nvdisasm) --print-line-info $(@D)/%s.cubin%s > $(location %s.lines)" % (name, CUT_EXECROOT, name)] if lines else [])),
         **kwargs
     )
 
