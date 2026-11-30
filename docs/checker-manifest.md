@@ -13,6 +13,7 @@ as often as it likes.
 |---|---|---|
 | `violations` | a rule's count at a kernel | `rule`, `allow` (the declarations as ever; with none, the rule's default) |
 | `bound` | a figure of the manifest | `figure`, one of `at_most` / `at_least` (a number) / `exactly` (a count) |
+| `sum` | the figures a pattern matches, added (none is 0) | `figure`, one of `at_most` / `at_least` (a number) / `exactly` (a count) |
 | `hash` | the values of a set of fields | `fields`, `hash` |
 | `present` | how many kernels a pattern names | one of `at_most` / `at_least` / `exactly` (a count) |
 | `idle` | that every phase a run manifest measures keeps the binding stream busy, or is declared serial | `stream`, `busy`, `serial` (the floor writes it: [the floor](floor.md#the-bound-and-the-idle-check)) |
@@ -88,7 +89,8 @@ from a model and the readers' output.
 The same figures are in the file, in each kernel's `figures`:
 
     "figures": {"kernel": {"instructions": 102, "registers": 40, "stack_bytes": 0, "shared_bytes": 0, "barriers": 0, "tensor_steps": 0,
-                           "local_loads": 0, "local_stores": 0, "local_in_loops": 0},
+                           "local_loads": 0, "local_stores": 0, "local_in_loops": 0,
+                           "forms": {"BRA": 2, "FADD": 16, "LDG.E": 25, ...}},
                 "loops_keyed_by": "source file and position",
                 "loops": {"held_many.cu/1": {"at": "held_many.cu:15", "copies": 1, "live": 30, "read": 4, "instructions": 8,
                                              "class": {"tensor": 0, ..., "integer_address": 4, "other": 0},
@@ -99,7 +101,10 @@ The same figures are in the file, in each kernel's `figures`:
   `local_in_loops` (how many of those a natural loop holds); and, where the build's notices were read (`--notices`) and the
   assembler's report names the kernel, `spill_stores` and `spill_loads`, the bytes it spilled (`ptxas -v`'s `Function
   properties` of the entry compiled for the binary's architecture, `--arch`; with none given, the one entry of the name the
-  report holds).
+  report holds); and `forms`, its live instructions counted by their whole opcode, modifiers included
+  (`HGMMA.64x16x16.F32.BF16`), each form the kernel holds -- what a `sum` adds: the instructions of an opcode at any form
+  (`kernel/forms/LDG.*`), of either of two spellings of one operation (`kernel/forms/(IADD3|IMAD\.IADD).*`), or none of them
+  (`exactly: 0`, a sum over no field).
 - A LOOP is a natural loop ([the model](checker-model.md)). Its key holds no source line and no instruction address, because a
   line moves when code above it is edited and an address moves with every edit, and a hash over loop figures must not fire on
   an edit that changed nothing. The listing with source marks (`--lines`) gives, for an instruction, a file and a line (and for

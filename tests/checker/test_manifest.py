@@ -75,9 +75,13 @@ class Describing(unittest.TestCase):
         self.assertEqual(loop["class"]["integer_address"], 4)
         self.assertEqual(sum(loop["class"].values()), loop["instructions"])
         self.assertEqual(set(loop["class"]), set(collection.CLASSES))          # every class is there, zeros included
+        forms = m["kernel"].pop("forms")
         self.assertEqual(m["kernel"], {"instructions": 102, "registers": 40, "stack_bytes": 0, "shared_bytes": 0,
                                        "barriers": 0, "tensor_steps": 0, "local_loads": 0, "local_stores": 0,
                                        "local_in_loops": 0})
+        #: the kernel's live instructions by their whole opcode, each form it holds
+        self.assertEqual(sum(forms.values()), 102)
+        self.assertEqual((forms["LDG.E"], forms["HFMA2.MMA"], forms["STG.E"]), (25, 1, 24))
 
     def test_with_no_source_listing_loops_are_keyed_by_nesting_path_and_it_says_so(self):
         m = collection.of_kernel(nested())
@@ -208,6 +212,31 @@ class Violations(unittest.TestCase):
             checkers.load(text)
 
 
+class Sums(unittest.TestCase):
+    """A sum adds the fields its pattern matches: the forms of an opcode a kernel holds, none of them a sum of 0."""
+
+    def test_the_matched_forms_are_added_and_judged(self):
+        self.assertEqual(refusals(MANY, BASE, entry(check="sum", figure="kernel/forms/(LDG|STG).*", exactly=49)), [])
+        (r,) = refusals(MANY, BASE, entry(check="sum", figure="kernel/forms/LDG.*", at_least=26, reason="the loads"))
+        self.assertEqual(r[0], "held_many(const float *, const float *, float *, int): sum: the 1 field(s) "
+                               "'kernel/forms/LDG.*' matches add to 25, at least 26 declared (the loads)")
+        self.assertEqual(r[1:], ["  kernel/forms/LDG.E = 25"])
+
+    def test_a_sum_over_no_field_is_zero_so_a_kernel_holds_none_of_a_form(self):
+        self.assertEqual(refusals(MANY, BASE, entry(check="sum", figure="kernel/forms/HGMMA.*", exactly=0)), [])
+        (r,) = refusals(MANY, BASE, entry(check="sum", figure="kernel/forms/HGMMA.*", at_least=1))
+        self.assertIn("the 0 field(s) 'kernel/forms/HGMMA.*' matches add to 0, at least 1 declared", r[0])
+
+    def test_a_sum_covers_what_it_adds_and_needs_one_comparison(self):
+        (covered,) = refusals(MANY, BASE, entry(check="sum", figure="kernel/forms/.*", at_least=0), coverage=True)
+        self.assertNotIn("  kernel/forms/LDG.E", covered)
+        self.assertIn("  kernel/registers", covered)
+        for bad in (entry(check="sum", figure="kernel/forms/.*"),
+                    entry(check="sum", figure="kernel/forms/.*", at_least=1, at_most=2)):
+            with self.assertRaises(checkers.CheckerError):
+                checkers.load(json.dumps({"declarations": [bad]}))
+
+
 class Bounds(unittest.TestCase):
     def bound(self, **kw):
         return entry(check="bound", figure="loops/.*/live", **kw)
@@ -303,11 +332,12 @@ class Coverage(unittest.TestCase):
     def test_an_uncovered_field_is_refused_by_name(self):
         (r,) = refusals(MANY, coverage=True)
         self.assertEqual(r[0], "held_many(const float *, const float *, float *, int): coverage: "
-                               "36 field(s) neither covered by a checker nor waived")
+                               "59 field(s) neither covered by a checker nor waived")
         fields = r[1:-1]
         self.assertIn("  kernel/registers", fields)
         self.assertIn("  loops/held_many.cu/1/live", fields)
         self.assertIn("  loops/held_many.cu/1/class/tensor", fields)
+        self.assertIn("  kernel/forms/LDG.E", fields)
         self.assertEqual([f for f in fields if "rules/" in f], [f"  rules/{n}" for n in (          # the bound rules with no bound:
             "function_size", "loop_held", "step_density", "step_gap", "step_port", "step_work")])   # shown, never refused
         self.assertNotIn("  rules/stack_memory", fields)                          # a rule of default 0 is covered by its default
@@ -350,7 +380,7 @@ class Coverage(unittest.TestCase):
 
     def test_a_kernel_with_no_loop_still_has_its_fields_to_cover(self):
         (r,) = refusals(NONE, coverage=True)
-        self.assertIn("coverage: 15 field(s)", r[0])
+        self.assertIn("coverage: 26 field(s)", r[0])
 
 
 class Presences(unittest.TestCase):
@@ -427,7 +457,7 @@ class Command(unittest.TestCase):
     def test_coverage_through_the_command_and_a_stale_checker(self):
         status, out, _ = self.check({"declarations": [BASE, entry(kernel="^gone", check="waive", fields=".*")], "coverage": True})
         self.assertEqual(status, 1)
-        self.assertIn("coverage: 36 field(s)", out)
+        self.assertIn("coverage: 59 field(s)", out)
         self.assertIn("note: the waive declaration for '^gone' names no kernel", out)
 
     def test_a_bad_checker_is_exit_2(self):

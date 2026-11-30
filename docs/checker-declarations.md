@@ -31,7 +31,8 @@ notice rows) or one a manifest being judged holds.
 ## Beyond counts
 
 The entries above are the `violations` checker (an entry with a `rule` and no `check`). The same list may hold entries with
-`"check": "bound"` (a figure of the kernel's manifest, or of its run's, at most, at least or exactly a value), `"check": "hash"` (the values of
+`"check": "bound"` (a figure of the kernel's manifest, or of its run's, at most, at least or exactly a value), `"check": "sum"`
+(the figures a pattern matches, added: a kernel's instructions of an opcode at any form, or none), `"check": "hash"` (the values of
 the fields it covers against an expected hash), `"check": "waive"` and `"check": "present"` (how many kernels a pattern names:
 what the binary must carry), a top-level `"coverage": true` asks that every numeric manifest field be covered by one of them or
 waived with a reason, and a top-level `"strict": true` refuses a declaration that allows findings no place it names has (the

@@ -1,6 +1,6 @@
 {"python": "3.14"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "35391ac9bbb66d38", "target": "docs/checker-manifest.md#a-kernels-figures"}
+{"pinned_at": "013d6650501b", "reviewed": true, "sha256": "3d7a051321a889dd", "target": "docs/checker-manifest.md#a-kernels-figures"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/facts.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "cb3910ffa4b06325", "target": "docs/facts.md#a-card"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1eb0d70090b2ddf8", "target": "docs/floor.md#the-bound-and-the-idle-check"}

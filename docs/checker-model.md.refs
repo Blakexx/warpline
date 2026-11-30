@@ -1,5 +1,5 @@
 {"python": "3.14"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "35391ac9bbb66d38", "target": "docs/checker-manifest.md#a-kernels-figures"}
+{"pinned_at": "013d6650501b", "reviewed": true, "sha256": "3d7a051321a889dd", "target": "docs/checker-manifest.md#a-kernels-figures"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "6f92819763d05a99", "target": "docs/checker-model.md#register-liveness"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "89b07369c598613e", "target": "docs/checker-model.md#register-pressure"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "06f5c092b4feabfa", "target": "docs/checker-model.md#source-lines"}

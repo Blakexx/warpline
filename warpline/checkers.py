@@ -5,6 +5,7 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
     {"declarations": [
       {"kernel": "^k\\\\(", "rule": "stack_memory", "allow": 128, "reason": "..."},              # `violations` (the original form)
       {"kernel": "^k\\\\(", "check": "bound", "figure": "loops/.*/live", "at_most": 30, "reason": "..."},
+      {"kernel": "^k\\\\(", "check": "sum", "figure": "kernel/forms/LDG.*", "at_least": 4, "reason": "..."},
       {"kernel": "^k\\\\(", "check": "hash", "fields": "loops/.*/live", "hash": "9f2c...", "reason": "..."},
       {"kernel": "^k\\\\(", "check": "waive", "fields": "loops/.*/class/.*", "reason": "too noisy to hold"},
       {"kernel": "^void k<1>\\\\(", "check": "present", "exactly": 1, "reason": "the build carries this instance"},
@@ -19,6 +20,10 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
   `exactly` (a count). All the bounds that apply are enforced (they are not alternatives). A figure that matches no field of a
   kernel is refused. A run's figure varies from run to run: `exactly` on one is an error, but for the structural figures
   (`manifest.STRUCTURAL`).
+- `sum`: the fields `figure` matches at each kernel `kernel` matches, ADDED, against one of `at_most`, `at_least` or `exactly`.
+  A sum over no field is 0: a pattern over a family whose members a kernel holds only where it holds them (the instructions
+  of a form, `kernel/forms/<FORM>`) says "none" with `exactly: 0`, and "at least so many of any of these forms" with
+  `at_least`. It covers the fields it adds.
 - `hash`: the values of the fields `fields` matches at the kernels `kernel` matches, hashed (`digest`); refused while the hash
   differs, printing the values and the hash to write. A hash that covers no field is refused; one that covers a run's figure
   is an error.
@@ -60,7 +65,7 @@ from dataclasses import dataclass
 
 from . import manifest as manifest_mod
 
-KINDS = ("violations", "bound", "hash", "waive", "present", "idle", "twin")
+KINDS = ("violations", "bound", "sum", "hash", "waive", "present", "idle", "twin")
 #: a run manifest's phase field: `roles/<role>/phases/<phase>/cycles` (a phase a window holds twice is `<phase>#2`)
 _PHASE = re.compile(r"^roles/([^/]+)/phases/([^/]+?)(?:#\d+)?/cycles$")
 #: a run manifest's twin field (`manifest.twins`), what a twin check covers
@@ -76,6 +81,16 @@ class CheckerError(ValueError):
 
 @dataclass(frozen=True)
 class Bound:
+    kernel: re.Pattern
+    figure: re.Pattern
+    comparison: str
+    value: int | float
+    reason: str
+
+
+@dataclass(frozen=True)
+class Sum:
+    """The fields a pattern names at a kernel, added, against a comparison."""
     kernel: re.Pattern
     figure: re.Pattern
     comparison: str
@@ -136,6 +151,7 @@ class Checks:
     strict: bool = False
     idles: tuple[Idle, ...] = ()
     twins: tuple[Twin, ...] = ()
+    sums: tuple[Sum, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -182,7 +198,7 @@ def _comparison(entry: dict, i: int, kind: str, count: bool) -> tuple[str, int |
 
 
 def load(text: str) -> Checks:
-    """The checkers of a declarations text: its `bound`, `hash`, `waive`, `present`, `idle` and `twin` entries and its `coverage` and
+    """The checkers of a declarations text: its `bound`, `sum`, `hash`, `waive`, `present`, `idle` and `twin` entries and its `coverage` and
     `strict` flags. The entries of `violations` (`declare.load_declarations`) are not read here. An unknown `check`, a missing argument
     or reason, a bound or a presence with none or two comparisons, a value that is not a number 0 or more (a count for `exactly`
     and for a presence), or a regex that does not compile is an error."""
@@ -196,7 +212,7 @@ def load(text: str) -> Checks:
         raise CheckerError('"coverage" must be true or false')
     if not isinstance(strict, bool):
         raise CheckerError('"strict" must be true or false')
-    bounds, hashes, waivers, presences, idles, twins = [], [], [], [], [], []
+    bounds, hashes, waivers, presences, idles, twins, sums = [], [], [], [], [], [], []
     for i, entry in enumerate(entries):
         kind = entry.get("check", "violations") if isinstance(entry, dict) else None
         if kind not in KINDS:
@@ -210,6 +226,9 @@ def load(text: str) -> Checks:
         if kind == "bound":
             comparison, value = _comparison(entry, i, "bound", count=False)
             bounds.append(Bound(kernel, _pattern(entry, "figure", i), comparison, value, reason))
+        elif kind == "sum":
+            comparison, value = _comparison(entry, i, "sum", count=False)
+            sums.append(Sum(kernel, _pattern(entry, "figure", i), comparison, value, reason))
         elif kind == "present":
             presences.append(Presence(kernel, *_comparison(entry, i, "presence", count=True), reason))
         elif kind == "hash":
@@ -226,7 +245,8 @@ def load(text: str) -> Checks:
             twins.append(Twin(kernel, float(tolerance), reason))
         else:
             waivers.append(Waiver(kernel, _pattern(entry, "fields", i), reason))
-    return Checks(tuple(bounds), tuple(hashes), tuple(waivers), coverage, tuple(presences), strict, tuple(idles), tuple(twins))
+    return Checks(tuple(bounds), tuple(hashes), tuple(waivers), coverage, tuple(presences), strict, tuple(idles), tuple(twins),
+                  tuple(sums))
 
 
 def _idle(entry: dict, i: int, kernel: re.Pattern, reason: str) -> Idle:
@@ -312,6 +332,20 @@ def judge_bounds(manifests, bounds: tuple[Bound, ...]) -> list[Refused]:
     return out
 
 
+def judge_sums(manifests, sums: tuple[Sum, ...]) -> list[Refused]:
+    """Each kernel a sum names whose fields the sum's figure matches add to a total its comparison refuses (none is 0)."""
+    out = []
+    for c in sums:
+        ok, words = _COMPARISONS[c.comparison]
+        for kernel, found in _kernels(manifests, c.kernel):
+            hit = sorted((p, v) for p, v in found.items() if c.figure.fullmatch(p))
+            total = sum(v for _, v in hit)
+            if not ok(total, c.value):
+                out.append(Refused(kernel, "sum", f"the {len(hit)} field(s) {c.figure.pattern!r} matches add to {total:g}, "
+                                                  f"{words} {c.value} declared ({c.reason})", tuple(f"{p} = {v}" for p, v in hit)))
+    return out
+
+
 def judge_hashes(manifests, hashes: tuple[Hash, ...]) -> list[Refused]:
     out = []
     for h in hashes:
@@ -336,6 +370,7 @@ def uncovered(manifests, checks: Checks, declarations) -> list[Refused]:
     for name, found, places in kernels(manifests):
         bare = [p for p in found if not p.startswith("rules/")]
         covers = [*(b.figure for b in checks.bounds if b.kernel.search(name)),
+                  *(c.figure for c in checks.sums if c.kernel.search(name)),
                   *(h.fields for h in checks.hashes if h.kernel.search(name)),
                   *(w.fields for w in checks.waivers if w.kernel.search(name)),
                   *(_TWIN for c in checks.twins if c.kernel.search(name))]
@@ -445,15 +480,15 @@ def stale(checks: Checks, places: Iterable[str]) -> list[str]:
     among them: a pattern naming no kernel is what it counts."""
     places = list(places)
     return [f"note: the {kind} declaration for {d.kernel.pattern!r} names no kernel"
-            for kind, group in (("bound", checks.bounds), ("hash", checks.hashes), ("waive", checks.waivers),
+            for kind, group in (("bound", checks.bounds), ("sum", checks.sums), ("hash", checks.hashes), ("waive", checks.waivers),
                                 ("idle", checks.idles), ("twin", checks.twins)) for d in group
             if not any(d.kernel.search(p) for p in places)]
 
 
 def judge(manifests, checks: Checks, declarations) -> list[Refused]:
-    """The refusals of the bounds, then the hashes, then the presences, then the idle checks, then the twin checks, then
+    """The refusals of the bounds, then the sums, then the hashes, then the presences, then the idle checks, then the twin checks, then
     (where on) coverage and strictness, over one manifest or several judged as one."""
-    return [*judge_bounds(manifests, checks.bounds), *judge_hashes(manifests, checks.hashes),
+    return [*judge_bounds(manifests, checks.bounds), *judge_sums(manifests, checks.sums), *judge_hashes(manifests, checks.hashes),
             *judge_presences(manifests, checks.presences), *judge_idles(manifests, checks.idles),
             *judge_twins(manifests, checks.twins),
             *(uncovered(manifests, checks, declarations) if checks.coverage else []),
