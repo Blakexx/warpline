@@ -14,7 +14,6 @@ docrefs_test(
     name = "docrefs",
     size = "small",
     anchor = "//:MODULE.bazel",
-    lock = "docs/references.lock.json",
     packages = {
         "tests": "",
         "warpline": "",
