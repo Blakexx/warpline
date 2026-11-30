@@ -39,16 +39,17 @@ host_compiler = rule(
 #: sandbox's) and `/buildbuddy-execroot/` (the remote executor's) both name the same `examples/checker/k.cu`
 CUT_EXECROOT = " | sed -E 's#\"[^\"]*/(execroot/[^/\"]+|buildbuddy-execroot)/#\"#g'"
 
-def kernel_outputs(name, src, arch, lines = False, **kwargs):
+def kernel_outputs(name, src, arch, lines = False, hdrs = [], includes = [], **kwargs):
     """The checker's saved tool outputs of one example kernel, regenerated: `<name>.cubin` (the binary `warpline_check`
     reads), `<name>.sass`, `.cfg.dot`, `.res`, `.names` and `.ptxas` (the same recipe docs/checker-model.md gives by hand).
     With `lines`, the kernel is compiled with `--generate-line-info` and `<name>.lines` is `nvdisasm --print-line-info` of
-    the cubin: the disassembly with source-line marks (`--lines`, docs/checker-model.md)."""
+    the cubin: the disassembly with source-line marks (`--lines`, docs/checker-model.md). `hdrs` and `includes`: the headers
+    the kernel includes and the directories they are found under."""
     cuobjdump = "$(execpath @cuda_tools//:bin/cuobjdump)"
-    info = " --generate-line-info" if lines else ""
+    info = (" --generate-line-info" if lines else "") + "".join([" -I" + i for i in includes])
     native.genrule(
         name = name,
-        srcs = [src],
+        srcs = [src] + hdrs,
         outs = [name + ext for ext in (".cubin", ".sass", ".cfg.dot", ".res", ".names", ".ptxas") + ((".lines",) if lines else ())],
         tools = _TOOLS + _TOOLKIT,
         toolchains = [_HOST_CC],
