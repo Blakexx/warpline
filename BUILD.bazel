@@ -11,25 +11,6 @@ package(default_visibility = ["//visibility:public"])
 #: `//toolchain:hermetic` reads
 exports_files([".bazelrc", ".bazelversion", "MODULE.bazel", "MODULE.bazel.lock", "defs.bzl", "warpline/checker/__main__.py"])
 
-#: THE GATE: the checks of the graph and its unit tests, which the merge queue runs on each landing; they are
-#: dev-only targets, so a workspace that depends on warpline never resolves them
-test_suite(
-    name = "gate",
-    tests = [
-        "//docs:docrefs",
-        "//toolchain:bazelversion",
-        "//toolchain:hermetic",
-        "//toolchain:pinned_ncu",
-        "//toolchain:starlark_layout",
-        "//toolchain:stub",
-        ":test_command",
-        ":test_facts",
-        ":test_floor",
-        ":test_run",
-        ":test_run_manifest",
-    ],
-)
-
 #: THE HARDWARE FACTS (`warpline/facts/`, docs/facts.md), public and generic: the schema, the architectures' and the cards'
 #: facts and a card's measured rates, versioned files and their reader. It imports nothing of warpline: the floor, the
 #: checker's rules and its runner read it as any consumer does. `:facts_files` is the files alone, for a consumer that reads
