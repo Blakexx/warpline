@@ -159,6 +159,15 @@ only, and a hash none ([judging values that vary](run-manifest.md#judging-values
 
     held_many(...): bound: loops/held_many.cu/1/live is 30, at most 8 declared (the register budget)
 
+**`sum`**: the fields `figure` matches, at each kernel `kernel` matches, ADDED, and the total compared with `at_most`, `at_least`
+(one, a number 0 or more) or `exactly` (a count). It exists for a family whose members a kernel holds only where it holds them,
+the instructions of a form (`kernel/forms/<FORM>`): a pattern over the forms of an opcode counts the opcode at any form, and a
+sum over no field is 0, so `exactly: 0` says the kernel holds none of it -- where a bound on a field that is not there is
+refused. The refusal names the total and each field it added:
+
+    held_many(...): sum: the 1 field(s) 'kernel/forms/LDG.*' matches add to 25, at least 26 declared (the loads)
+      kernel/forms/LDG.E = 25
+
 **`hash`**: the values of the fields `fields` matches, in the matched kernels, hashed: the lines `path=value` (each kernel's paths
 sorted, kernels in the manifest's order), SHA-256, its first sixteen hex digits. The kernel's name is not hashed. It is refused while
 the hash differs, and the refusal prints the covered fields' current values and the hash to write: look at the manifest as it stands,
@@ -188,9 +197,9 @@ the code has outgrown goes with it.
 
     ^void k<\(int\)2>\(: strict: declares step_conversion (allow 2), which no place it names has (a kept conversion)
 
-An entry that names a `check` that is not one of these, a bound or a presence with none or two comparisons, a missing argument or
-reason, or a regex that does not compile is an error (exit 2). A bound, hash or waiver whose `kernel` regex names no kernel is
-listed as a note, as a stale declaration is; a presence is never stale, a pattern that names no kernel being what it counts.
+An entry that names a `check` that is not one of these, a bound, a sum or a presence with none or two comparisons, a missing
+argument or reason, or a regex that does not compile is an error (exit 2). A bound, sum, hash or waiver whose `kernel` regex names
+no kernel is listed as a note, as a stale declaration is; a presence is never stale, a pattern that names no kernel being what it counts.
 
 The comparison, `warpline.declare.compare(manifest, declarations, notes=None, checks=None)` (`manifest` one manifest or several
 judged as one: a kernel's fields are those of every manifest that holds its place), returns the refusals of both kinds, the
@@ -204,7 +213,7 @@ notice; `allow: 2` on a refused one accepts two.
 
 `"coverage": true` at the top of the declarations (absent or false: off, so a project's existing declarations never break) asks
 that every numeric field of every kernel, the rule counts included, be COVERED or WAIVED. A field is covered by a `bound` whose
-figure matches it, a `hash` whose fields match it, or, for `rules/<rule>`, a `violations` entry for the rule at the kernel or the
+figure matches it, a `sum` whose figure matches it, a `hash` whose fields match it, or, for `rules/<rule>`, a `violations` entry for the rule at the kernel or the
 rule's default. The default covers a rule that is refused above it: not a notice accepted by default (a null default) and not a
 bound rule (`function_size`, `step_work`, `step_port`, `step_density`, `step_gap`, `loop_held`: a figure shown and never refused),
 which need an entry. An uncovered, unwaived field is refused by name:
@@ -215,7 +224,7 @@ which need an entry. An uncovered, unwaived field is refused by name:
       loops/held_many.cu/1/live
       ...
       rules/function_size
-      fix: cover each with a bound or a hash, or waive it with a reason ({"check": "waive", "fields": ..., "reason": ...})
+      fix: cover each with a bound, a sum or a hash, or waive it with a reason ({"check": "waive", "fields": ..., "reason": ...})
 
 Coverage does not judge whether a covering checker is strict enough: `at_most: 999` covers. `examples/checker/manifest.declarations.json`
 is a declarations file with all of it, run by `//examples/checker:manifest_check` (and, on the shifted source, `shifted_check`).

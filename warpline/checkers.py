@@ -47,7 +47,7 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
 - `strict` (true, a top-level key; absent is off): a `violations` declaration that allows findings (`allow` above 0, of a rule
   that is no bound rule) where no place it names has one is refused: the declarations say only what is so.
 - `coverage` (true, a top-level key; absent is off): every numeric field of a kernel's manifest, the rule counts included, must
-  be covered (a bound's figure, a hash's fields, a `violations` declaration of the rule, or the rule's default) or waived. A
+  be covered (a bound's or a sum's figure, a hash's fields, a `violations` declaration of the rule, or the rule's default) or waived. A
   rule's default covers it unless it is null (a notice accepted by default) or the rule is a bound rule (a figure shown, never
   refused): those need a declaration. Coverage does not judge whether a covering checker is strict enough.
 
@@ -383,7 +383,7 @@ def uncovered(manifests, checks: Checks, declarations) -> list[Refused]:
                     missing.append(path)
         if missing:
             out.append(Refused(name, "coverage", f"{len(missing)} field(s) neither covered by a checker nor waived",
-                               (*missing, "fix: cover each with a bound or a hash, or waive it with a reason "
+                               (*missing, "fix: cover each with a bound, a sum or a hash, or waive it with a reason "
                                           "({\"check\": \"waive\", \"fields\": ..., \"reason\": ...})")))
     return out
 

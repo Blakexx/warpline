@@ -1,6 +1,6 @@
 {"python": "3.14"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "9b79e8f9e761fdf8", "target": "docs/checker-manifest.md#the-checkers-in-the-declarations"}
+{"pinned_at": "6fa8404d6640", "reviewed": true, "sha256": "92dde7044f3c0699", "target": "docs/checker-manifest.md#the-checkers-in-the-declarations"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "666af6bc2b050d49", "target": "docs/checker.md#what-a-loop-holds"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-layer.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-manifest.md"}

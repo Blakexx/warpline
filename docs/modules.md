@@ -19,7 +19,7 @@ they came from:
   each module's verbs under its heading in `--help`, the common verbs after them, a refusal of a verb two modules would share);
 - `warpline/manifest.py`: both manifest formats, the static `warpline-manifest/1` ([the manifest](checker-manifest.md)) and the
   `warpline-run-manifest/1` of a run ([the run manifest](run-manifest.md)): their form, reading, writing, validation and fields;
-- `warpline/checkers.py` and `warpline/declare.py`: the checkers (`violations`, `bound`, `hash`, `present`, `idle`, `twin`, coverage
+- `warpline/checkers.py` and `warpline/declare.py`: the checkers (`violations`, `bound`, `sum`, `hash`, `present`, `idle`, `twin`, coverage
   and `waive`), the declarations and the comparison, over one manifest or several;
 - `warpline/run.py`: the runner, which starts a user's command once under the modules' instruments and collects what they
   made ([the run layer](run-layer.md));
