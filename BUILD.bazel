@@ -114,14 +114,14 @@ py_binary(
     deps = [":recorder"],
 )
 
-#: the headers: `warpline/entry.hpp` and `warpline/host.hpp` are plain C++17 (`:host` needs no CUDA); `warpline/stamp.cuh` is
-#: for nvcc and `warpline/run.hpp` is host code over the CUDA runtime: the example that includes both is built by
+#: the headers: `warpline/entry.hpp` and `warpline/host.hpp` are plain C++17 (`:host` needs no CUDA); `warpline/stamp.cuh` and
+#: `warpline/sink.cuh` (what keeps a measured kernel's work in its SASS) are for nvcc and `warpline/run.hpp` is host code over the CUDA runtime: the example that includes both is built by
 #: `//examples:two_roles`, with the pinned toolkit
 #: THE IN-KERNEL HALF's headers, for a workspace whose own rules compile its kernels: `includes` puts `include/` on
 #: the path of a cc target that depends on it, and the files are there as data for a tool that calls a compiler itself.
 cc_library(
     name = "stamp",
-    hdrs = ["include/warpline/entry.hpp", "include/warpline/stamp.cuh"],
+    hdrs = ["include/warpline/entry.hpp", "include/warpline/sink.cuh", "include/warpline/stamp.cuh"],
     includes = ["include"],
 )
 
