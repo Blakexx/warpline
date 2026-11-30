@@ -271,7 +271,8 @@ def register(sub) -> None:
                     help="collect the records the task writes (the recorder's): `Record::write_to_run` in the task")
     rn.add_argument("--profile", metavar="SPEC", action="append",
                     help="run the task under Nsight Compute, limited to its marked regions (the checker's): a comma list of "
-                         "section identifiers and metrics (an item with `__` is a metric); repeat to add")
+                         "section identifiers and metrics (an item with `__` is a metric) and at most one "
+                         "`clock-control=base|none` (the profiler's --clock-control); repeat to add")
     rn.add_argument("--place", metavar="NAME",
                     help="the kernel the run is of (its demangled name): write DIR/run.manifest.json")
     rn.add_argument("--launch", metavar="I", type=int,

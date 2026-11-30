@@ -125,8 +125,8 @@ by the source line that made it ([the checker](checker.md#what-a-loop-holds)). P
 
 `python -m warpline run [--stamps] [--profile SPEC]... [--place NAME [--launch I]] -o DIR -- <command> [<argument>...]` runs the user's
 command once, stamped (`--stamps`: the records it writes through `Record::write_to_run` are collected from `DIR/records/`),
-profiled (`--profile SPEC`: under Nsight Compute, limited to the task's marked regions, the sections and metrics of SPEC, the
-report's pages exported into DIR) or both, and with `--place` writes `DIR/run.manifest.json` from the collected files by
+profiled (`--profile SPEC`: under Nsight Compute, limited to the task's marked regions, the sections and metrics of SPEC and its clock item
+`clock-control=base|none`, the report's pages exported into DIR) or both, and with `--place` writes `DIR/run.manifest.json` from the collected files by
 `run-manifest`'s code (of the kernel's I-th launch in the profile with `--launch`), the profiler's version said in it ([the run
 layer](run-layer.md)). It prints what each instrument
 collected and the manifest it wrote. Exit 0; 2 when refused (no instrument, no command, DIR not empty, an absent module's

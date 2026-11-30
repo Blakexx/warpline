@@ -8,7 +8,8 @@ demangler is the toolkit's `cu++filt`, else `c++filt`. The profiler is Nsight Co
 
 THE PROFILED RUN. `profile_command` is the prefix the task runs under: `ncu --profile-from-start off`, so the profiler captures
 the kernels between the task's `cudaProfilerStart` and `cudaProfilerStop` (`warpline::run::Region`, include/warpline/run.hpp)
-and nothing else, the sections and metrics asked for, and the report written as `DIR/profile.ncu-rep` (`.ncu-repz` from Nsight Compute 2026). `export` prints the
+and nothing else, the sections and metrics asked for (and the clock control the spec's clock item names, `clock_control`),
+and the report written as `DIR/profile.ncu-rep` (`.ncu-repz` from Nsight Compute 2026). `export` prints the
 report's pages with the flags its readers read (`ncu.PAGES`): the details page once, and the source page a result
 (`--launch-skip I --launch-count 1`) where the source page's section (`ncu.SOURCE_SECTION`) was collected; and the profiler's
 version (`ncu --version`), written beside them.
