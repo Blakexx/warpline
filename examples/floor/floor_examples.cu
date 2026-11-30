@@ -22,6 +22,7 @@
 
 #include "warpline/host.hpp"
 #include "warpline/run.hpp"
+#include "warpline/sink.cuh"
 #include "warpline/stamp.cuh"
 
 namespace wl = warpline;
@@ -84,7 +85,7 @@ __global__ void __launch_bounds__(kThreads, 1) stream(wl::Entry* rows, const uin
     t.mark(wl::kPhaseBegin, kRead);
     sum = read_window(base, w * (kUnitsPerCta / kWindows), sum);
   }
-  out[blockIdx.x * kThreads + threadIdx.x] = sum;
+  wl::sink(out, sum);
   t.mark(wl::kLaunchEnd, kExit);
   t.close();
 }
@@ -114,7 +115,7 @@ __global__ void __launch_bounds__(kThreads, 1) shared(wl::Entry* rows, uint32_t*
       }
     }
   }
-  out[blockIdx.x * kThreads + threadIdx.x] = sum;
+  wl::sink(out, sum);
   t.mark(wl::kLaunchEnd, kExit);
   t.close();
 }
@@ -141,7 +142,7 @@ __global__ void __launch_bounds__(kThreads, 1) mma(wl::Entry* rows, float* out) 
   float s = 0;
 #pragma unroll
   for (int m = 0; m < kMma; ++m) s += c[m][0] + c[m][1] + c[m][2] + c[m][3];
-  out[blockIdx.x * kThreads + threadIdx.x] = s;
+  wl::sink(out, s);
   t.mark(wl::kLaunchEnd, kExit);
   t.close();
 }
@@ -173,7 +174,7 @@ __global__ void __launch_bounds__(kThreads, 1) serial(wl::Entry* rows, const uin
   float s = 0;
 #pragma unroll
   for (int j = 0; j < 16; ++j) s += x[j];
-  out[blockIdx.x * kThreads + threadIdx.x] = sum + static_cast<uint32_t>(s);
+  wl::sink(out, sum + static_cast<uint32_t>(s));
   t.mark(wl::kLaunchEnd, kExit);
   t.close();
 }

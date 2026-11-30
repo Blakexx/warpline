@@ -1,6 +1,7 @@
 # The guide: how to stamp a kernel
 
-warpline's in-kernel half is a few pieces, nothing owning (`include/warpline/stamp.cuh`). Where stamps go, how many,
+warpline's in-kernel half is a few pieces, nothing owning: the stamps (`include/warpline/stamp.cuh`) and the sink and
+held value that keep a measured kernel's work in its SASS (`include/warpline/sink.cuh`, [section 13](#13-keep-the-work-you-measure-the-sink-and-the-held-value)). Where stamps go, how many,
 in which register or memory, and when they drain are YOUR kernel's design. This guide is the rest: what each piece
 costs, and the rules a budget of stamps follows. Every number below was measured on one data-centre GPU (an Ampere
 card) unless it says otherwise; read them as orders of magnitude on your own, and re-measure before you rely on one.
