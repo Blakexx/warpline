@@ -7,7 +7,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/modules.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-manifest.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "7bfb65c36981aa97", "target": "docs/run-manifest.md#in-the-build-graph"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "9929456980e68d13", "target": "docs/run-manifest.md#judging-values-that-vary"}
+{"pinned_at": "ac6a05a9a463", "reviewed": true, "sha256": "8a7efa3df12cd7d1", "target": "docs/run-manifest.md#judging-values-that-vary"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "52dd62dc41eaa86e", "target": "docs/run-manifest.md#with-the-static-manifest-one-declarations-file"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/manifest.declarations.json"}

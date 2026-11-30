@@ -160,6 +160,7 @@ them and no counters.
 | `violations` | the profile rules' counts, as for any rule: `allow`, else the rule's default |
 | `bound` | any run figure, with `at_most` or `at_least` (a number: `0.95` of a share, `1100` cycles) |
 | `bound` `exactly` | refused at load (exit 2): a run's figure varies from run to run. The STRUCTURAL figures take it: `health/lanes`, `health/roles`, `health/dropped`, `launch/scopes` |
+| `sum` | the run figures a pattern matches, added, with `at_most` or `at_least`; `exactly` as for a bound, refused at load unless every field it adds is structural |
 | `idle` | the run's role phases against the phases a binding stream is busy in ([the floor](floor.md#the-bound-and-the-idle-check)) |
 | `twin` | each stamped run manifest's twin, recorded/plain within `tolerance` of 1 ([the floor](floor.md#the-twin-check)) |
 | `hash` | refused at load (exit 2): a hash holds values that do not move, and a run's do |

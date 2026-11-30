@@ -185,7 +185,7 @@ def _value_ok(comparison: str, value) -> bool:
 
 
 def _comparison(entry: dict, i: int, kind: str, count: bool) -> tuple[str, int | float]:
-    """The one comparison of a bound or a presence and its value: a count for `exactly` (and for every presence, `count`), a
+    """The one comparison of a bound, a sum or a presence and its value: a count for `exactly` (and for every presence, `count`), a
     finite number for `at_most` and `at_least`; 0 or more."""
     given = [k for k in _COMPARISONS if k in entry]
     if len(given) != 1:
@@ -200,7 +200,7 @@ def _comparison(entry: dict, i: int, kind: str, count: bool) -> tuple[str, int |
 def load(text: str) -> Checks:
     """The checkers of a declarations text: its `bound`, `sum`, `hash`, `waive`, `present`, `idle` and `twin` entries and its `coverage` and
     `strict` flags. The entries of `violations` (`declare.load_declarations`) are not read here. An unknown `check`, a missing argument
-    or reason, a bound or a presence with none or two comparisons, a value that is not a number 0 or more (a count for `exactly`
+    or reason, a bound, a sum or a presence with none or two comparisons, a value that is not a number 0 or more (a count for `exactly`
     and for a presence), or a regex that does not compile is an error."""
     try:
         doc = json.loads(text)
@@ -293,9 +293,9 @@ def _kernels(manifests, pattern: re.Pattern) -> list[tuple[str, dict[str, int | 
 
 
 def refuse_on_run(manifests, checks: Checks) -> None:
-    """The checkers that cannot judge a run manifest, as an error (`CheckerError`) before anything is judged: a bound
-    `exactly` on a run's figure that is not structural (`manifest.STRUCTURAL`), and a hash over a run's figure. A run's figures
-    vary from run to run: a project bounds them with `at_most` and `at_least`."""
+    """The checkers that cannot judge a run manifest, as an error (`CheckerError`) before anything is judged: a bound or a
+    sum `exactly` on a run's figure that is not structural (`manifest.STRUCTURAL`), and a hash over a run's figure. A run's
+    figures vary from run to run: a project bounds them, or their sum, with `at_most` and `at_least`."""
     for m in manifests_of(manifests):
         if m.format != manifest_mod.RUN_FORMAT:
             continue
@@ -303,13 +303,14 @@ def refuse_on_run(manifests, checks: Checks) -> None:
             if not place.kernel:
                 continue
             found = manifest_mod.fields(place)
-            for b in checks.bounds:
+            for b in (*checks.bounds, *checks.sums):
                 if b.comparison != "exactly" or not b.kernel.search(place.place):
                     continue
                 varying = [p for p in found if b.figure.fullmatch(p) and p not in manifest_mod.STRUCTURAL]
                 if varying:
                     raise CheckerError(
-                        f"the bound {b.figure.pattern!r} on {b.kernel.pattern!r} holds {varying[0]} of a run manifest exactly: "
+                        f"the {'sum' if isinstance(b, Sum) else 'bound'} {b.figure.pattern!r} on {b.kernel.pattern!r} holds "
+                        f"{varying[0]} of a run manifest exactly: "
                         f"a run's figure varies from run to run; bound it with at_most or at_least (exactly is for the "
                         f"structural figures {', '.join(manifest_mod.STRUCTURAL)})")
             for h in checks.hashes:

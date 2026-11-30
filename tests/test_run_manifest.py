@@ -371,6 +371,14 @@ class Judging(Files):
         self.assertIn("a run's figure varies from run to run", err)
         self.assertIn("health/lanes, health/roles, health/dropped", err)
 
+    def test_a_sum_exactly_on_varying_run_figures_is_refused_at_load_and_one_over_the_structural_ones_judged(self):
+        path = self.made("--record", self.record())
+        code, out, err = self.compare(path, {"check": "sum", "figure": "window/period", "exactly": 1000})
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("the sum 'window/period' on", err)
+        code, _, _ = self.compare(path, {"check": "sum", "figure": "health/dropped", "exactly": 0})
+        self.assertEqual(code, 0)
+
     def test_a_hash_is_refused_on_a_run_manifest(self):
         path = self.made("--record", self.record())
         code, _, err = self.compare(path, {"check": "hash", "fields": "window/.*", "hash": "any"})
