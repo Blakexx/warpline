@@ -27,6 +27,8 @@
 #include <string>
 #include <vector>
 
+#include "warpline/sink.cuh"
+
 namespace probes {
 
 constexpr int kThreads = 512, kRepeats = 5;
@@ -95,7 +97,7 @@ __global__ void __launch_bounds__(kThreads, 1) hbm_read(const uint4* src, uint64
     for (int k = 0; k < kGlobalTrip; ++k) sum += v[k].x + v[k].y + v[k].z + v[k].w;
   }
   span_end(s);
-  sums[blockIdx.x * kThreads + threadIdx.x] = sum;
+  warpline::sink(sums, sum);
 }
 
 //: HBM WRITE: a CTA its own slice, each unit the words of its index
@@ -148,7 +150,7 @@ __global__ void __launch_bounds__(kThreads, 1) l2_read(const uint4* src, uint64_
     }
   }
   span_end(s);
-  sums[blockIdx.x * kThreads + threadIdx.x] = sum;
+  warpline::sink(sums, sum);
 }
 
 __device__ __forceinline__ uint32_t shared_address(const void* p) {
@@ -179,7 +181,7 @@ __global__ void __launch_bounds__(kThreads, 1) shared_read(int iters, uint32_t* 
     }
   }
   span_end(s);
-  sums[blockIdx.x * kThreads + threadIdx.x] = sum;
+  warpline::sink(sums, sum);
 }
 
 //: SHARED WRITE: the same addresses, each trip's words formed from the trip; the last trip's are copied out for the check

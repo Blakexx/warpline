@@ -9,7 +9,8 @@ checkers and the declarations that judge both. Read the recorder's half for a ke
 kernel's code. The recorder has TWO HALVES:
 
 - **in the kernel**: `include/warpline/stamp.cuh`, a few free functions (`stamp`, `mark`, a cursor, `dump`) that write
-  a clock value and a name where YOU say, switched at compile time by YOUR condition; `include/warpline/host.hpp`, which
+  a clock value and a name where YOU say, switched at compile time by YOUR condition; `include/warpline/sink.cuh`, the
+  sink and the held value that keep a measured kernel's work in its SASS; `include/warpline/host.hpp`, which
   turns the rows copied back into a record; `include/warpline/run.hpp`, the host pieces around your own launch (the stamp
   buffer, the region a profiler captures). The pieces and [the guide](docs/guide.md) (what a stamp costs, where stamps
   go, how to spend a budget) are this half; [examples/](examples/README.md) has a complete kernel.

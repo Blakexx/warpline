@@ -1,6 +1,7 @@
 # The guide: how to stamp a kernel
 
-warpline's in-kernel half is a few pieces, nothing owning (`include/warpline/stamp.cuh`). Where stamps go, how many,
+warpline's in-kernel half is a few pieces, nothing owning: the stamps (`include/warpline/stamp.cuh`) and the sink and
+held value that keep a measured kernel's work in its SASS (`include/warpline/sink.cuh`, [section 13](#13-keep-the-work-you-measure-the-sink-and-the-held-value)). Where stamps go, how many,
 in which register or memory, and when they drain are YOUR kernel's design. This guide is the rest: what each piece
 costs, and the rules a budget of stamps follows. Every number below was measured on one data-centre GPU (an Ampere
 card) unless it says otherwise; read them as orders of magnitude on your own, and re-measure before you rely on one.
@@ -148,6 +149,22 @@ yours, `Record::add_rows`), and `Region`, the region a profiler captures (`cudaP
 device synchronized at both ends). `Record::write_to_run(name)` writes the record into the run `warpline run --stamps`
 started; `warpline run` collects it and the profiler's exports and writes the run manifest. Neither piece launches or
 switches anything; a task that does not use them gives its own rows to `add_row` as before.
+
+## 13. Keep the work you measure: the sink and the held value
+
+A loop is measured only if the compiler keeps it. ptxas deletes an instruction whose result nothing stores, including a
+result only tested against a value it can fold (a probe's MMAs vanished behind `acc == x && m == y` with `m` constant),
+and recomputes a value it can derive at every use. `include/warpline/sink.cuh` holds two pieces for a measured kernel:
+
+- `warpline::sink(out, v)` stores a thread's fold of everything it computed at its own slot of `out`
+  (`blockIdx.x * blockDim.x + threadIdx.x`), unconditionally. The fold must not cancel: XOR-ing a value in twice folds to
+  zero, and ptxas deleted a whole kernel's MMAs behind such a fold.
+- `warpline::held(v)` (32 or 64 bits) is `v` in a register as it is: an empty `asm volatile` hides its derivation, so a
+  lane's constants are not rematerialized from `S2R` at each use and a descriptor is not folded into what reads it. It
+  emits no instruction.
+
+Neither proves the work is there: a project holds the kernel's SASS to what it means to measure with the checker's
+declarations ([declaring](checker-declarations.md): a `sum` over its forms, a `bound` on a loop's class counts).
 
 ## What you still write yourself
 

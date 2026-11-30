@@ -18,6 +18,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/README.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/host.hpp"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/run.hpp"}
+{"pinned_at": "5f31de6b662a", "reviewed": true, "sha256": "", "target": "include/warpline/sink.cuh"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/stamp.cuh"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "toolchain/hermetic.json"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checker"}

@@ -23,6 +23,7 @@
 
 #include "warpline/host.hpp"
 #include "warpline/run.hpp"
+#include "warpline/sink.cuh"
 #include "warpline/stamp.cuh"
 
 namespace wl = warpline;
@@ -97,7 +98,7 @@ __global__ void __launch_bounds__(64) two_roles(wl::Entry* rows, float* out) {
       }
     }
   }
-  out[blockIdx.x * 64 + threadIdx.x] = acc;  // a result the work feeds, so nothing is dropped
+  warpline::sink(out, acc);  // a result the work feeds, so nothing is dropped
   t.edge_mark(wl::kLaunchEnd, kExit);
   t.close();
 }

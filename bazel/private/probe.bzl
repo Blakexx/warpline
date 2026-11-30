@@ -51,6 +51,11 @@ def _probe_impl(ctx):
     args.add("-std=c++17")
     for arch in ctx.attr.archs:
         args.add("-gencode", "arch=compute_%s,code=sm_%s" % (arch[3:], arch[3:]))
+    #: the in-kernel headers the program includes (`warpline/sink.cuh`), on its include path from warpline's own tree
+    sink = [f for f in ctx.files._headers if f.basename == "sink.cuh"]
+    if len(sink) != 1:
+        fail("%s: warpline's headers hold %d `sink.cuh`, not one" % (ctx.label, len(sink)))
+    args.add("-I" + sink[0].dirname.removesuffix("/warpline"))
     args.add("-L" + lib + "/lib")
     args.add("-L" + lib + "/lib64")
     args.add(ctx.file.src)
@@ -58,7 +63,7 @@ def _probe_impl(ctx):
     ctx.actions.run(
         executable = cuda.nvcc,
         arguments = [args],
-        inputs = depset([ctx.file.src], transitive = [cuda.files, cc.all_files]),
+        inputs = depset([ctx.file.src] + ctx.files._headers, transitive = [cuda.files, cc.all_files]),
         outputs = [out],
         env = env,
         #: the shell's tools (a toolchain's wrapper script reads its own path with them), as a genrule's command has them
@@ -74,6 +79,7 @@ warpline_rates_probe = rule(
     attrs = {
         "src": attr.label(mandatory = True, allow_single_file = [".cu"], doc = "the probe's program (`rates.cu`)"),
         "archs": attr.string_list(default = ["sm_80", "sm_90a"], doc = "the SASS images it carries (a card runs its own)"),
+        "_headers": attr.label(default = Label("//:headers"), doc = "warpline's in-kernel headers, which the program includes"),
     },
     toolchains = use_cc_toolchain() + [_TYPE],
     fragments = ["cpp"],

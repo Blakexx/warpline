@@ -4,7 +4,7 @@ One repository, one package (`warpline`), two modules that share no code, and a 
 
 | module | directory | what it reads | start with | Bazel target |
 | --- | --- | --- | --- | --- |
-| the RECORDER | `warpline/recorder/` (and `include/warpline/`, the in-kernel stamps it reads and the run layer's host pieces) | a record: the stamps a kernel wrote | [the README](../README.md), [the guide](guide.md), [the commands](commands.md), [the format](format.md) | `//:recorder` |
+| the RECORDER | `warpline/recorder/` (and `include/warpline/`, the in-kernel stamps it reads, the sink and held value that keep a measured kernel's work, and the run layer's host pieces) | a record: the stamps a kernel wrote | [the README](../README.md), [the guide](guide.md), [the commands](commands.md), [the format](format.md) | `//:recorder` |
 | the CHECKER | `warpline/checker/` | a compiled kernel: the vendor tools' outputs (SASS, control-flow graph, resource usage, the build's notices), and a profiler's exports | [the checker](checker.md) | `//:checker` |
 
 Read the recorder's half to find where a stamped kernel's time goes; read the checker's to find what the compiled code of a
