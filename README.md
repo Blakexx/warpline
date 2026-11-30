@@ -376,3 +376,4 @@ the target: `@warpline//:recorder` (the reader), `@warpline//:checker` (the chec
 `@warpline//:warpline` (both, with the one command). The Python import is `warpline.recorder.<module>` or
 `warpline.checker.<module>`; the headers are `@warpline//:stamp`, `@warpline//:host` and `@warpline//:run` (the run layer's,
 over the CUDA runtime the consumer's own rules provide).
+
