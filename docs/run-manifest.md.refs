@@ -1,0 +1,19 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "9b79e8f9e761fdf8", "target": "docs/checker-manifest.md#the-checkers-in-the-declarations"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-profile.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "3eddef41ab368de7", "target": "docs/checker-profile.md#the-exports-ncupy"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/commands.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/floor.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1eb0d70090b2ddf8", "target": "docs/floor.md#the-bound-and-the-idle-check"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "7d4c64f82c2dcdb4", "target": "docs/floor.md#the-counters"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1f03028b55a645f2", "target": "docs/floor.md#the-twin-check"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/format.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/modules.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-layer.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "6fabbb8ec20005b5", "target": "docs/run-manifest.md#one-launch"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/run_manifest.declarations.json"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "42c7108f8a462a13", "target": "warpline/checker/manifest.py::one_launch"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "235ef65132facbbf", "target": "warpline/checker/manifest.py::run_counters"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "8fd1b76a8eb4704e", "target": "warpline/checker/manifest.py::same_kernel"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "d441a7358cf1698b", "target": "warpline/recorder/launch.py::grid_span"}

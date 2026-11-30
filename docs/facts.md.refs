@@ -1,0 +1,17 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "bf4fb95935a03e86", "target": "docs/facts.md#the-rates"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/floor.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "9e582b5a0c2c71c5", "target": "docs/floor.md#the-fixtures"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "2bc8547d7859cf5d", "target": "docs/floor.md#the-rates-warpline-rates1"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "probes/rates.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/test_facts.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checker/rules/_steps.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "2aaf6f9b75c0301f", "target": "warpline/checker/runner.py::listable"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/facts"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/facts/__init__.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "b7394c2bbdd44118", "target": "warpline/facts/__init__.py::FORMAT"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "d65107541f418306", "target": "warpline/facts/__init__.py::RATES_FORMAT"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "563acde6a02bb7b7", "target": "warpline/facts/__init__.py::SCHEMA"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "07fb8dc92537f06c", "target": "warpline/facts/__init__.py::VERSION"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "9eb4c0d5d5fefad7", "target": "warpline/facts/__init__.py::architecture"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "a251432ed524914f", "target": "warpline/facts/__init__.py::slug"}

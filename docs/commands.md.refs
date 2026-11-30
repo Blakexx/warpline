@@ -1,0 +1,8 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "9b79e8f9e761fdf8", "target": "docs/checker-manifest.md#the-checkers-in-the-declarations"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "666af6bc2b050d49", "target": "docs/checker.md#what-a-loop-holds"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-layer.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-manifest.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "6fabbb8ec20005b5", "target": "docs/run-manifest.md#one-launch"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "2d2426f42e98ad35", "target": "warpline/declare.py::joined"}

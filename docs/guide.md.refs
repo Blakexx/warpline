@@ -1,0 +1,10 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1f03028b55a645f2", "target": "docs/floor.md#the-twin-check"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/format.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-layer.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/sampling.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/README.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/two_roles.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/host.hpp"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/run.hpp"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/stamp.cuh"}

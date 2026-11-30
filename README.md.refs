@@ -1,0 +1,26 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-declarations.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-model.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-notices.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-profile.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-rules.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/commands.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/facts.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/floor.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/format.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guide.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/modules.md"}
+{"pinned_at": "2260059f742f", "reviewed": false, "sha256": null, "target": "docs/references.lock.json"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-layer.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-manifest.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/sampling.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/README.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/host.hpp"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/run.hpp"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/stamp.cuh"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "toolchain/hermetic.json"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checker"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/facts"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/recorder"}
