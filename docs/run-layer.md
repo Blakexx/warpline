@@ -64,7 +64,9 @@ is. warpline has no Python host piece: its Python reads records and exports.
   `summary A B C` reads them.
 - `--profile SPEC` (the checker's): the task runs under Nsight Compute, `ncu --profile-from-start off --export DIR/profile`,
   with the sections and metrics of SPEC: a comma list, repeated to add; an item with `__` is a metric (Nsight Compute's names
-  are `unit__counter...`), any other a section identifier. After it the report's pages are exported with the flags the
+  are `unit__counter...`), `clock-control=base|none` the profiler's `--clock-control` (`none` where the task's runner holds
+  the clocks: a host that lets no process set them refuses the profiler's own lock), any other a section identifier.
+  After it the report's pages are exported with the flags the
   readers read, declared once in `warpline/checker/ncu.py` (`PAGES`): `DIR/details.csv`, and, where the section
   `SourceCounters` was collected (the source page's columns are its metrics), `DIR/source.<I>.csv` for each result I
   (`--launch-skip I --launch-count 1`). The profiler's version (`ncu --version`) is written to `DIR/ncu-version.txt` and said

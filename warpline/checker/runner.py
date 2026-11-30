@@ -241,20 +241,44 @@ def report_of(out: Path) -> Path | None:
     return found[0] if found else None
 
 
-def profile_items(specs: list[str]) -> tuple[list[str], list[str]]:
-    """The sections and the metrics of `--profile SPEC`s: each a comma list; an item with `__` is a metric (Nsight Compute's
-    names are `unit__counter...`), any other a section identifier (`SourceCounters`, `MemoryWorkloadAnalysis_Tables`)."""
+#: THE CLOCK ITEM of a `--profile` spec, `clock-control=<mode>`: Nsight Compute's `--clock-control` -- `base` (its default:
+#: the profiler locks the clocks to base itself, which a host that lets no process set them refuses: "Failed to lock GPU
+#: clock frequencies") or `none` (the clocks are left as they are: held by whoever runs the task, at the clock it locked)
+CLOCK_ITEM = "clock-control="
+CLOCK_MODES = ("base", "none")
+
+
+def _items(specs: list[str]) -> list[str]:
     items = [item.strip() for spec in specs for item in spec.split(",")]
     if not all(items):
         raise ToolError(f"{','.join(specs)!r} holds an empty item (a section identifier or a metric is expected)")
+    return items
+
+
+def profile_items(specs: list[str]) -> tuple[list[str], list[str]]:
+    """The sections and the metrics of `--profile SPEC`s: each a comma list; an item with `__` is a metric (Nsight Compute's
+    names are `unit__counter...`), the clock item (`CLOCK_ITEM`) neither, any other a section identifier
+    (`SourceCounters`, `MemoryWorkloadAnalysis_Tables`)."""
+    items = [i for i in _items(specs) if not i.startswith(CLOCK_ITEM)]
     return [i for i in items if "__" not in i], [i for i in items if "__" in i]
+
+
+def clock_control(specs: list[str]) -> str | None:
+    """The clock item's mode of `--profile SPEC`s (`CLOCK_ITEM`), or None (the profiler's default) where none is given;
+    one of `CLOCK_MODES`, at most once."""
+    modes = [i[len(CLOCK_ITEM):] for i in _items(specs) if i.startswith(CLOCK_ITEM)]
+    if len(modes) > 1 or any(m not in CLOCK_MODES for m in modes):
+        raise ToolError(f"{','.join(specs)!r}: at most one {CLOCK_ITEM}<mode> item, a mode of {', '.join(CLOCK_MODES)}")
+    return modes[0] if modes else None
 
 
 def profile_command(out: Path, specs: list[str], toolkit: str | None = None) -> list[str]:
     """The prefix a task runs under to be profiled into the run's directory `out`: only its marked regions, the sections and
-    metrics of `specs`."""
+    metrics of `specs`, and the clock item's mode where it gives one (`clock_control`)."""
     sections, metrics = profile_items(specs)
+    clock = clock_control(specs)
     return [tool("ncu", toolkit), "--profile-from-start", "off", "--export", str(out / REPORT),
+            *(["--clock-control", clock] if clock else []),
             *[arg for s in sections for arg in ("--section", s)], *(["--metrics", ",".join(metrics)] if metrics else [])]
 
 

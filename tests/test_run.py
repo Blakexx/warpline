@@ -114,6 +114,21 @@ class Arguments(Run):
         self.assertEqual(code, 2)
         self.assertIn("an empty item", err)
 
+    def test_the_clock_item_sets_the_profiler_s_clock_control_and_is_no_section(self):
+        """A task whose clock is held by its runner (a worker that locked it) profiles with `--clock-control none`: the
+        profiler's own lock is refused where the host lets no process set the clocks."""
+        specs = ["SourceCounters,clock-control=none", "sm__cycles_elapsed.avg"]
+        self.assertEqual(runner.profile_items(specs), (["SourceCounters"], ["sm__cycles_elapsed.avg"]))
+        self.assertEqual(runner.clock_control(specs), "none")
+        self.assertIsNone(runner.clock_control(["SourceCounters"]))
+        (self.tmp / "ncu").write_text("")
+        command = runner.profile_command(self.out, specs, toolkit=str(self.tmp))
+        self.assertEqual(command[command.index("--clock-control") + 1], "none")
+        self.assertNotIn("--clock-control", runner.profile_command(self.out, ["SourceCounters"], toolkit=str(self.tmp)))
+        for bad in (["clock-control=fast"], ["clock-control=none,clock-control=base"]):
+            with self.assertRaises(runner.ToolError):
+                runner.clock_control(bad)
+
 
 class Collecting(Run):
     def test_a_stamped_run_collects_the_records_and_writes_what_run_manifest_writes(self):
