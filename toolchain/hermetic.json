@@ -4,5 +4,11 @@
   },
   "repositories": {},
   "environment": {},
-  "tools": {}
+  "tools": {},
+  "runs": {
+    "//:cli": "THE ONE COMMAND, both modules' verbs over records the command names (verify, summary, check, compare, ...): it reads and prints, and runs no device",
+    "//:recorder_cli": "THE RECORDER'S VERBS over a record the command names (verify, summary, path, ...): it reads and prints",
+    "//:checker_cli": "THE CHECKER'S VERBS over manifests the command names (check, manifest, compare, run-manifest): it reads and prints",
+    "//:launch_set": "A SYNTHETIC LAUNCH (a plain and a stamped variant) written under the directory the command names, the tests' own generator: no device"
+  }
 }
