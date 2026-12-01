@@ -69,11 +69,11 @@ and its `rates`, where measured, are its RATES TABLE ([below](#the-rates)): the 
 the card's `sm_count`. A card's file is written by hand first, naming the card and its architecture; its RECORDING then
 writes the rest from the probe's run ([the probes](floor.md#the-probes)): the rates, and the card facts the probe measured
 (`sm_count`, `l2_bytes`: a runtime attribute each, `measured_by` the probe at its commit), the architecture facts the probe
-measured held to the architecture's file (a card that differs is refused), and, recorded at two locked SM clocks, each
-stream's scope told and the L2's settled. The H100's:
+measured held to the architecture's file (a card that differs is refused), and, recorded at several locked SM clocks,
+each row a list of points ([below](#the-rates)). The H100's, at 8 clocks, 900 to 1980 MHz:
 
-    bazel build //probes/record:h100 //probes/record:h100_1200 --define=probe_commit=$(git rev-parse HEAD)  # 1980, 1200 MHz
-    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100 --and .bazel/bin/probes/record/h100_1200
+    bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
+    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*
 
 Shipped: `h100-80gb-hbm3`, its rates and costs measured by the probes at affc536 (one clock, written as
 `warpline-rates/2`: each device stream's rate x its row's clock x its SMs); two of its rows are under-run by warpline's own
@@ -93,13 +93,17 @@ repository's records.
 A RATES TABLE, `warpline-rates/2` (`warpline.facts.RATES_FORMAT`), is what the probes write on a card (an architecture's
 descriptor's program, `probes/sm90a.cu`) and the form a card's `rates` takes, and a user's own table of their card: its
 `device`, `sms`, `source` (`measured`, the card and the probe's commit; or `spec`, the sheet it was written from) and its
-rows, a row a STREAM. FACTS ARE IN THEIR CANONICAL UNITS, RECONCILED AT THE CLOCK: a table states no clock, and each rate is
-in its stream's SCOPE's unit: `sm` (shared memory, the tensor pipe, the issue: an SM's own, its work a cycle an SM) or
-`device` (HBM: every SM's at once, its work a nanosecond, the row's SMs together); the floor reconciles them at the SM
+rows, a row a STREAM. FACTS ARE IN THEIR NATIVE UNITS, RECONCILED AT THE CLOCK: a table states no clock of its own (a
+point states the clock it was measured at), and each rate is in its stream's SCOPE's unit: `sm` (shared memory, the tensor pipe, the issue: an SM's own, its work a cycle an SM) or
+`device` (HBM and the L2: every SM's at once, its work a nanosecond, the row's SMs together); the floor reconciles them at the SM
 clock it is asked at, a run's own. The streams are the schema's (the streams of `schema.json`'s rates), each with the
-quantities of work it covers and its scope; the L2's scope is MEASURED (`scope_measured`): a card's recording at two locked
-SM clocks tells whether its rate holds a cycle or a nanosecond, and its rows state the scope told (`"scope"`), the
-schema's (`device`) until then. A `warpline-rates/1` table (every rate a cycle an SM at a `clock_ghz`) is read as its `/2`
+quantities of work it covers and its scope. A CLOCK-DEPENDENT FACT IS A LIST OF POINTS: a row a card's recording measured
+at several locked SM clocks holds `points`, each `{"clock_ghz", "rate"}` (the clock its launches actually ran at, which a
+card under load may hold below its lock, and its rate there in the native unit; the lock asked, `locked_mhz`, and the
+recording's sweep beside it as evidence), and its rate at a clock is the faster of the two points nearest it
+(`Rate.rate_at`): read at that clock in their native unit, the larger, so a floor stays a lower bound. No model is fitted;
+a fact that does not move with the clock shows equal points. A row states one of `rate` (one, every clock's) and
+`points`. A `warpline-rates/1` table (every rate a cycle an SM at a `clock_ghz`) is read as its `/2`
 equal. What a row means and how the floor prices with it is [the floor's](floor.md#the-rates-warpline-rates2).
 
 A table also holds COSTS (`"costs"`, the schema's `costs`): one operation's measured cycles of the SM's clock, which a
@@ -119,14 +123,14 @@ best of five launches at each count of the work in flight the probe sweeps, the 
 `runs` (the taken count's five), `in_flight` (the count), `sweep` (every count's `rate` and `runs`, with its EVIDENCE of
 the clock: the SM clock its taken launch ran at, `clock_ghz`, and its rate a cycle an SM there, `per_cycle`) and `plateau`
 (whether the sweep reached it: a card's recording refuses a row that did not); a swept cost (`global.reduce`) the same,
-its least count taken. A card recorded at two clocks carries each row's two (`clocks`: each clock's `per_cycle` and
-`per_ns`) and the unit that held across them (`invariant`). A reader of the rates reads none of them, and a hand-written
-table need not state them:
+its least count taken; a card recorded at several clocks carries them in each point. A reader of the rates reads none of
+them, and a hand-written table need not state them:
 
+    {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "sms": 132, "points": [
+      {"clock_ghz": 1.2, "rate": 0.84, "locked_mhz": 1200, "in_flight": 4, "plateau": true, "runs": [...], "sweep": [...]},
+      {"clock_ghz": 1.87, "rate": 0.665, "locked_mhz": 1980, ...}, ...], "probe": "...", "check": "..."}
     {"stream": "hbm.read", "rate": 3228.0, "sms": 132, "runs": [...], "in_flight": 16, "plateau": true,
-     "sweep": [{"in_flight": 2, "rate": 2998.6, "clock_ghz": 1.9482, "per_cycle": 11.66, "runs": [...]}, ...],
-     "clocks": [{"clock_ghz": 1.98, "per_cycle": 12.35, "per_ns": 3228.0}, {"clock_ghz": 1.2, ...}],
-     "invariant": "per_ns", "probe": "...", "check": "..."}
+     "sweep": [{"in_flight": 2, "rate": 2998.6, "clock_ghz": 1.9482, "per_cycle": 11.66, "runs": [...]}, ...]}
 
 The probe's own table carries, beside its rows and costs, the facts the card states of itself (`"facts"`: a name to
 `{"value", "measured_by"}`), which the recording writes into the card's facts and not into its `rates`.

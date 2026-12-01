@@ -18,7 +18,7 @@ as often as it likes.
 | `present` | how many kernels a pattern names | one of `at_most` / `at_least` / `exactly` (a count) |
 | `idle` | that every phase a run manifest measures keeps the binding stream busy, or is declared serial | `stream`, `busy`, `serial` (the floor writes it: [the floor](floor.md#the-bound-and-the-idle-check)) |
 | `twin` | that every stamped run manifest carries its plain twin and is within the tolerance of it (recorded/plain of 1) | `tolerance` (the floor writes it: [the floor](floor.md#the-twin-check)) |
-| `floor` | a launch figure against a floor of the SM clock, at the run's own clock (`launch/clock_ghz`) | `figure`, `cycles`, `ns`, one of `at_most` / `at_least` (a factor) (the floor writes it: [the floor](floor.md#the-bound-and-the-idle-check)) |
+| `floor` | a launch figure against a floor of the SM clock, at the run's own clock (`launch/clock_ghz`) | `figure`, `pieces` (each `to_ghz`, `cycles`, `ns`), one of `at_most` / `at_least` (a factor) (the floor writes it: [the floor](floor.md#the-bound-and-the-idle-check)) |
 | (coverage) | that every numeric field is judged by something | `"coverage": true`; `waive` entries |
 | (strict) | that every `violations` declaration that allows findings names a place that has one | `"strict": true` |
 

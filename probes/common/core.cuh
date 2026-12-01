@@ -106,7 +106,7 @@ struct Point {
   int sms = 0;
 };
 
-//: whether a stream is the DEVICE's (HBM's, and the L2's until its card's recording measures its scope at two SM clocks): its
+//: whether a stream is the DEVICE's (HBM's and the L2's, the facts' schema's scopes): its
 //: rate a nanosecond, every SM at once; else an SM's own, its rate a cycle an SM (the facts' schema's scopes)
 inline bool device_scope(const std::string& stream) { return stream.rfind("hbm", 0) == 0 || stream.rfind("l2", 0) == 0; }
 

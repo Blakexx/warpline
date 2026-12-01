@@ -12,8 +12,8 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
       {"kernel": "^k\\\\(", "check": "idle", "stream": "hbm", "busy": ["producer/load", "consumer/mma"],
        "serial": {"consumer/epilogue": "..."}, "reason": "..."},
       {"kernel": "^k\\\\(", "check": "twin", "tolerance": 0.05, "reason": "..."},
-      {"kernel": "^k\\\\(", "check": "floor", "figure": "launch/grid_ns", "cycles": 7.9e6, "ns": 3.5e5, "at_most": 1.1,
-       "reason": "..."}],
+      {"kernel": "^k\\\\(", "check": "floor", "figure": "launch/grid_ns", "at_most": 1.1, "reason": "...",
+       "pieces": [{"to_ghz": 1.275, "cycles": 6.3e6, "ns": 3.5e5}, {"cycles": 7.9e6, "ns": 3.5e5}]}],
      "coverage": true, "strict": true}
 
 - `violations` is `declare.judge`: the rule counts against `allow`, else the rule's default. An entry with a `rule` and no
@@ -48,7 +48,8 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
   covers the twin's fields. The floor writes it (`floor.declarations`, docs/floor.md).
 - `floor`: a kernel's launch FIGURE (`launch/grid_ns`, `launch/ns` or `launch/cycles`) against a floor that is a function
   of the SM clock (warpline.floor, docs/floor.md), evaluated at each run's own effective clock (`manifest.clock_of`: its
-  `launch/clock_ghz`): the SMs' chain's `cycles` and the device's `ns`, the floor max(cycles / clock, ns) in nanoseconds
+  `launch/clock_ghz`): its `pieces`, in the order of the clock, each the SMs' chain's `cycles` and the device's `ns` below
+  its `to_ghz` (the last, every clock above), the floor on the run's piece max(cycles / clock, ns) in nanoseconds
   (max(cycles, ns x clock) in cycles), the figure `at_most` or `at_least` that factor times it (`at_most` 1.1, the target;
   `at_least` 1, the floor). A kernel with no figure or no clock measured is refused. It covers the figure and the clock.
 - `strict` (true, a top-level key; absent is off): a `violations` declaration that allows findings (`allow` above 0, of a rule
@@ -151,21 +152,25 @@ class Twin:
 
 @dataclass(frozen=True)
 class FloorBound:
-    """A launch figure against a floor of the SM clock, at the run's own clock: the chain's `cycles`, the device's `ns`,
-    the comparison and its factor."""
+    """A launch figure against a floor of the SM clock, at the run's own clock: its pieces (`(to_ghz, cycles, ns)`, the
+    chain's cycles and the device's ns below `to_ghz`, None the last), the comparison and its factor."""
     kernel: re.Pattern
     figure: str
-    cycles: float
-    ns: float
+    pieces: tuple[tuple[float | None, float, float], ...]
     comparison: str
     factor: float
     reason: str
 
+    def piece(self, clock_ghz: float) -> tuple[float | None, float, float]:
+        return next(p for p in self.pieces if p[0] is None or clock_ghz < p[0])
+
     def at(self, clock_ghz: float) -> float:
-        """The floor on the figure at the SM clock `clock_ghz`: in cycles for `launch/cycles`, else in nanoseconds."""
+        """The floor on the figure at the SM clock `clock_ghz`, its piece's: in cycles for `launch/cycles`, else in
+        nanoseconds."""
+        _, cycles, ns = self.piece(clock_ghz)
         if self.figure == "launch/cycles":
-            return max(self.cycles, self.ns * clock_ghz)
-        return max(self.cycles / clock_ghz, self.ns)
+            return max(cycles, ns * clock_ghz)
+        return max(cycles / clock_ghz, ns)
 
 
 @dataclass(frozen=True)
@@ -281,21 +286,32 @@ def load(text: str) -> Checks:
 
 
 def _floor_bound(entry: dict, i: int, kernel: re.Pattern, reason: str) -> FloorBound:
-    """A `floor` entry: its figure (`FLOOR_FIGURES`), the chain's cycles and the device's nanoseconds (numbers, 0 or more,
-    not both 0), and one of `at_most` (a factor, 1 or more) or `at_least` (a factor above 0)."""
+    """A `floor` entry: its figure (`FLOOR_FIGURES`), its pieces (each the chain's cycles and the device's nanoseconds,
+    numbers 0 or more, not both 0, below its `to_ghz`, rising; the last with none), and one of `at_most` (a factor, 1 or
+    more) or `at_least` (a factor above 0)."""
     figure = entry.get("figure")
     if figure not in FLOOR_FIGURES:
         raise CheckerError(f"declaration {i}: a floor check's figure is one of {', '.join(FLOOR_FIGURES)}, not {figure!r}")
-    cycles, ns = entry.get("cycles"), entry.get("ns")
-    if not (_value_ok("at_most", cycles) and _value_ok("at_most", ns)) or not (cycles or ns):
-        raise CheckerError(f"declaration {i}: a floor check states the chain's cycles and the device's ns, numbers 0 or "
-                           f"more, not both 0")
+    given, pieces = entry.get("pieces"), []
+    if not isinstance(given, list) or not given or not all(isinstance(p, dict) for p in given):
+        raise CheckerError(f"declaration {i}: a floor check states its pieces, a list of {{\"to_ghz\", \"cycles\", \"ns\"}}")
+    for n, p in enumerate(given):
+        cycles, ns, to = p.get("cycles"), p.get("ns"), p.get("to_ghz")
+        if not (_value_ok("at_most", cycles) and _value_ok("at_most", ns)) or not (cycles or ns):
+            raise CheckerError(f"declaration {i}: a floor check's piece states the chain's cycles and the device's ns, "
+                               f"numbers 0 or more, not both 0")
+        last = n == len(given) - 1
+        if (to is None) != last or (to is not None and (not _value_ok("at_most", to) or to <= 0 or
+                                                        (pieces and to <= pieces[-1][0]))):
+            raise CheckerError(f"declaration {i}: a floor check's pieces each end at a clock (to_ghz), rising, but the last, "
+                               f"which holds every clock above")
+        pieces.append((None if to is None else float(to), float(cycles), float(ns)))
     given = [k for k in ("at_most", "at_least") if k in entry]
     factor = entry[given[0]] if len(given) == 1 else None
     if factor is None or not _value_ok("at_most", factor) or factor == 0 or (given[0] == "at_most" and factor < 1):
         raise CheckerError(f"declaration {i}: a floor check needs one of at_most (a factor, 1 or more: the target) or "
                            f"at_least (a factor above 0: 1, the floor)")
-    return FloorBound(kernel, figure, float(cycles), float(ns), given[0], float(factor), reason)
+    return FloorBound(kernel, figure, tuple(pieces), given[0], float(factor), reason)
 
 
 def _idle(entry: dict, i: int, kernel: re.Pattern, reason: str) -> Idle:
@@ -398,9 +414,10 @@ def judge_floors(manifests, floors: tuple[FloorBound, ...]) -> list[Refused]:
             value = found[c.figure]
             if not ok(value, c.factor * floor_at):
                 unit = "cycles" if c.figure == "launch/cycles" else "ns"
+                _, cycles, ns = c.piece(clock)
                 out.append(Refused(kernel, "floor", f"{c.figure} is {value:.6g}, {words} {c.factor:g} x the floor "
                                                     f"{floor_at:.6g} {unit} at the run's {clock:.4g} GHz ({c.reason})",
-                                   (f"the floor at a clock f: max({c.cycles:.6g} cycles / f, {c.ns:.6g} ns)",)))
+                                   (f"the floor at a clock f on the run's piece: max({cycles:.6g} cycles / f, {ns:.6g} ns)",)))
     return out
 
 

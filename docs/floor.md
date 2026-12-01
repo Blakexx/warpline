@@ -97,11 +97,12 @@ each card's `rates` (`warpline/facts/cards/<name>.json`, the name the device's p
 device's (`--rates h100-80gb-hbm3`, `--rates "NVIDIA H100 80GB HBM3"`; `warpline.facts.rates_of`). A user keeps their own
 tables, the probe's of their cards, as files.
 
-A ROW prices one STREAM: `rate` is the stream's work (bytes, MMA instructions, warp instructions) in its scope's CANONICAL
-UNIT, measured on `sms` SMs (the table's where absent), and a table states NO CLOCK: an SM's OWN stream's (`shared`,
-`tensor`, `issue`) a cycle an SM, the DEVICE's (`hbm`) a nanosecond, the row's SMs at once. The L2's scope is MEASURED: a
-card's recording at two locked SM clocks tells it ([the probes](#the-probes)), and its rows state it (`"scope": "sm"` or
-`"device"`, in that unit); until one does, the schema's, the device's. A `warpline-rates/1` table (every rate a cycle an SM
+A ROW prices one STREAM: `rate` is the stream's work (bytes, MMA instructions, warp instructions) in its scope's NATIVE
+UNIT, measured on `sms` SMs (the table's where absent): an SM's OWN stream's (`shared`, `tensor`, `issue`) a cycle an SM,
+the DEVICE's (`hbm`, `l2`) a nanosecond, the row's SMs at once. A CLOCK-DEPENDENT ROW IS A LIST OF POINTS (`points`, each
+the SM clock its launches ran at and its rate there: a card's recording at several locked clocks, [the probes](#the-probes)),
+and its rate at a clock is the faster of the two points nearest it, so the floor stays a lower bound; a row of one `rate`
+holds at every clock. A `warpline-rates/1` table (every rate a cycle an SM
 at a `clock_ghz`) is read as its equal: an SM's own stream's rate kept, a device's its rate x its clock x its SMs. The
 streams and the work each covers:
 
@@ -129,10 +130,11 @@ streams and the work each covers:
 ## The floor
 
 - THE FLOOR IS A FUNCTION OF THE SM CLOCK: `floor` is asked at a clock (`--clock GHZ`, `floor.floor(..., clock_ghz)`: a
-  run's own, or the one a design is weighed at), and each unit is reconciled there. A phase's floor, on each row that
-  prices its work: the work over the rate, in cycles and in nanoseconds. An SM's OWN stream's work over its rate times the
-  SMs is cycles, the clock's alone, and its nanoseconds those cycles over the clock; a DEVICE stream's work over its rate is
-  nanoseconds, the clock's alone, and its cycles those times the clock. The row largest in nanoseconds BINDS the phase.
+  run's own, or the one a design is weighed at), each row's rate is its rate there (the faster of its two nearest points),
+  and each unit is reconciled there. A phase's floor, on each row that prices its work: the work over the rate, in cycles
+  and in nanoseconds. An SM's OWN stream's work over its rate times the SMs is cycles, and its nanoseconds those cycles over
+  the clock; a DEVICE stream's work over its rate is nanoseconds, and its cycles those times the clock. The row largest in
+  nanoseconds BINDS the phase.
 - Each SM runs the phases IN SEQUENCE, in the declaration's order; an OVERLAP set runs at once, its floor the largest, over the
   rows, of its members' summed work on the row (the largest member's where their streams differ; more where two share one).
 - THE LAUNCH FLOOR is the larger of two terms: the SMs' CHAIN, the groups' floors on the SMs' own streams summed, and the
@@ -140,9 +142,10 @@ streams and the work each covers:
   stream one SM leaves idle in its compute phase another SM may fill in its load phase: a sum of phases on HBM is no lower
   bound (measured on the `serial` test kernel, [below](#the-floors-tests), on an RTX 3080 Ti: its grid ran in 821 us, its phases'
   sum on HBM and the float pipe is 1.07 ms). The binding row is the larger term's.
-- So the launch floor at a clock f is max(C / f, N), C the chain's cycles and N the device's nanoseconds, both the clock's
-  alone, and the CROSSOVER clock C / N is where the binding stream changes: below it an SM's own stream binds, above it the
-  device's (`Result.at(f)`, `Result.crossover_ghz`).
+- So the launch floor at a clock f is max(C / f, N), C the chain's cycles and N the device's nanoseconds, each fixed on a
+  PIECE of the clock (between the clocks at which some row's two nearest points change; one piece where no row has
+  points), and the CROSSOVER clock C / N is where the binding stream changes: below it an SM's own stream binds, above it
+  the device's (`Result.pieces`, `Result.at(f)`, `Result.crossover_ghz`).
 
 `floor` prints the rates' source, the clock it is asked at, a phase a line, each overlap set, the chain, the device and the
 launch, the floor at any clock (C and N) and the crossover, which phases the
@@ -192,22 +195,23 @@ judged by:
 | declaration | holds |
 |---|---|
 | `present`, `at_least` 1 | the bound's kernel is in the manifests judged (a bound on no kernel would judge nothing) |
-| `floor` `cycles` C, `ns` N, `at_most` F | the target, on `--figure`, at the run's own clock |
-| `floor` `cycles` C, `ns` N, `at_least` 1 | a run under its floor at its own clock refutes the rates or the work declared |
+| `floor` `pieces`, `at_most` F | the target, on `--figure`, at the run's own clock |
+| `floor` `pieces`, `at_least` 1 | a run under its floor at its own clock refutes the rates or the work declared |
 | `idle` | every measured phase is one the binding stream's family is busy in, or declared serial |
 | `twin`, `tolerance` T | every stamped run is within T of its plain twin ([the twin](#the-twin-check)) |
 | `bound` on `counters/<metric>`, `at_most` and `at_least` | each counted stream within its band ([the counters](#the-counters)) |
 
 A RUN IS JUDGED AT ITS OWN CLOCK (`check: "floor"`, `warpline/checkers.py`): its stamped run manifest records its effective
 SM clock, its first scope's launch cycles over its nanoseconds (`launch/clock_ghz`, [the run manifest](run-manifest.md)),
-and the check takes the floor there, max(C / clock, N) in nanoseconds (max(C, N x clock) on `launch/cycles`): a run the card
-throttled is held to the floor of the clock it ran at, never to another's, and a run with no clock measured is refused.
+and the check takes the floor there, its piece's max(C / clock, N) in nanoseconds (max(C, N x clock) on `launch/cycles`; the
+pieces, each `{"to_ghz", "cycles", "ns"}`, the last every clock above): a run the card throttled is held to the floor of the
+clock it ran at, never to another's, and a run with no clock measured is refused.
 
     my::kernel(...): floor: launch/grid_ns is 4.1e+06, at most 1.1 x the floor 3.5e+06 ns at the run's 1.8 GHz (...)
-      the floor at a clock f: max(6.3e+06 cycles / f, 0 ns)
+      the floor at a clock f on the run's piece: max(6.3e+06 cycles / f, 0 ns)
 
 `--figure` is `launch/grid_ns` (default: every scope's launch at once, the span the work declared is the launch's),
-`launch/ns` (the first scope's) or `launch/cycles` (the first scope's, against the floor in cycles). C and N are rounded at
+`launch/ns` (the first scope's) or `launch/cycles` (the first scope's, against the floor in cycles). Each C and N is rounded at
 six significant digits away from refusing the floor's own value. The counters' bands are priced at `--clock`. A stamped
 run's manifest and a profiled run's are judged as one (a kernel's fields are those of every manifest that holds it).
 
@@ -352,24 +356,24 @@ once, before the loop, and its trip is its MMAs and the loop's own; and sm_80 le
 by a call (so the issue mix's trip stays under it, every instruction it prices exact, and the float trip's 512 FFMA declare
 it).
 
-A CARD'S RECORDING writes its facts file ([the facts](facts.md#a-card)) from the probe RUN AT TWO LOCKED SM CLOCKS:
-`//probes/record:h100` and `//probes/record:h100_1200` are the H100's, device actions the router places on a card that
-serves their needs (`sm_90a`, `gpu_exclusive`, `gpu_clock_lock`: a box whose host agent locks the clock), the first at the
-card's default level, 1980 MHz, the second at 1200, each output a directory holding the table; `//probes/record:card`
-writes them into the checkout's card (`probes/record/record_card.py`): the table as its `rates`, the card facts the probe
-measured as the card's own, the architecture facts it measured held to the architecture's file (a card that differs is
-refused), the recordings' probe commit held to the checkout's (`-dirty` where `probes/` differs from its HEAD), a row or a
-cost whose sweep reached no plateau refused, named with its sweep, and THE TWO CLOCKS RECONCILED (`reconciled`): a row
-whose rate a cycle held across them is an SM's own, one whose rate a nanosecond held the device's; the L2's rows state the
-scope told (the schema's scope for the L2 is measured, not assumed), every row's rate is the better of its two in its
-scope's unit (the most the hardware did), each row carries its two clocks and the unit that held as evidence, and a
-stream the schema scopes whose clocks say otherwise is printed, never hidden:
+A CARD'S RECORDING writes its facts file ([the facts](facts.md#a-card)) from the probe RUN AT SEVERAL LOCKED SM CLOCKS:
+`//probes/record:h100` is the H100's, 8 device actions (`h100_0900` to `h100_1980`, 900 to 1980 MHz, 150 MHz apart) the
+router places on a card that serves their needs (`sm_90a`, `gpu_exclusive`, `gpu_clock_lock`: a box whose host agent
+locks the clock), each output a directory holding its table and the lock it asked (`locked_mhz`); `//probes/record:card`
+writes them into the checkout's card (`probes/record/record_card.py`): the card facts the probe measured as the card's
+own, the architecture facts it measured held to the architecture's file (a card that differs is refused), the recordings'
+probe commit held to the checkout's (`-dirty` where `probes/` differs from its HEAD), a row or a cost whose sweep reached
+no plateau refused, named with its sweep, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording,
+the SM clock its taken launch actually ran at (a card under tensor load runs below its lock: the point is where it ran)
+and its rate there in its native unit, with the lock asked and the recording's sweep as evidence; the costs the highest
+lock's recording's. No model is fitted and no scope is tested: a fact that does not move with the clock shows equal
+points.
 
-    bazel build //probes/record:h100 //probes/record:h100_1200 --define=probe_commit=$(git rev-parse HEAD)
-    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100 --and .bazel/bin/probes/record/h100_1200
+    bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
+    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*
 
 On a machine with the card, `bazel run //probes/record:card -- --probe-bin probes/sm90a.bin` runs the probe at the clock
-the card runs at and writes it at once (its L2 rows the schema's scope). The tables
+the card runs at and writes it at once (a row of one rate each). The tables
 are 1 GiB each, so 2 GiB of device memory and 1 GiB of host memory.
 
 ## The floor's tests

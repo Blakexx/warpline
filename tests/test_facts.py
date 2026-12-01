@@ -92,8 +92,11 @@ class Rates(unittest.TestCase):
         self.refused({**RATES, "rows": [{"stream": "tensor", "rate": 1}]}, "shape and dtype")
         self.refused({**RATES, "clock_ghz": 2.0}, "a table states no clock")
         self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "clock_ghz": 2.0}]}, "states a clock")
-        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "scope": "sm"}]}, "whose scope is measured")
-        self.refused({**RATES, "rows": [{"stream": "l2.own", "rate": 1, "scope": "both"}]}, "not 'both'")
+        point = {"clock_ghz": 1.5, "rate": 2}
+        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "points": [point]}]}, "a rate and points")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "points": []}]}, "one at least")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "points": [point, {**point, "rate": 3}]}]}, "two points at one clock")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "points": [{"rate": 2}]}]}, "clock_ghz")
         self.refused({**RATES, "format": "warpline-rates/1"}, "clock_ghz")
         self.refused({k: v for k, v in RATES.items() if k != "source"}, "source is")
         self.refused({**RATES, "source": {"kind": "measured", "card": "x"}}, "names card, probe")
@@ -108,18 +111,22 @@ class Rates(unittest.TestCase):
                          [("issue", ("float",), "issue.float", "sm"), ("l2.shared", (64,), "l2.shared@64", "device"),
                           ("tensor", ("m16n8k16", "f16.f32"), "tensor m16n8k16 f16.f32", "sm")])
 
-    def test_a_rate_in_its_canonical_unit_at_a_clock(self):
+    def test_a_rate_in_its_native_unit_at_a_clock(self):
         """An SM's own stream's rate is a cycle an SM, a device's a nanosecond (its SMs at once); at an SM clock each is
-        both, and the L2's scope is the schema's until a card's rows state the one their recording measured."""
+        both. A clock-dependent row is a list of points: its rate at a clock is the faster of the two nearest it."""
         rows = facts.load_rates(json.dumps({**RATES, "rows": [
-            {"stream": "shared.read", "rate": 128}, {"stream": "hbm.read", "rate": 3200},
-            {"stream": "l2.own", "rate": 8000}, {"stream": "l2.shared", "footprint": 64, "rate": 60, "scope": "sm"}]})).rows
-        shared, hbm, own, l2 = rows
+            {"stream": "shared.read", "rate": 128}, {"stream": "hbm.read", "rate": 3200}, {"stream": "l2.own", "points": [
+                {"clock_ghz": 2.0, "rate": 8000, "locked_mhz": 1980}, {"clock_ghz": 1.0, "rate": 6000},
+                {"clock_ghz": 1.5, "rate": 7000}]}]})).rows
+        shared, hbm, own = rows
         self.assertEqual((shared.per_cycle_an_sm(2.0), shared.per_ns_an_sm(2.0)), (128, 256))
         self.assertEqual((hbm.per_ns_an_sm(2.0), hbm.per_cycle_an_sm(2.0)), (800, 400))
-        self.assertEqual((own.scope, l2.scope), ("device", "sm"))
-        self.assertEqual(l2.per_ns_an_sm(1.5), 90)
-        self.assertEqual([n for n, x in facts.SCHEMA.streams.items() if x.measured], ["l2.own", "l2.shared"])
+        self.assertEqual(own.points, ((1.0, 6000.0), (1.5, 7000.0), (2.0, 8000.0)))
+        self.assertEqual((own.rate, own.rate_at(0.5), own.rate_at(1.2), own.rate_at(1.8), own.rate_at(3.0)),
+                         (8000.0, 7000.0, 7000.0, 8000.0, 8000.0))
+        self.assertEqual(own.boundaries(), (1.5,))
+        self.assertEqual(own.per_ns_an_sm(1.2), 7000 / 4)
+        self.assertEqual((shared.rate_at(0.1), shared.boundaries()), (128, ()))
 
     def test_a_first_format_table_reads_as_its_canonical_equal(self):
         """A `/1` table's rates are a cycle an SM at a clock: an SM's own stream's is kept, a device's is its rate x its
