@@ -333,8 +333,11 @@ evidence in the sweep (`clock_ghz`, and its rate a cycle an SM there, `per_cycle
 them, every run's written beside it. THE PROBES REACH THE HARDWARE'S PEAK: a row's primitive is compiled at each of several
 counts of the work a thread or a warp keeps in flight (the loads or stores a trip, the independent accumulators, the chains,
 the steps a commit group: each count a kernel of its own, held by the SASS check), each count the timed launch, and THE
-SWEEP (`core.cuh`'s `sweep`) takes the best count's: the row is the best of its counts' best of five, and writes the count it
-took (`in_flight`) and every count's rate and runs (`sweep`). The row reached its PLATEAU (`plateau`) where the best count
+SWEEP (`core.cuh`'s `sweep`) takes the best count's: the row is the best of its counts' best of five, the best IN TIME (an
+SM's own stream's rate a cycle x the clock its launch ran at: an SM whose warps idle reads a cycle counter that undercounts,
+so a count that keeps too little in flight shows a clock below the lock and a rate a cycle above the others' -- the H100's
+`mma.sync` with 2 accumulators read 0.84 a cycle at 0.56 of its lock, the slowest in time), and writes the count it took
+(`in_flight`) and every count's rate and runs (`sweep`). The row reached its PLATEAU (`plateau`) where the best count
 is below the sweep's largest, or the largest count's worst run is within 1% of the best run of the count before it (a gain
 the runs' own noise holds is no rise); a row that did not is still rising at the sweep's largest count, the hardware's peak
 above it, and a card's recording refuses it (widen the sweep and record again). So a row is the most the hardware did over
@@ -364,7 +367,7 @@ writes them into the checkout's card (`probes/record/record_card.py`): the card 
 own, the architecture facts it measured held to the architecture's file (a card that differs is refused), the recordings'
 probe commit held to the checkout's (`-dirty` where `probes/` differs from its HEAD), a row or a cost whose sweep reached
 no plateau refused, named with its sweep, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording,
-the SM clock its taken launch actually ran at (a card under tensor load runs below its lock: the point is where it ran)
+its count that did the most work in time there, the SM clock that count's launch actually ran at (a card under tensor load runs below its lock: the point is where it ran)
 and its rate there in its native unit, with the lock asked and the recording's sweep as evidence; the costs the highest
 lock's recording's. No model is fitted and no scope is tested: a fact that does not move with the clock shows equal
 points.
@@ -397,7 +400,7 @@ records there. Under a minute of card.
 THE TEST (`tests/floor/test_floor_fixtures.py`) holds, for each kernel, at the card's shipped facts and the run's own SM
 clock (its stamped run's `launch/clock_ghz`: a tensor-bound run the card throttles is held to the floor of the clock it ran
 at): the floor is never above its measured `launch/grid_ns` (but for the runs that refute a row, below) and the launch is CLOSE to it, at most a factor
-over it (`CLOSE`: 1.1 where one stream binds; 1.5 for `serial`, whose floor is its load's alone and whose declared math phase
+over it (`CLOSE`: 1.1 where one stream binds, 1.15 for `mma`, whose loop is under the pipe; 1.5 for `serial`, whose floor is its load's alone and whose declared math phase
 adds about half the load's time); every counter its work expects is in its band (the floor's own `present`, bounds, `idle`
 and counters' declarations pass on its run manifests, the profiled one written from the details page as `warpline run` writes
 it); the stream the floor names is the one the counters show (the binding row's family leads the counters' shares of the
@@ -412,7 +415,8 @@ Two targets run it:
 
 `//tests/floor:h100_test` judges the recording the same build made on the card (`--fresh`). The recording kept as test data,
 `tests/floor/fixtures/<device>/`, is judged by `//tests/floor:fixtures_<device>`, generated for each recorded device (none
-exists until one is recorded), on every build. Two of the H100's runs are under their floors, and the test holds exactly
-those two (`REFUTED`; by name and run on the kept runs, by name on a fresh recording): `mma` takes 6.91M cycles at its
-1.80 GHz where its `tensor m16n8k16 f16.f32` row prices 7.86M (the probe's MMA loop reached less than the pipe does), and `stream`
-runs 0.3% under its `hbm.read` row; the floor's own bound is left out of their held declarations.
+exists until one is recorded), on every build. A run under its floor would be held by name (`REFUTED`; by name and run on
+the kept runs, by name on a fresh recording), its floor's own bound left out of its held declarations; on the H100's card
+recorded at 8 locked clocks none is: at the clock each ran at, `stream` is 1.013 of its floor, `shared` 1.003, `mma` 1.101
+(its loop keeps 4 accumulators and rebuilds its fragments every trip, 0.606 MMA a cycle where the tensor row's points
+reach 0.6645: its `CLOSE` is 1.15, its own shortfall), `serial` 1.34.

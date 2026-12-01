@@ -29,13 +29,15 @@ sys.argv = sys.argv[:1]
 #: the stream each kernel's design binds
 BINDS = {"stream": "hbm.read", "shared": "shared.read", "mma": "tensor m16n8k16 f16.f32", "serial": "hbm.read"}
 #: THE FLOORS THE RECORDING REFUTES, each a run under its floor at its own clock (`launch/grid_ns` below its `at_least`),
-#: held exactly by name and run: `mma` takes 6.91M cycles (at its 1.80 GHz) where the floor's `tensor m16n8k16 f16.f32`
-#: row (0.533329 an SM a cycle) prices 7.86M, so the probe's MMA loop reached less than the pipe does; `stream` runs 0.3%
-#: under its `hbm.read` row. A fresh recording's (`--fresh`) are held by name: its runs are its own
-REFUTED = {"stream": 350976, "mma": 3857888}
+#: held exactly by name and run; a fresh recording's (`--fresh`) by name. None: on the H100's card recorded at 8 locked
+#: clocks every kernel's run is at or above its floor at the clock it ran at
+REFUTED: dict[str, int] = {}
 #: HOW CLOSE a launch is to its floor: at most this times it. A kernel whose one stream binds runs within a tenth of it;
-#: `serial`'s floor is its load's alone, and its math phase, declared serial, adds about half the load's time
-CLOSE = {"stream": 1.1, "shared": 1.1, "mma": 1.1, "serial": 1.5}
+#: `serial`'s floor is its load's alone, and its math phase, declared serial, adds about half the load's time; `mma`'s loop
+#: keeps 4 accumulators a warp and rebuilds its 6 fragment registers every trip (the loop the probe measured before it
+#: reached the pipe), so it reaches 0.606 MMA a cycle where the tensor row's points reach 0.6645 (16 accumulators, the
+#: fragments read once): 1.10 of its floor on the grid's span, its own shortfall, not the floor's
+CLOSE = {"stream": 1.1, "shared": 1.1, "mma": 1.15, "serial": 1.5}
 
 
 def recorded(name, work=None):

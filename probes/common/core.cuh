@@ -12,7 +12,9 @@
 // it; the clock each count's taken launch ran at is written in the sweep, its evidence.
 // THE SWEEP (`sweep`): a throughput row's primitive is compiled at each of several counts of the work a thread or a warp
 // keeps in flight (its loads a trip, its accumulators, its chains: each count a kernel the SASS check holds), each count the
-// timed launch; the row is the best count's (`in_flight`, every count's best rate and runs written beside it as `sweep`).
+// timed launch; the row is the best count's (`in_flight`, every count's best rate and runs written beside it as `sweep`),
+// the best in time (an SM's own stream's rate a cycle x the clock its launch ran at: a count whose warps idle reads a cycle
+// counter that undercounts, a clock below the lock, so its rate a cycle alone flatters it).
 // It reached its PLATEAU (`plateau`) where the best count is below the sweep's largest, or the largest's worst run is
 // within kPlateau of the best run of the count before it; a card's recording refuses a row that did not (the hardware's
 // peak is above it). A row is so the most the hardware did over the work in flight and the repeats: a kernel that reaches
@@ -223,20 +225,27 @@ inline bool plateau_of(const std::vector<Point>& p, bool higher) {
 //: a swept result's every count, which it takes and whether it plateaued; a count whose check failed fails the result,
 //: its check the first failure's
 template <class R>
-void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool higher) {
-  std::vector<Point> points;
+void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool higher, bool in_time = false) {
+  //: IN TIME: an SM's own stream's counts compared at their work a nanosecond (the rate a cycle x the clock the launch
+  //: ran at): the cycle counter of an SM whose warps idle undercounts (a count that keeps too little in flight reads a
+  //: clock below the lock the others run at, and a rate a cycle above theirs), so its rate a cycle alone is no measure
+  std::vector<Point> points, timed;
   const R* best = nullptr;
   const R* failed = nullptr;
+  const auto score = [&](const R& r) { return (r.*value) * (in_time ? r.clock_of() : 1.0); };
   for (const auto& r : each) {
     if (!r) continue;
     points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs, r->sms_of()});
+    std::vector<double> runs;
+    for (double x : r->runs) runs.push_back(x * (in_time ? r->clock_of() : 1.0));
+    timed.push_back({r->in_flight, score(*r), r->clock_of(), runs, r->sms_of()});
     if (!r->ok && !failed) failed = &*r;
-    if (!best || (higher ? (*r).*value > (*best).*value : (*r).*value < (*best).*value)) best = &*r;
+    if (!best || (higher ? score(*r) > score(*best) : score(*r) < score(*best))) best = &*r;
   }
   if (!best) return;
   out = *best;
   out.sweep = points;
-  out.plateau = plateau_of(points, higher);
+  out.plateau = plateau_of(timed, higher);
   if (failed) {
     out.ok = false;
     out.check = failed->check;
@@ -244,7 +253,8 @@ void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool h
 }
 
 //: THE SWEEP of a row: `each(std::integral_constant<int, N>{})` the timed launch (`measure`) of the primitive compiled at N
-//: of the work in flight, for each N of `Counts` (rising), or no row where N does not fit the card; the row the best N's,
+//: of the work in flight, for each N of `Counts` (rising), or no row where N does not fit the card; the row the N that did
+//: the most work in time (`swept`'s IN TIME: an SM's own stream's rate a cycle x its launch's clock),
 //: every N's beside it (`sweep`), and whether it reached its plateau. A row that did not is written, said, and refused by a
 //: card's recording
 template <int... Counts, class Each>
@@ -257,7 +267,10 @@ std::optional<Row> sweep(Each each) {
    }()),
    ...);
   Row out;
-  swept(out, rows, &Row::rate, true);
+  const bool own = !rows.empty() && std::any_of(rows.begin(), rows.end(), [](const auto& r) {
+    return r && !device_scope(r->stream);
+  });
+  swept(out, rows, &Row::rate, true, own);
   if (out.sweep.empty()) return std::nullopt;
   if (!out.plateau)
     std::fprintf(stderr, "%s%s: the sweep of the work in flight did not reach its plateau (best at %d of the largest %d)\n",

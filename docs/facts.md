@@ -75,11 +75,11 @@ each row a list of points ([below](#the-rates)). The H100's, at 8 clocks, 900 to
     bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
     bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*
 
-Shipped: `h100-80gb-hbm3`, its rates and costs measured by the probes at affc536 (one clock, written as
-`warpline-rates/2`: each device stream's rate x its row's clock x its SMs); two of its rows are under-run by warpline's own
-floor tests, so a floor priced at them can be above what the card does on their streams: `tensor m16n8k16 f16.f32` (the
-probe's MMA loop reached about 12% less than the pipe) and `hbm.read` (0.3%) ([the floor's
-tests](floor.md#the-floors-tests)).
+Shipped: `h100-80gb-hbm3`, its rates measured by the probes at e6b937d at 8 locked SM clocks, 900 to 1980 MHz (under load
+the card runs at most about 1.83 GHz at its 1980 lock: that point's clock), each row a list of points; its costs the 1980
+lock's recording's. The SM's own streams (shared memory, the tensor pipe, the issue) show equal points a cycle at every
+clock; HBM rises with the SM clock to about 3.22 TB/s at 1.2 GHz and holds there, and the L2 rises with it to about
+1.6-1.8 GHz. No floor test's run is under its floor at the clock it ran at ([the floor's tests](floor.md#the-floors-tests)).
 
 A FACT'S ONLY MEASURED SOURCE IS WARPLINE'S OWN PROBE RUN: each architecture's descriptor (`probes/sm90a.cu`) answers every
 fact of the schema, measured by a primitive or not measurable there with why, and a fact it cannot measure yet is measured by
