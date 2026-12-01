@@ -316,6 +316,12 @@ the checkout's HEAD, `-dirty` where `probes/` differs from it), then each exampl
 section, whose rules give the details page the columns its reader requires). Under a minute of card (12 s on an RTX 3080 Ti,
 the build done); the tables are 1 GiB each, so 2 GiB of device memory and 1 GiB of host memory.
 
+ON A CARD THE ROUTER RENTS, the recording is a device action: `bazel build //examples/floor:h100_recording
+--define=probe_commit=$(git rev-parse HEAD)` runs the same program on a card that serves its needs (`sm_90a`, `gpu_exclusive`,
+`gpu_counters`; the profiler leaves the card's clocks as they are, `clock-control=none`), its output a directory of the table
+and the runs, and `bazel run //:record_floor_fixtures -- --from .bazel/bin/examples/floor/h100_recording` writes that into the
+checkout's card and fixtures (`bazel/private/recording.bzl`), the recording's probe commit held to the checkout's.
+
 `//:floor_fixtures_<device>` (`tests/test_floor_fixtures.py`) is generated for each recorded device, and none exists until one
 is recorded. For each example it holds that the floor at the card's descriptor is never above its measured `launch/grid_ns`
 and every counter its work expects is in its band (the floor's own `present`, `at_least`, `idle` and counters' declarations

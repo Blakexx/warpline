@@ -75,6 +75,7 @@ hermetic_test(
         "//examples/checker:steps_check",
         "//examples/checker:tile_check",
         "//examples/floor:floor_examples",
+        "//examples/floor:h100_recording",
         "//examples/floor:record",
         "//probes:rates",
         "//probes:rates_sm_80_check",
