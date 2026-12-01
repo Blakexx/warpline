@@ -108,7 +108,16 @@ model of a kernel prices its parts with and the floor does not read. Each has it
     "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0, "probe": "...", "check": "..."}]
 
 Every row and cost of a table is its probe run's (or, for a `spec` table, the sheet's): a table holds no number another
-program measured. The probe's own table carries, beside them, the facts the card states of itself (`"facts"`: a name to
+program measured. A measured row is the hardware's peak as its probe reached it ([the probes](floor.md#the-probes)): the
+best of five launches at each count of the work in flight the probe sweeps, the best count taken, and the row carries its
+`runs` (the taken count's five), `in_flight` (the count), `sweep` (every count's `rate` and `runs`) and `plateau` (whether
+the sweep reached it: a card's recording refuses a row that did not); a swept cost (`global.reduce`) the same, its least
+count taken. A reader of the rates reads none of them, and a hand-written table need not state them:
+
+    {"stream": "hbm.read", "rate": 12.15, "sms": 132, "clock_ghz": 1.96, "runs": [...], "in_flight": 8, "plateau": true,
+     "sweep": [{"in_flight": 2, "rate": 9.8, "clock_ghz": 1.97, "runs": [...]}, ...], "probe": "...", "check": "..."}
+
+The probe's own table carries, beside its rows and costs, the facts the card states of itself (`"facts"`: a name to
 `{"value", "measured_by"}`), which the recording writes into the card's facts and not into its `rates`.
 
 ## Reading them

@@ -1,0 +1,70 @@
+// probes/record/table_test.cu -- THE TABLE A PROBE WRITES, with no card (docs/floor.md#the-probes): the sweeps of
+// `probes/common/core.cuh` over made-up counts (no launch: each count's result is given), written by the program's own
+// writer (`write_table`), for `test_record_card.py` to read as the card's writer does. The rows and costs:
+//   hbm.read                     2, 4, 8 in flight, best at 4 and 8 alike: a plateau
+//   l2.shared 131072             2, 4, 8, 16, 16 not run (as a trip the footprint does not hold), best at 4: a plateau
+//   tensor m16n8k16 f16.f32      2, 4, 8, still rising at 8 past the runs' noise: no plateau
+//   issue                        2, 4, 8, 8 above 4 by less than 4's runs reach: a plateau
+//   shared.read                  1, 2, 3, 6, the check of 3 failed: not written (the table's status 1)
+//   global.reduce v2 spread      4, 8, 16, still falling at 16: no plateau
+//
+//   table_test.bin OUT.json
+#include "probes/common/program.cuh"
+
+namespace {
+
+using namespace probes;
+
+//: a made-up count's row: its rate, its runs the rate and one `spread` below it, its check exact but where not `ok`
+Row row(std::string stream, std::string extra, double rate, double spread, bool ok = true) {
+  Row r{std::move(stream), std::move(extra), "made up", ok ? "exact: 1 made up" : "1 of 1 made up differ"};
+  r.rate = rate;
+  r.runs = {rate * (1 - spread), rate};
+  r.clock = 1.9;
+  r.sms = 132;
+  r.ok = ok;
+  return r;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    std::fprintf(stderr, "usage: %s OUT.json\n", argv[0]);
+    return 2;
+  }
+  Device d;
+  d.name = "NVIDIA H100 80GB HBM3";
+  d.sms = 132;
+  const auto rate = [](auto n, double v2, double v4, double v8) {
+    constexpr int N = decltype(n)::value;
+    return N == 2 ? v2 : N == 4 ? v4 : v8;
+  };
+  d.rows.push_back(*sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+    return row("hbm.read", "", rate(n, 10.0, 12.0, 12.0), 0.002);
+  }));
+  d.rows.push_back(*sweep<2, 4, 8, 16>([&](auto n) -> std::optional<Row> {
+    if (decltype(n)::value == 16) return std::nullopt;
+    return row("l2.shared", ", \"footprint\": 131072", rate(n, 40.0, 62.0, 61.0), 0.01);
+  }));
+  d.rows.push_back(*sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+    return row("tensor", ", \"shape\": \"m16n8k16\", \"dtype\": \"f16.f32\"", rate(n, 0.3, 0.53, 0.6), 0.001);
+  }));
+  d.rows.push_back(*sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+    return row("issue", "", rate(n, 2.0, 3.1, 3.15), 0.03);
+  }));
+  d.rows.push_back(*sweep<1, 2, 3, 6>([&](auto n) -> std::optional<Row> {
+    return row("shared.read", "", 100.0 + decltype(n)::value, 0.001, decltype(n)::value != 3);
+  }));
+  d.costs.push_back(*sweep_cost<4, 8, 16>([&](auto n) -> std::optional<Cost> {
+    constexpr int N = decltype(n)::value;
+    const double cycles = N == 4 ? 13.0 : N == 8 ? 12.3 : 11.5;
+    Cost c{"global.reduce", ", \"op\": \"red.global.add.v2.f32\", \"rows\": \"spread\"", "made up", "exact: 1 made up"};
+    c.cycles = cycles;
+    c.runs = {cycles, cycles * 1.001};
+    c.ok = true;
+    return c;
+  }));
+  d.facts.push_back({"sm_count", "made up", 132});
+  return write_table(argv[1], d, "0123456789abcdef", "probes/record/table_test.cu");
+}

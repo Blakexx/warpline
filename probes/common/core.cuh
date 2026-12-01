@@ -5,12 +5,18 @@
 //
 // METHOD. A CTA an SM, 512 threads (16 warps). Each launch records, a CTA, the nanosecond timer and the SM's cycle counter at
 // its start and end (after a barrier): the launch's SPAN is the last end less the first start on the timer, its CLOCK the
-// CTAs' mean cycles over nanoseconds, and a row's RATE the launch's work over (SMs x span x clock). A row is the best of
-// kRepeats launches after a warm-up (the rate the stream reached here; a kernel that reaches more refutes the row, as the
-// floor's tests `mma` and `stream` do on the H100, docs/floor.md#the-floors-tests), its other runs written beside it, with its
-// launch's clock; the table's clock is the highest a row ran at (an SM stream's floor in nanoseconds is taken at it). A COST
-// is in cycles of the SM's own counter, the least of kRepeats measurements after a warm-up (what the operation takes at
-// least). Every launch's result is checked exactly against the host, and a row or a cost whose check fails is not written.
+// CTAs' mean cycles over nanoseconds, and a launch's RATE its work over (SMs x span x clock). THE TIMED LAUNCH (`measure`)
+// is kRepeats launches after a warm-up, its rate the best of them, its other runs written beside it, with its launch's clock.
+// THE SWEEP (`sweep`): a throughput row's primitive is compiled at each of several counts of the work a thread or a warp
+// keeps in flight (its loads a trip, its accumulators, its chains: each count a kernel the SASS check holds), each count the
+// timed launch; the row is the best count's (`in_flight`, every count's best rate and runs written beside it as `sweep`).
+// It reached its PLATEAU (`plateau`) where the best count is below the sweep's largest, or the largest's worst run is
+// within kPlateau of the best run of the count before it; a card's recording refuses a row that did not (the hardware's
+// peak is above it). A row is so the most the hardware did over the work in flight and the repeats: a kernel that reaches
+// more refutes it. The table's clock is the highest a row ran at (an SM stream's floor in nanoseconds is taken at it). A
+// COST is in cycles of the SM's own counter, the least of kRepeats measurements after a warm-up (what the operation takes at
+// least); a cost of a rate (`global.reduce`) is swept as a row is, its least count taken. Every launch's result is checked
+// exactly against the host, and a row or a cost any of whose launches' checks fails is not written.
 #pragma once
 #include <cuda_runtime.h>
 
@@ -19,7 +25,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -28,6 +36,9 @@
 namespace probes {
 
 constexpr int kThreads = 512, kRepeats = 5;
+//: THE PLATEAU: a sweep's largest count of the work in flight gained no more than this over the count before it (its worst
+//: run over the other's best run)
+constexpr double kPlateau = 0.01;
 //: the tables: 1 GiB each (2^26 units of 16 bytes)
 constexpr uint64_t kUnits = 1ull << 26;
 
@@ -84,22 +95,39 @@ __global__ void fill(uint4* table, uint64_t count) {
     table[i] = make_uint4(word_of(4 * i), word_of(4 * i + 1), word_of(4 * i + 2), word_of(4 * i + 3));
 }
 
-//: a row: a stream's rate (its `extra` the key it is priced by), every run's, its launch's clock, its check
+//: a count of the work in flight a sweep measured at: its value (a rate, or a cost's cycles), its launch's clock, every run's
+struct Point {
+  int in_flight = 0;
+  double value = 0, clock = 0;
+  std::vector<double> runs;
+};
+
+//: a row: a stream's rate (its `extra` the key it is priced by), every run's, its launch's clock, its check; a swept row's
+//: count taken (`in_flight`), its sweep's every count, and whether the sweep reached its plateau
 struct Row {
   std::string stream, extra, probe, check;
   int sms = 0;
   double rate = 0, clock = 0;
   std::vector<double> runs;
   bool ok = false;
+  int in_flight = 0;
+  bool plateau = false;
+  std::vector<Point> sweep;
+  double clock_of() const { return clock; }
 };
 
 //: a cost: one operation's cycles, the least of kRepeats measurements (what the operation takes at least), every one's
-//: beside it, its check
+//: beside it, its check; a swept cost's as a row's
 struct Cost {
   std::string name, extra, probe, check;
   double cycles = 0;
   std::vector<double> runs;
   bool ok = false;
+  int in_flight = 0;
+  bool plateau = false;
+  std::vector<Point> sweep;
+  //: a cost's cycles are its SM's own: no clock is written beside it
+  double clock_of() const { return 0; }
 };
 
 //: a fact the card states of itself (a runtime attribute): its value and what read it
@@ -109,7 +137,7 @@ struct Fact {
 };
 
 //: THE CARD a program runs on, the buffers its primitives share (the 1 GiB source table, filled with `word_of`'s words, and a
-//: destination as large; a word a thread of every CTA; 64 floats and 8 words a thread), and what the run writes
+//: destination as large; a word a thread of every CTA; 64 floats and 16 words a thread), and what the run writes
 struct Device {
   int sms = 0, l2 = 0;
   std::string name, measured_by;
@@ -160,6 +188,85 @@ Row measure(const Device& d, int ctas, double work, Row row, Launch launch, Chec
   row.ok = row.check.rfind("exact", 0) == 0;
   if (!row.ok) std::fprintf(stderr, "%s: %s\n", row.stream.c_str(), row.check.c_str());
   return row;
+}
+
+//: THE PLATEAU of a sweep's points (in the order of their counts, rising): the best (`higher`: the largest value, else the
+//: least) is below the largest count, or the largest count's worst run is within kPlateau of the best run of the count
+//: before it (a gain the runs' own noise holds is no rise)
+inline bool plateau_of(const std::vector<Point>& p, bool higher) {
+  if (p.size() < 2) return false;
+  size_t best = 0;
+  for (size_t i = 1; i < p.size(); ++i)
+    if (higher ? p[i].value > p[best].value : p[i].value < p[best].value) best = i;
+  if (best + 1 < p.size()) return true;
+  const std::vector<double>&last = p.back().runs, &before = p[p.size() - 2].runs;
+  if (higher)
+    return *std::min_element(last.begin(), last.end()) <= *std::max_element(before.begin(), before.end()) * (1 + kPlateau);
+  return *std::max_element(last.begin(), last.end()) >= *std::min_element(before.begin(), before.end()) * (1 - kPlateau);
+}
+
+//: a swept result's every count, which it takes and whether it plateaued; a count whose check failed fails the result,
+//: its check the first failure's
+template <class R>
+void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool higher) {
+  std::vector<Point> points;
+  const R* best = nullptr;
+  const R* failed = nullptr;
+  for (const auto& r : each) {
+    if (!r) continue;
+    points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs});
+    if (!r->ok && !failed) failed = &*r;
+    if (!best || (higher ? (*r).*value > (*best).*value : (*r).*value < (*best).*value)) best = &*r;
+  }
+  if (!best) return;
+  out = *best;
+  out.sweep = points;
+  out.plateau = plateau_of(points, higher);
+  if (failed) {
+    out.ok = false;
+    out.check = failed->check;
+  }
+}
+
+//: THE SWEEP of a row: `each(std::integral_constant<int, N>{})` the timed launch (`measure`) of the primitive compiled at N
+//: of the work in flight, for each N of `Counts` (rising), or no row where N does not fit the card; the row the best N's,
+//: every N's beside it (`sweep`), and whether it reached its plateau. A row that did not is written, said, and refused by a
+//: card's recording
+template <int... Counts, class Each>
+std::optional<Row> sweep(Each each) {
+  std::vector<std::optional<Row>> rows;
+  (rows.push_back([&] {
+     std::optional<Row> r = each(std::integral_constant<int, Counts>{});
+     if (r) r->in_flight = Counts;
+     return r;
+   }()),
+   ...);
+  Row out;
+  swept(out, rows, &Row::rate, true);
+  if (out.sweep.empty()) return std::nullopt;
+  if (!out.plateau)
+    std::fprintf(stderr, "%s%s: the sweep of the work in flight did not reach its plateau (best at %d of the largest %d)\n",
+                 out.stream.c_str(), out.extra.c_str(), out.in_flight, out.sweep.back().in_flight);
+  return out;
+}
+
+//: THE SWEEP of a cost of a rate: as a row's, the least N's cycles taken
+template <int... Counts, class Each>
+std::optional<Cost> sweep_cost(Each each) {
+  std::vector<std::optional<Cost>> costs;
+  (costs.push_back([&] {
+     std::optional<Cost> c = each(std::integral_constant<int, Counts>{});
+     if (c) c->in_flight = Counts;
+     return c;
+   }()),
+   ...);
+  Cost out;
+  swept(out, costs, &Cost::cycles, false);
+  if (out.sweep.empty()) return std::nullopt;
+  if (!out.plateau)
+    std::fprintf(stderr, "%s%s: the sweep of the work in flight did not reach its plateau (least at %d of the largest %d)\n",
+                 out.name.c_str(), out.extra.c_str(), out.in_flight, out.sweep.back().in_flight);
+  return out;
 }
 
 //: a cost with its check: written where the check is exact

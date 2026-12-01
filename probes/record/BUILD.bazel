@@ -3,7 +3,8 @@ table and the facts the probe measured written into the card's facts file (`reco
 device action routed by fsla-devtools' rules (a development dependency), so a workspace that depends on warpline never loads
 this package. Nothing here needs a GPU to build but a card's recording."""
 
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("//bazel/private:cuda.bzl", "host_and_device_binary")
 load("//bazel/private:recording.bzl", "probe_recording")
 
 #: the hermetic check (`//toolchain:hermetic`) reads the recordings
@@ -16,6 +17,29 @@ py_binary(
     srcs = ["record_card.py"],
     data = ["//probes:sm80", "//probes:sm90a"],
     main = "record_card.py",
+    deps = ["//:facts"],
+)
+
+#: THE TABLE A PROBE WRITES, with no card: the sweeps over made-up counts, written by the probes' own writer
+#: (`table_test.bin OUT.json`)
+host_and_device_binary(
+    name = "table_test",
+    src = "table_test.cu",
+    archs = ["sm_80"],
+    hdrs = ["//:headers", "//probes:common"],
+    includes = ["include", "."],
+)
+
+#: THE WRITER'S READING of the table a probe writes (its sweeps, the rows that reached their plateau and the ones that did
+#: not), and its refusal of a row under the hardware's peak, on the shipped H100 card's own table. No GPU
+py_test(
+    name = "test_record_card",
+    size = "small",
+    srcs = ["record_card.py", "test_record_card.py"],
+    args = ["$(rootpath :table_test.bin)"],
+    data = [":table_test.bin"],
+    imports = ["."],
+    main = "test_record_card.py",
     deps = ["//:facts"],
 )
 
