@@ -3,16 +3,22 @@ its table written into the card's facts file (`warpline/facts/cards/<device>.jso
 probe measured (`sm_count`, `l2_bytes`: a runtime attribute each) as the card's own, each `measured_by` the probe at its
 commit, and the architecture facts it measured held to its architecture's file (a card that differs is refused). The card's
 file names the card and its architecture before its first recording (docs/facts.md#a-card); a card with no file is refused.
-A row or a cost whose sweep of the work in flight did not reach its plateau (`"plateau": false`, docs/floor.md#the-probes)
-is refused: the hardware's peak is above it, so a kernel could beat a floor priced at it.
+A recording states per row and per cost whether it is VALID (`"valid"`: its exact check held and its sweep reached its
+plateau, docs/floor.md#the-probes); an invalid one is refused, named with the reason it gave (`invalid`): the hardware's
+peak may be above it, so a kernel could beat a floor priced at it.
+
+THE CARD RECORDS FACTS ONLY (docs/facts.md#a-card): a row is its stream and key, its SMs and its rate, or its points, each
+just `{"clock_ghz", "rate"}`; a cost its name, key and cycles; one provenance line (the table's `source`, and its `about`:
+the probe's file and commit, the locks). How a fact was measured (its runs, its sweep and plateau, the count in flight, the
+lock asked, the probe's words and its check) stays in the recordings (`rates.json`).
 
 THE CLOCK'S POINTS (`merged`): the card's probe is recorded at several locked SM clocks (the H100's: 8, 900 to 1980 MHz,
 `//probes/record:h100`), and a clock-dependent fact is a LIST OF POINTS (docs/facts.md#the-rates): each row of the card
 holds one point a recording, its count that did the most work in time at its lock (`_in_time`): the SM clock that
 count's launch actually ran at (`clock_ghz`: a card under load may throttle below its lock) and its rate there in the
-stream's native unit, with the lock asked (`locked_mhz`) and the recording's
-sweep as its evidence; a fact that does not move with the clock shows equal points. The card's costs and facts are the
-highest lock's recording's.
+stream's native unit; a fact that does not move with the clock (every point's rate equal) is its value, a `rate`. The
+card's costs and facts are the highest lock's recording's. The floor reads no lock: the clock a point ran at is the one it
+prices by (`locked_mhz` stays in the recording).
 
     bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)   # the H100 at 8 locked clocks
     bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*       # their points into the checkout's card
@@ -46,17 +52,27 @@ def probe_commit(checkout: Path) -> str:
     return head.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
 
 
-def under_peak(table: dict) -> list[str]:
-    """The rows and costs of a table whose sweep of the work in flight did not reach its plateau, each named with its key and
-    its sweep's counts: what the probe measured still rising, or falling for a cost, at the sweep's largest count."""
+def invalid(table: dict) -> list[str]:
+    """The rows and costs a recording does not state valid (`"valid": true`), each named with its key and the reason the
+    recording gave (a failed check, a sweep of the work in flight that reached no plateau, or none stated)."""
     out = []
-    for kind, value in (("rows", "rate"), ("costs", "cycles")):
+    for kind in ("rows", "costs"):
         for r in table.get(kind) or []:
-            if r.get("plateau") is not False:
+            if r.get("valid") is True:
                 continue
             key = " ".join(str(r[k]) for k in ("footprint", "shape", "dtype", "op", "rows") if k in r)
-            sweep = ", ".join(f"{p['in_flight']}: {p[value]}" for p in r.get("sweep", []))
-            out.append(f"{r.get('stream', r.get('cost'))}{' ' + key if key else ''} (its {value} at each count in flight: {sweep})")
+            out.append(f"{r.get('stream', r.get('cost'))}{' ' + key if key else ''} ({r.get('invalid') or 'the recording does not say it is valid'})")
+    return out
+
+
+#: what a card's row or cost keeps of a recording's: what it prices and its key; the rate or cycles are added
+KEEP = ("stream", "cost", "footprint", "shape", "dtype", "op", "rows", "sms")
+
+
+def _facts(r: dict) -> dict:
+    """A recording's row or cost as the card states it: its key, its SMs and its rate (its cycles), no more."""
+    out = {k: v for k, v in r.items() if k in KEEP}
+    out.update({k: r[k] for k in ("rate", "cycles") if k in r})
     return out
 
 
@@ -86,18 +102,23 @@ def _taken(r: dict) -> dict:
 
 
 def merged(tables: list[dict]) -> dict:
-    """THE CLOCK'S POINTS: recordings at several locked SM clocks as one table, each row the list of its points, one a
-    recording: the SM clock its taken launch ran at, its rate there (its native unit), and as evidence the lock asked, its
-    count in flight, its plateau, its runs and its sweep. The rows, costs, facts and words are the highest lock's
-    recording's; a row another recording lacks is refused (they are one probe's), and so is one recording given twice."""
-    if len(tables) == 1:
-        return tables[0]
+    """THE CLOCK'S POINTS: recordings at several locked SM clocks as one table of facts (`KEEP`), each row the list of its
+    points, one a recording: the SM clock its taken launch ran at and its rate there (its native unit), nothing else; a row
+    whose points' rates are all equal is that `rate`. The costs, facts and source are the highest lock's recording's; a row
+    another recording lacks is refused (they are one probe's), and so is one recording given twice. One recording is its
+    rates, each row its best rate (no clock to say)."""
     tables = sorted(tables, key=lambda t: t.get("locked_mhz") or 0)
     locks = [t.get("locked_mhz") for t in tables]
+    home = tables[-1]
+    base = {k: v for k, v in home.items() if k not in ("locked_mhz", "rows", "costs")}
+    costs = [_facts(c) for c in home.get("costs", [])]
+    if costs:
+        base["costs"] = costs
+    if len(tables) == 1:
+        return {**base, "rows": [_facts(r) for r in home.get("rows", [])]}
     if None in locks or len(set(locks)) != len(locks):
         raise SystemExit(f"record_card: the recordings' locks are {locks}: each a recording at its own locked clock "
                          f"(`locked_mhz`, the device action's)")
-    home = tables[-1]
     others = [{_ident(r): r for r in t.get("rows", [])} for t in tables]
     rows = []
     for r in home.get("rows", []):
@@ -108,18 +129,20 @@ def merged(tables: list[dict]) -> dict:
                 raise SystemExit(f"record_card: the recording at {t['locked_mhz']} MHz holds no row {_ident(r)}: the "
                                  f"recordings are one probe's")
             best = _in_time(o)
-            points.append({"clock_ghz": best["clock_ghz"], "rate": best["rate"], "locked_mhz": t["locked_mhz"],
-                           "in_flight": best["in_flight"], "plateau": o.get("plateau"), "runs": best.get("runs", []),
-                           "sweep": o.get("sweep", [])})
-        row = {k: v for k, v in r.items() if k not in ("rate", "runs", "in_flight", "plateau", "sweep")}
-        row["points"] = sorted(points, key=lambda p: p["clock_ghz"])
+            points.append({"clock_ghz": best["clock_ghz"], "rate": best["rate"]})
+        row = _facts(r)
+        del row["rate"]
+        points.sort(key=lambda p: p["clock_ghz"])
+        if len({p["rate"] for p in points}) == 1:
+            row["rate"] = points[0]["rate"]
+        else:
+            row["points"] = points
         rows.append(row)
-    out = {k: v for k, v in home.items() if k != "locked_mhz"}
-    out["rows"] = rows
-    out["about"] = home.get("about", "") + (f"; recorded at {len(tables)} locked SM clocks ({', '.join(map(str, locks))} "
-                                            f"MHz): each row a list of points, the clock its taken launch ran at and its "
-                                            f"rate there; the costs the {home['locked_mhz']} MHz recording's")
-    return out
+    base["rows"] = rows
+    base["about"] = (f"{home.get('about', '').split(':')[0]} at {home.get('source', {}).get('probe', '?')[:12]}, recorded at {len(tables)} locked SM "
+                     f"clocks ({', '.join(map(str, locks))} MHz): a row a list of points (the SM clock its launch ran at, "
+                     f"its rate there), the costs the {home['locked_mhz']} MHz recording's")
+    return base
 
 
 def write_card(card: Path, table: dict) -> None:
@@ -128,10 +151,6 @@ def write_card(card: Path, table: dict) -> None:
     if not card.is_file():
         raise SystemExit(f"record_card: no card {card.name}: write the card's name and architecture first "
                          f"(docs/facts.md#a-card), then record it")
-    under = under_peak(table)
-    if under:
-        raise SystemExit(f"record_card: {card.name}: the sweep of the work in flight reached no plateau for "
-                         f"{'; '.join(under)}: the hardware's peak is above it; widen the sweep (probes/common/) and record again")
     doc = json.loads(card.read_text())
     table = dict(table)
     measured = table.pop("facts", {})
@@ -154,7 +173,7 @@ def write_card(card: Path, table: dict) -> None:
 def written_from(recorded: list[Path], checkout: Path) -> int:
     """Recordings' directories (`--out`'s: `rates.json`) into the checkout's card, several at their locked clocks as one
     table of points (`merged`). Refused where a table's probe commit is not the checkout's (`probe_commit`: a recording
-    of another probe, or of a `probes/` the checkout has changed since), or a row of one reached no plateau."""
+    of another probe, or of a `probes/` the checkout has changed since), or a row or cost of one invalid."""
     tables = []
     for where in recorded:
         path = where / "rates.json"
@@ -163,11 +182,10 @@ def written_from(recorded: list[Path], checkout: Path) -> int:
         if rates.source.get("probe") != probe_commit(checkout):
             raise SystemExit(f"record_card: {path} was recorded by the probe at {rates.source.get('probe')}, and the "
                              f"checkout's probe is {probe_commit(checkout)}: record it again from this checkout")
-        under = under_peak(table)
-        if under:
-            raise SystemExit(f"record_card: {path}: the sweep of the work in flight reached no plateau for "
-                             f"{'; '.join(under)}: the hardware's peak is above it; widen the sweep (probes/common/) and "
-                             f"record again")
+        bad = invalid(table)
+        if bad:
+            raise SystemExit(f"record_card: {path}: the recording states invalid: {'; '.join(bad)}: record it again "
+                             f"(a failed check is a probe's bug; a sweep with no plateau needs a wider one, probes/common/)")
         tables.append(table)
     table = merged(tables)
     card = checkout / "warpline" / "facts" / "cards" / f"{facts.slug(facts.rates_from(table).device)}.json"

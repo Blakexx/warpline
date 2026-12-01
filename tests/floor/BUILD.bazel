@@ -40,12 +40,12 @@ py_binary(
         "$(rootpath :floor_kernels.bin)",
         "--ncu",
         "$(rootpath @nsight_compute//:ncu)",
-    ],
+    ] + ["--work=%s=$(rootpath :%s.work.json)" % (kernel, kernel) for kernel in _KERNELS],
     data = [
         ":floor_kernels.bin",
         "@nsight_compute//:ncu",
         "@nsight_compute//:profiler",
-    ],
+    ] + ["%s.work.json" % kernel for kernel in _KERNELS],
     main = "record.py",
     deps = ["//:warpline"],
 )

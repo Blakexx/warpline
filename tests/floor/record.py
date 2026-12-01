@@ -11,8 +11,9 @@ facts are recorded apart, by its probe (`//probes/record:card`, docs/facts.md#a-
 It runs each kernel twice, both by the run layer (`warpline run`): stamped (`--stamps`: its run manifest, `launch/ns` and the
 phases) and profiled (`--profile` with every metric the counters' check reads, `floor.metrics()`, beside the elapsed cycles:
 its counters), the profiler the pinned Nsight Compute. A recording holds `device.json` (the card's name and SMs) and, a kernel
-each, `<kernel>/run.manifest.json`, `<kernel>/counters.csv` (the details page) and `<kernel>/parameters.json` (the launch's
-CTAs, one an SM); the fixtures hold the kernels' directories."""
+each, `<kernel>/run.manifest.json`, `<kernel>/counters.csv` (the details page), `<kernel>/parameters.json` (the launch's
+CTAs, one an SM) and `<kernel>/work.json` (the work declaration its run was recorded against: a kernel changed since is held
+against its recording's, until it is recorded again); the fixtures hold the kernels' directories."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +31,7 @@ from warpline import command, facts, floor
 KERNELS = {
     "stream": "floor_tests::stream<true>(warpline::Entry*, uint4 const*, unsigned int*)",
     "shared": "floor_tests::shared<true>(warpline::Entry*, unsigned int*)",
-    "mma": "floor_tests::mma<true>(warpline::Entry*, float*)",
+    "mma": "floor_tests::mma<true>(warpline::Entry*, floor_tests::Fragments const*, float*)",
     "serial": "floor_tests::serial<true>(warpline::Entry*, uint4 const*, unsigned int*)",
 }
 #: the counters every profiled run collects beside the rows' own: the SMs' elapsed cycles (a row's share is over them) and
@@ -40,7 +41,7 @@ ELAPSED = ("sm__cycles_elapsed.max", "gpu__time_duration.sum")
 #: metrics alone has none)
 SECTION = "SpeedOfLight"
 #: a kernel's files in a recording and in the fixtures: its stamped run's manifest, its profiled run's details page, its launch
-FILES = ("run.manifest.json", "counters.csv", "parameters.json")
+FILES = ("run.manifest.json", "counters.csv", "parameters.json", "work.json")
 
 
 def written_from(recorded: Path, checkout: Path) -> int:
@@ -80,17 +81,21 @@ def record(a, out: Path, tmp: Path) -> None:
         shutil.copy(stamped / "run.manifest.json", there / "run.manifest.json")
         shutil.copy(profiled / "details.csv", there / "counters.csv")
         (there / "parameters.json").write_text(json.dumps({"ctas": device["sms"]}) + "\n")
+        shutil.copyfile(a.work[name], there / "work.json")
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="record", description=__doc__.split("\n\n")[0])
     ap.add_argument("--kernels-bin", required=True, help="the kernels' program (the target's own argument)")
     ap.add_argument("--ncu", required=True, help="the pinned Nsight Compute's `ncu` (the target's own argument)")
+    ap.add_argument("--work", action="append", default=[], metavar="KERNEL=FILE",
+                    help="a kernel's work declaration (the target's own arguments), kept with its run")
     ap.add_argument("--out", help="a directory for the runs (default: the checkout's fixtures)")
     ap.add_argument("--clock-control", choices=("base", "none"), default="base",
                     help="the profiler's: `none` where the card's clocks are not the profiler's to set (a rented card's)")
     ap.add_argument("--from", dest="recorded", help="a recording's directory (`--out`'s): written into the checkout's fixtures")
     a = ap.parse_args(argv)
+    a.work = {k: Path(v) for k, v in (w.split("=", 1) for w in a.work)}
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     #: a path given on the command line is the invoker's (`bazel run` starts the program in its runfiles)
     here = Path(os.environ.get("BUILD_WORKING_DIRECTORY", "."))

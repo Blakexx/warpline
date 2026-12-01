@@ -10,7 +10,7 @@
 // stamp costs a window nothing measurable. Each kernel runs kWindows windows:
 //   stream   role reader, phase read: a CTA its own 8 MiB of a table from HBM, a window's share of it, summed (HBM binds)
 //   shared   role reader, phase read: 16-byte loads of 48 KB of shared memory, conflict-free (shared memory binds)
-//   mma      role math,   phase mma:  4 independent m16n8k16 MMAs a warp a trip (the tensor pipe binds)
+//   mma      role math,   phase mma:  16 independent m16n8k16 MMAs a warp a trip, fragments read once (the tensor pipe binds)
 //   serial   role worker, phases load then math, between barriers: a window's HBM read, then an FFMA loop that moves no
 //            byte: a phase that idles the binding stream, on purpose (declared `serial`; undeclared, the idle check refuses it)
 // The phases a declaration puts in sequence are the launch's: a CTA's warps pass them together (a barrier between), and every
@@ -36,8 +36,14 @@ constexpr unsigned long long kUnitsPerCta = 1ull << 19;
 constexpr int kTrip = 8;
 //: the shared kernel: 48 KB, 6 loads a thread a trip, 1024 trips a window
 constexpr int kSharedTrip = 6, kSharedTrips = 1024;
-//: the MMA kernel: 4 MMAs a warp a trip, 4096 trips a window
-constexpr int kMma = 4, kMmaTrips = 4096;
+//: the MMA kernel: 16 MMAs a warp a trip (the accumulators the probe's sweep reaches its plateau at), 1024 trips a window
+constexpr int kMma = 16, kMmaTrips = 1024;
+//: an MMA's fragments, each register its own word of global memory, read once before the loop (as the probe's
+//: `Fragments`: the assembler cannot tell they hold one value, so it builds the register tuples once and the trip is its
+//: MMAs and the loop's own instructions)
+struct Fragments {
+  uint32_t a[4], b[2];
+};
 //: the serial kernel's math: 16 FFMA chains, 128 FFMA a trip, 48 trips a window (about half its load's time: HBM binds)
 constexpr int kMathTrips = 48;
 constexpr uint32_t kCap = 128;
@@ -122,8 +128,8 @@ __global__ void __launch_bounds__(kThreads, 1) shared(wl::Entry* rows, uint32_t*
 }
 
 template <bool Stamp>
-__global__ void __launch_bounds__(kThreads, 1) mma(wl::Entry* rows, float* out) {
-  const uint32_t a = 0x3C003C00u, b = 0x1C001C00u;
+__global__ void __launch_bounds__(kThreads, 1) mma(wl::Entry* rows, const Fragments* fragments, float* out) {
+  const Fragments f = *fragments;
   float c[kMma][4] = {};
   Line<Stamp> t;
   t.bind(rows);
@@ -137,7 +143,7 @@ __global__ void __launch_bounds__(kThreads, 1) mma(wl::Entry* rows, float* out) 
         asm volatile(
             "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};"
             : "+f"(c[m][0]), "+f"(c[m][1]), "+f"(c[m][2]), "+f"(c[m][3])
-            : "r"(a), "r"(a), "r"(a), "r"(a), "r"(b), "r"(b));
+            : "r"(f.a[0]), "r"(f.a[1]), "r"(f.a[2]), "r"(f.a[3]), "r"(f.b[0]), "r"(f.b[1]));
     }
   }
   float s = 0;
@@ -214,6 +220,13 @@ int main(int argc, char** argv) {
     CK(cudaMalloc(&table, ctas * kUnitsPerCta * 16));
     CK(cudaMemset(table, 1, ctas * kUnitsPerCta * 16));
   }
+  //: the MMA's fragments: A's f16 pairs all 1.0, B's all 2^-8
+  Fragments* fragments = nullptr;
+  if (which == "mma") {
+    const Fragments ones{{0x3C003C00u, 0x3C003C00u, 0x3C003C00u, 0x3C003C00u}, {0x1C001C00u, 0x1C001C00u}};
+    CK(cudaMalloc(&fragments, sizeof ones));
+    CK(cudaMemcpy(fragments, &ones, sizeof ones, cudaMemcpyHostToDevice));
+  }
   wl::run::Rows<kCap> rows(ctas);
   const auto launch = [&](bool stamped) {
     if (which == "stream") {
@@ -223,8 +236,8 @@ int main(int argc, char** argv) {
       if (stamped) shared<true><<<ctas, kThreads>>>(rows.device(), out);
       else shared<false><<<ctas, kThreads>>>(rows.device(), out);
     } else if (which == "mma") {
-      if (stamped) mma<true><<<ctas, kThreads>>>(rows.device(), reinterpret_cast<float*>(out));
-      else mma<false><<<ctas, kThreads>>>(rows.device(), reinterpret_cast<float*>(out));
+      if (stamped) mma<true><<<ctas, kThreads>>>(rows.device(), fragments, reinterpret_cast<float*>(out));
+      else mma<false><<<ctas, kThreads>>>(rows.device(), fragments, reinterpret_cast<float*>(out));
     } else {
       if (stamped) serial<true><<<ctas, kThreads>>>(rows.device(), table, out);
       else serial<false><<<ctas, kThreads>>>(rows.device(), table, out);

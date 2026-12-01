@@ -66,10 +66,20 @@ std::string sweep_text(const R& r, const char* value, bool device = false) {
          ", \"sweep\": [" + points + "],";
 }
 
-//: THE TABLE a run writes at `path` (`warpline-rates/2`): every row and cost whose check is exact, each row's rate in its
-//: stream's canonical unit and no clock (a swept one with its sweep, the clocks it ran at its evidence), and the facts the
-//: card states of itself; 0 where every row and cost passed its check, 1 where one did not (it is not written), 2 where no
-//: row did or the table cannot be written. Needs no card: a test writes a table of its own
+//: WHETHER A RESULT IS VALID, as the recording says it (`"valid"`): its exact check held and, where it was swept, its sweep
+//: reached its plateau; else `"invalid"` says which. A card's writer rejects an invalid one (docs/floor.md#the-probes)
+template <class R>
+std::string valid_text(const R& r) {
+  const bool plateau = r.sweep.empty() || r.plateau;
+  if (r.ok && plateau) return " \"valid\": true,";
+  return std::string(" \"valid\": false, \"invalid\": ") +
+         json_text(r.ok ? std::string("the sweep of the work in flight reached no plateau") : "its check failed: " + r.check) + ",";
+}
+
+//: THE TABLE a run writes at `path` (`warpline-rates/2`): every row and cost, each stating whether it is valid (`valid_text`),
+//: each row's rate in its stream's canonical unit and no clock (a swept one with its sweep, the clocks it ran at its
+//: evidence), and the facts the card states of itself; 0 where every row and cost passed its check, 1 where one did not
+//: (written, invalid), 2 where no row did or the table cannot be written. Needs no card: a test writes a table of its own
 inline int write_table(const char* path, const Device& d, const std::string& commit, const std::string& file) {
   bool all = true, any = false;
   for (const Cost& c : d.costs) all = all && c.ok;
@@ -95,9 +105,8 @@ inline int write_table(const char* path, const Device& d, const std::string& com
                          " measurements after a warm-up (a cost of a rate swept as a row, its least count taken)").c_str());
   bool first = true;
   for (const Row& r : d.rows) {
-    if (!r.ok) continue;
-    std::fprintf(f, "%s\n  {\"stream\": \"%s\"%s, \"rate\": %.6g, \"sms\": %d, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
-                 first ? "" : ",", r.stream.c_str(), r.extra.c_str(), r.rate, r.sms, runs_text(r.runs).c_str(),
+    std::fprintf(f, "%s\n  {\"stream\": \"%s\"%s,%s \"rate\": %.6g, \"sms\": %d, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
+                 first ? "" : ",", r.stream.c_str(), r.extra.c_str(), valid_text(r).c_str(), r.rate, r.sms, runs_text(r.runs).c_str(),
                  sweep_text(r, "rate", device_scope(r.stream)).c_str(), json_text(r.probe).c_str(),
                  json_text(r.check).c_str());
     first = false;
@@ -105,9 +114,8 @@ inline int write_table(const char* path, const Device& d, const std::string& com
   std::fprintf(f, "]");
   first = true;
   for (const Cost& c : d.costs) {
-    if (!c.ok) continue;
-    std::fprintf(f, "%s\n  {\"cost\": \"%s\"%s, \"cycles\": %.6g, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
-                 first ? ",\n \"costs\": [" : ",", c.name.c_str(), c.extra.c_str(), c.cycles, runs_text(c.runs).c_str(),
+    std::fprintf(f, "%s\n  {\"cost\": \"%s\"%s,%s \"cycles\": %.6g, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
+                 first ? ",\n \"costs\": [" : ",", c.name.c_str(), c.extra.c_str(), valid_text(c).c_str(), c.cycles, runs_text(c.runs).c_str(),
                  sweep_text(c, "cycles").c_str(), json_text(c.probe).c_str(), json_text(c.check).c_str());
     first = false;
   }

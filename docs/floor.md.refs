@@ -5,8 +5,8 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "cb3910ffa4b06325", "target": "docs/facts.md#a-card"}
 {"pinned_at": "bd7b70e6cb57", "reviewed": true, "sha256": "e5f9e7054ec4b284", "target": "docs/floor.md#the-bound-and-the-idle-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "7d4c64f82c2dcdb4", "target": "docs/floor.md#the-counters"}
-{"pinned_at": "e6b937de205e", "reviewed": true, "sha256": "718d7685b5abd18d", "target": "docs/floor.md#the-floors-tests"}
-{"pinned_at": "e6b937de205e", "reviewed": true, "sha256": "3d4199673953a09f", "target": "docs/floor.md#the-probes"}
+{"pinned_at": "ffc815e353e9", "reviewed": true, "sha256": "a937934b8dfc624d", "target": "docs/floor.md#the-floors-tests"}
+{"pinned_at": "ffc815e353e9", "reviewed": true, "sha256": "3d0e6058fe841a16", "target": "docs/floor.md#the-probes"}
 {"pinned_at": "bd7b70e6cb57", "reviewed": true, "sha256": "90e9890b2037b685", "target": "docs/floor.md#the-rates-warpline-rates2"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1f03028b55a645f2", "target": "docs/floor.md#the-twin-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "d07f98095400dc4d", "target": "docs/floor.md#the-work-function"}
@@ -26,6 +26,7 @@
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/record/record_card.py"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/sm80.cu"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/sm90a.cu"}
+{"pinned_at": "ffc815e353e9", "reviewed": true, "sha256": "", "target": "tests/floor/fixtures"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "tests/floor/floor_kernels.cu"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "tests/floor/record.py"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "tests/floor/test_floor_fixtures.py"}

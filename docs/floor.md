@@ -334,17 +334,31 @@ them, every run's written beside it. THE PROBES REACH THE HARDWARE'S PEAK: a row
 counts of the work a thread or a warp keeps in flight (the loads or stores a trip, the independent accumulators, the chains,
 the steps a commit group: each count a kernel of its own, held by the SASS check), each count the timed launch, and THE
 SWEEP (`core.cuh`'s `sweep`) takes the best count's: the row is the best of its counts' best of five, the best IN TIME (an
-SM's own stream's rate a cycle x the clock its launch ran at: an SM whose warps idle reads a cycle counter that undercounts,
-so a count that keeps too little in flight shows a clock below the lock and a rate a cycle above the others' -- the H100's
-`mma.sync` with 2 accumulators read 0.84 a cycle at 0.56 of its lock, the slowest in time), and writes the count it took
+SM's own stream's rate a cycle x the clock its launch ran at, which is the work a nanosecond: the cycle counter cancels
+out of it. The counter does not hold as a clock where the load is light -- the H100's `mma.sync` with 2 accumulators read
+0.84 a cycle at 0.53 to 0.56 of its lock at every one of 8 locks, a rate a cycle above the plateau of 4, 8 and 16 (0.647 to
+0.6645) that the pipe cannot do, and the slowest in time; the same launch's work a nanosecond is sound, its clock reading
+is not, so the SM cycle counter undercounts there (clock gating while its warps wait on the MMA chain is the likely cause;
+only a GPU run settles it, below) and a point never takes a clock from such a count), and writes the count it took
 (`in_flight`) and every count's rate and runs (`sweep`). The row reached its PLATEAU (`plateau`) where the best count
 is below the sweep's largest, or the largest count's worst run is within 1% of the best run of the count before it (a gain
 the runs' own noise holds is no rise); a row that did not is still rising at the sweep's largest count, the hardware's peak
-above it, and a card's recording refuses it (widen the sweep and record again). So a row is the most the hardware did over
+above it. A recording states per row and per cost whether it is VALID (`valid`: its exact check held and, swept, its sweep
+reached its plateau; `invalid` says which did not), and a card's recording refuses an invalid one, naming it (widen the
+sweep and record again). So a row is the most the hardware did over
 the work in flight and the repeats, and a kernel that does more refutes it. A cost is the least of five measurements; a cost
 of a rate (`global.reduce`) is swept as a row is, its least count taken. Every launch's result is checked EXACTLY against
 the host (each thread's sum of the words it read, every word written, every accumulator, every chain, every float reduced),
-and a row or a cost any of whose counts' checks fails is not written.
+and a row or a cost any of whose counts' checks fails is written `valid: false`, its check its reason.
+
+THE CLOCK READING OF A LIGHT LOAD, open on a GPU: the probe's clock is a CTA's `clock64()` over its `globaltimer` (ns) across
+the span, the SM's cycle counter against wall time, sound where the load keeps the SM busy (HBM, shared, issue, tensor at
+4 or more accumulators read the lock, or the throttle under the power cap), and short by 0.55 for the tensor loop at 2. To
+tell the counter from a real slowdown (the SM running below its lock) a GPU run needs one of: the profiler's
+`sm__cycles_elapsed.avg.per_second` or `gpc__cycles_elapsed.max` over `gpu__time_duration` on the same 2-accumulator
+launch (a counter the profiler reads apart from `clock64`); a dependent FFMA chain (4 cycles an op) run by one warp of the
+same CTA beside the MMA warps, whose time a cycle gives the true clock; or NVML's SM clock sampled through a longer launch.
+A real slowdown would put the profiler at 0.55 of the lock too, a counter that undercounts would leave it at the lock.
 
 THE WORK A TRIP IS THE SASS'S: each primitive prices a trip at its count (`TRIP`, `ACC`, `CHAINS`, `STEPS`, a template
 parameter each) or its constants (`kFloatTrip`, `kPortTrip`, `kPortBatch`), and `//probes:sm90a_check` and
@@ -365,12 +379,15 @@ router places on a card that serves their needs (`sm_90a`, `gpu_exclusive`, `gpu
 locks the clock), each output a directory holding its table and the lock it asked (`locked_mhz`); `//probes/record:card`
 writes them into the checkout's card (`probes/record/record_card.py`): the card facts the probe measured as the card's
 own, the architecture facts it measured held to the architecture's file (a card that differs is refused), the recordings'
-probe commit held to the checkout's (`-dirty` where `probes/` differs from its HEAD), a row or a cost whose sweep reached
-no plateau refused, named with its sweep, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording,
-its count that did the most work in time there, the SM clock that count's launch actually ran at (a card under tensor load runs below its lock: the point is where it ran)
-and its rate there in its native unit, with the lock asked and the recording's sweep as evidence; the costs the highest
-lock's recording's. No model is fitted and no scope is tested: a fact that does not move with the clock shows equal
-points.
+probe commit held to the checkout's (`-dirty` where `probes/` differs from its HEAD), a recording with an invalid row or
+cost refused, named with the reason it gave, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording,
+its count that did the most work in time there, the SM clock that count's launch actually ran at (a card under tensor load
+runs below its lock: the point is where it ran) and its rate there in its native unit; the costs the highest lock's
+recording's. THE CARD HOLDS FACTS ONLY: a point is its `clock_ghz` and `rate` (the floor reads no lock: the clock a point
+ran at is the one it prices by), a row its stream, key, SMs and rate or points (a fact whose points are all one rate is that
+`rate`), a cost its cycles, and one provenance line, the table's `source` and `about` (the probe's file and commit, the
+locks); the runs, sweep, count in flight, plateau, lock, the probe's words and its check stay in the recordings
+(`rates.json`). No model is fitted and no scope is tested.
 
     bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
     bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*
@@ -386,12 +403,15 @@ The floor is tested on the card: `tests/floor/floor_kernels.cu` holds four kerne
 `serial` (an HBM load phase, then, behind a barrier, an FFMA phase that moves no byte: declared `serial`, the idle check's
 refusal when it is not). Each is stamped (the launch's edges and each window's phases, by warp 0 of each CTA) and runs its
 stamped launch inside the run layer's region. Each declares its warp instructions by class as the sm_90a SASS's loops hold
-them, which is what the issue counter holds them to. Dev only: a workspace that depends on warpline never builds them.
+them, which is what the issue counter holds them to. The `mma` kernel reaches the pipe as the probe's does: 16 independent
+`m16n8k16` MMAs a warp a trip, its fragments read once from global memory before the loop (so a trip is its MMAs and the
+loop's own counter, compare, two no-ops and branch). Dev only: a workspace that depends on warpline never builds them.
 
 THE RECORDING runs each kernel twice through the run layer (`tests/floor/record.py`: `warpline run --stamps`, and
 `--profile` with the counters' metrics, the SMs' elapsed cycles, the launch's time and the `SpeedOfLight` section, whose
 rules give the details page the columns its reader requires): a stamped run's manifest, a profiled run's counters (the
-details page) and the launch's parameters, a kernel each, and the card's name and SMs. `//tests/floor:h100_recording` is the
+details page), the launch's parameters and the work declaration the run was recorded against (`work.json`: a kernel changed
+since is held against its recording's until it is recorded again), a kernel each, and the card's name and SMs. `//tests/floor:h100_recording` is the
 H100's, a device action the router places on a card that serves its needs (`sm_90a`, `gpu_exclusive`, `gpu_counters`; the
 profiler leaves the card's clocks as they are, `clock-control=none`); on a machine with a GPU, the profiler's counters
 granted to the user (Nsight Compute: `NVreg_RestrictProfilingToAdminUsers=0`, or root), `bazel run //tests/floor:record`
@@ -418,5 +438,7 @@ Two targets run it:
 exists until one is recorded), on every build. A run under its floor would be held by name (`REFUTED`; by name and run on
 the kept runs, by name on a fresh recording), its floor's own bound left out of its held declarations; on the H100's card
 recorded at 8 locked clocks none is: at the clock each ran at, `stream` is 1.013 of its floor, `shared` 1.003, `mma` 1.101
-(its loop keeps 4 accumulators and rebuilds its fragments every trip, 0.606 MMA a cycle where the tensor row's points
-reach 0.6645: its `CLOSE` is 1.15, its own shortfall), `serial` 1.34.
+(the recorded run is the kernel before it reached the pipe: 4 accumulators, its fragments rebuilt every trip, 0.606 MMA a
+cycle where the tensor row's points reach 0.6645), `serial` 1.34. The `mma` kernel now reaches the pipe (16 accumulators,
+fragments read once); its `CLOSE` stays 1.15 until a recording of it proves 1.1, and `tests/floor/fixtures/` holds the old
+run with its own `work.json`.
