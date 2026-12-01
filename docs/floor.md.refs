@@ -3,10 +3,11 @@
 {"pinned_at": "013d6650501b", "reviewed": true, "sha256": "3d7a051321a889dd", "target": "docs/checker-manifest.md#a-kernels-figures"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/facts.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "cb3910ffa4b06325", "target": "docs/facts.md#a-card"}
+{"pinned_at": "026e09553cba", "reviewed": true, "sha256": "bf4fb95935a03e86", "target": "docs/facts.md#the-rates"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1eb0d70090b2ddf8", "target": "docs/floor.md#the-bound-and-the-idle-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "7d4c64f82c2dcdb4", "target": "docs/floor.md#the-counters"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "5a59efbe5720649f", "target": "docs/floor.md#the-examples"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "8d21b7e9d90b2941", "target": "docs/floor.md#the-probes"}
+{"pinned_at": "bf59569b3ab1", "reviewed": true, "sha256": "13853fe765c8b869", "target": "docs/floor.md#the-probes"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "2bc8547d7859cf5d", "target": "docs/floor.md#the-rates-warpline-rates1"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1f03028b55a645f2", "target": "docs/floor.md#the-twin-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "d07f98095400dc4d", "target": "docs/floor.md#the-work-function"}
@@ -19,6 +20,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "probes"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "probes/rates.cu"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "probes/rates.declarations.json"}
+{"pinned_at": "026e09553cba", "reviewed": true, "sha256": "", "target": "probes/rates.sm_90a.declarations.json"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/floor/tile.rates.json"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/floor/tile.work.json"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/test_floor_fixtures.py"}

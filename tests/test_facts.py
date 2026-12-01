@@ -104,6 +104,31 @@ class Rates(unittest.TestCase):
                          [("issue", ("float",), "issue.float", "sm"), ("l2.shared", (64,), "l2.shared@64", "device"),
                           ("tensor", ("m16n8k16", "f16.f32"), "tensor m16n8k16 f16.f32", "sm")])
 
+    def test_costs_and_their_accessors(self):
+        rates = facts.load_rates(json.dumps({**RATES, "costs": [
+            {"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0},
+            {"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.25},
+            {"cost": "global.reduce", "op": "red.global.add.f32", "rows": "own", "cycles": 9.5}]}))
+        self.assertEqual(rates.row("hbm.read").rate, 16)
+        self.assertEqual(rates.cost("wgmma.step", "m64n8k16", "bf16.f32").cycles, 18.0)
+        self.assertEqual(rates.cost("shared.port", "cp.async.cg").label, "shared.port cp.async.cg")
+        self.assertEqual(rates.cost("global.reduce", "red.global.add.f32", "own").cycles, 9.5)
+        with self.assertRaises(facts.FactsError) as e:
+            rates.cost("wgmma.step", "m64n16k16", "bf16.f32")
+        self.assertIn("states no cost wgmma.step m64n16k16 bf16.f32", str(e.exception))
+        with self.assertRaises(facts.FactsError) as e:
+            rates.row("hbm.write")
+        self.assertIn("holds no hbm.write row on 4 SMs", str(e.exception))
+        self.assertEqual(facts.load_rates(json.dumps({**RATES, "rows": [{"stream": "issue.float", "rate": 2}]}))
+                         .row("issue.float").key, ("float",))
+
+    def test_cost_refusals(self):
+        cost = {"cost": "shared.port", "op": "ld.global.cg", "cycles": 1.2}
+        self.refused({**RATES, "costs": [{**cost, "cost": "launch"}]}, "no cost 'launch'")
+        self.refused({**RATES, "costs": [{k: v for k, v in cost.items() if k != "op"}]}, "names its op")
+        self.refused({**RATES, "costs": [{**cost, "cycles": 0}]}, "above 0")
+        self.refused({**RATES, "costs": [cost, cost]}, "a second time")
+
     def test_the_sources_said(self):
         self.assertIn("a spec (the tests' card)", facts.load_rates(json.dumps(RATES)).said)
         measured = {**RATES, "source": {"kind": "measured", "card": "a card", "probe": "abc123"}}

@@ -1,7 +1,7 @@
 {"python": "3.14"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-declarations.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "6c4d12fb7b6b0d96", "target": "docs/checker-manifest.md#as-build-actions"}
+{"pinned_at": "bf59569b3ab1", "reviewed": true, "sha256": "96735a69331ea524", "target": "docs/checker-manifest.md#as-build-actions"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-model.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "6f92819763d05a99", "target": "docs/checker-model.md#register-liveness"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "c383d701192e098f", "target": "docs/checker-model.md#step-kinds"}
