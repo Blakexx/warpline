@@ -104,18 +104,15 @@ class Rates(unittest.TestCase):
                          [("issue", ("float",), "issue.float", "sm"), ("l2.shared", (64,), "l2.shared@64", "device"),
                           ("tensor", ("m16n8k16", "f16.f32"), "tensor m16n8k16 f16.f32", "sm")])
 
-    def test_costs_and_a_row_s_own_source(self):
-        record = {"kind": "measured", "card": "a card", "probe": "another program at abc123"}
-        rates = facts.load_rates(json.dumps({**RATES, "rows": [{"stream": "hbm.read", "rate": 16, "source": record}],
-                                             "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32",
-                                                        "cycles": 18.0},
-                                                       {"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.25,
-                                                        "source": record}]}))
-        self.assertEqual(rates.row("hbm.read").source, record)
+    def test_costs_and_their_accessors(self):
+        rates = facts.load_rates(json.dumps({**RATES, "costs": [
+            {"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0},
+            {"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.25},
+            {"cost": "global.reduce", "op": "red.global.add.f32", "rows": "own", "cycles": 9.5}]}))
+        self.assertEqual(rates.row("hbm.read").rate, 16)
         self.assertEqual(rates.cost("wgmma.step", "m64n8k16", "bf16.f32").cycles, 18.0)
-        self.assertEqual((rates.cost("shared.port", "cp.async.cg").label, rates.cost("shared.port", "cp.async.cg").source),
-                         ("shared.port cp.async.cg", record))
-        self.assertEqual(rates.cost("wgmma.step", "m64n8k16", "bf16.f32").source, {})
+        self.assertEqual(rates.cost("shared.port", "cp.async.cg").label, "shared.port cp.async.cg")
+        self.assertEqual(rates.cost("global.reduce", "red.global.add.f32", "own").cycles, 9.5)
         with self.assertRaises(facts.FactsError) as e:
             rates.cost("wgmma.step", "m64n16k16", "bf16.f32")
         self.assertIn("states no cost wgmma.step m64n16k16 bf16.f32", str(e.exception))
@@ -131,8 +128,6 @@ class Rates(unittest.TestCase):
         self.refused({**RATES, "costs": [{k: v for k, v in cost.items() if k != "op"}]}, "names its op")
         self.refused({**RATES, "costs": [{**cost, "cycles": 0}]}, "above 0")
         self.refused({**RATES, "costs": [cost, cost]}, "a second time")
-        self.refused({**RATES, "costs": [{**cost, "source": {"kind": "measured", "card": "x"}}]}, "names card, probe")
-        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "source": {"kind": "spec"}}]}, "names from")
 
     def test_the_sources_said(self):
         self.assertIn("a spec (the tests' card)", facts.load_rates(json.dumps(RATES)).said)
@@ -151,11 +146,6 @@ class Cards(unittest.TestCase):
         self.assertEqual(by_slug, by_device)
         self.assertEqual(by_slug, h100.rates)
         self.assertEqual((by_slug.sms, by_slug.source["kind"]), (132, "measured"))
-        #: the rates and costs it records from stored records name them
-        recorded = [by_slug.row("tensor", "m64n64k16", "bf16.f32"),
-                    *(by_slug.cost("wgmma.step", f"m64n{n}k16", "bf16.f32") for n in (8, 16, 32, 64)),
-                    *(by_slug.cost("shared.port", op) for op in ("ld.global.cg", "cp.async.cg", "cp.async.ca"))]
-        self.assertTrue(all(r.source["kind"] == "measured" and "stored record" in r.source["probe"] for r in recorded))
         with self.assertRaises(facts.FactsError) as e:
             facts.rates_of("no such card")
         self.assertIn("h100-80gb-hbm3", str(e.exception))

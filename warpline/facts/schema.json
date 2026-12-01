@@ -29,7 +29,7 @@
  ],
  "rates": {
   "format": "warpline-rates/1",
-  "about": "a card's measured rates: a row a stream, its `rate` the stream's work a cycle an SM, measured on `sms` SMs at `clock_ghz` (the table's by default), and a cost an operation, its `cycles` the operation's of the SM's clock; a row or a cost another program than the table's probe run measured names its own `source` (a source's form); the probes write it (probes/rates.cu), a card file holds it as `rates`",
+  "about": "a card's measured rates: a row a stream, its `rate` the stream's work a cycle an SM, measured on `sms` SMs at `clock_ghz` (the table's by default), and a cost an operation, its `cycles` the operation's of the SM's clock; the probes write it (probes/rates.cu), a card file holds it as `rates`",
   "sources": {"measured": ["card", "probe"], "spec": ["from"]},
   "streams": [
    {"name": "hbm.read", "covers": ["hbm.read"], "scope": "device", "unit": "bytes"},
@@ -45,7 +45,8 @@
   ],
   "costs": [
    {"name": "wgmma.step", "unit": "cycles", "keyed_by": ["shape", "dtype"], "doc": "one warpgroup's warpgroup MMA (wgmma) step, `shape` (m64n8k16) and `dtype` (bf16.f32), in a chain of steps into one accumulator issued in one commit group, both operands shared memory: a step's own time apart from the group's round trip (a group of 8 steps less a group of 4, over 4), the one warpgroup alone on its SM"},
-   {"name": "shared.port", "unit": "cycles a 128 bytes", "keyed_by": ["op"], "doc": "the shared-memory port's cycles a 128 bytes that a load hitting the L2 holds it (`op`: `ld.global.cg`, `cp.async.cg`, `cp.async.ca`, 16 bytes a lane): the cycles an ldmatrix stream beside it (8 warps beside the load's 8) loses, over the bytes the load moves"}
+   {"name": "shared.port", "unit": "cycles a 128 bytes", "keyed_by": ["op"], "doc": "the shared-memory port's cycles a 128 bytes that a load hitting the L2 holds it (`op`: `ld.global.cg`, `cp.async.cg`, `cp.async.ca`, 16 bytes a lane): the cycles an ldmatrix stream beside it (8 warps beside the load's 8) loses, over the bytes the load moves"},
+   {"name": "global.reduce", "unit": "cycles a 128 bytes", "keyed_by": ["op", "rows"], "doc": "an SM's cycles a 128 bytes of fp32 reductions into global memory (`op`: `red.global.add.f32`, `red.global.add.v2.f32`), every SM reducing, into lines of its CTA's own (`rows`: `own`) or lines every CTA shares (`spread`)"}
   ]
  }
 }

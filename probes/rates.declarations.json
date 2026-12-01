@@ -21,6 +21,8 @@
    "reason": "kFloatTrip: 128 FFMA a trip"},
   {"kernel": "^void probes::port<", "check": "sum", "figure": "loops/.+/class/shared_load", "exactly": 9,
    "reason": "kPortTrip: the ldmatrix warps' 8 ldmatrix.x4 a trip, and the stream warps' one read of the count of finished ldmatrix warps a batch (the loops' order differs by architecture, so their sum)"},
+  {"kernel": "^void probes::reduce<\\(int\\)0>\\(", "check": "bound", "figure": "loops/(rates\\.cu/1|loop 1)/class/global", "exactly": 8,
+   "reason": "kReduceTrip: 8 reductions of a line a warp a trip"},
   {"kernel": "^void probes::port<", "check": "sum", "figure": "loops/.+/class/global", "exactly": 8,
    "reason": "kPortBatch: the stream warps' 8 loads of 512 bytes a warp a batch"},
   {"kernel": "^probes::(hbm_read|hbm_copy|l2_read)\\(", "rule": "load_in_trip", "allow": 8,

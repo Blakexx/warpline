@@ -279,10 +279,12 @@ f32; and, on a card of compute capability 9.0, `wgmma` m64n64k16 bf16 into f32, 
 measurements: `wgmma.step` at m64n8k16, m64n16k16, m64n32k16 and m64n64k16 (compute capability 9.0: one warpgroup an SM,
 groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) and `shared.port` of `ld.global.cg`,
 `cp.async.cg` and `cp.async.ca` (16 warps a CTA: 8 of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds until
-the ldmatrix warps are done, and the ldmatrix warps alone; a card whose L2 or a CTA's shared memory is smaller has none).
+the ldmatrix warps are done, and the ldmatrix warps alone; a card whose L2 or a CTA's shared memory is smaller has none) and
+`global.reduce` of `red.global.add.f32` and, on compute capability 9.0, `red.global.add.v2.f32`, into 64 lines of each CTA's
+own and into 1,024 lines every CTA shares (16 warps a CTA, 8 reductions of a line a warp a trip).
 
 THE WORK A TRIP IS THE SASS'S: the program prices a trip at constants (`kGlobalTrip`, `kSharedTrip`, `kMmaTrip`, `kMixTrip`,
-`kFloatTrip`, `kWgmmaTrip`, `kPortTrip`, `kPortBatch`) and `//probes:rates_sm_80_check` and `rates_sm_90a_check` (warpline's
+`kFloatTrip`, `kWgmmaTrip`, `kPortTrip`, `kPortBatch`, `kReduceTrip`) and `//probes:rates_sm_80_check` and `rates_sm_90a_check` (warpline's
 own, on its pinned toolkit) hold each probe loop's class counts and instructions to them exactly
 (`probes/rates.declarations.json`, and the warpgroup MMA's, sm_90a's alone, `probes/rates.sm_90a.declarations.json`), on every
 build. They found two things the assembler does: it folds a chain of adds of a constant into one add (so the integer chains

@@ -15,13 +15,14 @@
 // stream's floor in nanoseconds is taken at it). A COST is in cycles of the SM's own counter, the least of kRepeats
 // measurements after a warm-up (what the operation takes at least): a warpgroup MMA's step (`wgmma.step`, one warpgroup
 // an SM, a group of 8 steps less a group of 4, over 4) and a load's cycles of the shared-memory port a 128 bytes
-// (`shared.port`, 8 warps of ldmatrix beside 8 warps of the load against the ldmatrix warps alone). Every launch's result is
-// checked exactly against the host (a sum of every word a thread read, every word written or landed, every accumulator),
-// and a row or a cost whose check fails is not written. The warpgroup MMA's row and costs are sm_90a's: measured on a card
-// of compute capability 9.0 alone.
+// (`shared.port`, 8 warps of ldmatrix beside 8 warps of the load against the ldmatrix warps alone), and an SM's cycles a 128
+// bytes of fp32 reductions into global memory (`global.reduce`). Every launch's result is checked exactly against the host
+// (a sum of every word a thread read, every word written, landed or reduced, every accumulator),
+// and a row or a cost whose check fails is not written. The warpgroup MMA's row and costs and the two-wide reduction are
+// sm_90a's: measured on a card of compute capability 9.0 alone.
 //
 // THE WORK A TRIP is a constant here (kGlobalTrip, kSharedTrip, kMmaTrip, kMixTrip, kFloatTrip, kWgmmaTrip, kPortTrip,
-// kPortBatch), and the build holds each against the compiled loop: `probes/BUILD.bazel`'s `rates_check` bounds the loop's
+// kPortBatch, kReduceTrip), and the build holds each against the compiled loop: `probes/BUILD.bazel`'s `rates_check` bounds the loop's
 // class counts and instructions exactly (`rates.declarations.json`, and sm_90a's own `rates.sm_90a.declarations.json`), so
 // the rate is the work the SASS does.
 #include <cuda_runtime.h>
@@ -57,6 +58,9 @@ constexpr int kWgmmaTrip = 4, kWarpgroup = 128, kWgmmaA = 2048, kWgmmaB = 2048;
 constexpr int kPortHalf = 8, kPortWarps = 16, kPortTrip = 8, kPortBatch = 8, kPortRow = 4096, kPortRing = 8192;
 constexpr uint32_t kPortTable = 4u << 20;
 constexpr int kPortRingsAt = kPortHalf * kPortRow, kPortDoneAt = kPortRingsAt + kPortHalf * kPortRing, kPortSmem = kPortDoneAt + 16;
+//: a reduction trip: 8 warp reductions of a line (128 bytes of fp32, or 256 two-wide); a CTA's own lines; the shared lines
+constexpr int kReduceTrip = 8;
+constexpr uint32_t kReduceOwn = 64, kReduceSpread = 1024;
 
 struct Span {
   unsigned long long t0, t1, c0, c1;
@@ -445,12 +449,8 @@ __global__ void __launch_bounds__(kWarpgroup, 1) wgmma_chain(int iters, float* o
 }
 
 // ---------------------------------------------------------------------------------------------- the shared-memory port
-//: THE PORT: 16 warps; 0-7 issue `ldmatrix.x4` over their own 4 KB (a warp's 4 matrices' rows consecutive: 4 wavefronts,
-//: no conflict), kPortTrip a trip; with `stream`, 8-15 load 16 bytes a lane in form OP (0 `ld.global.cg.v4`, 1
-//: `cp.async.cg` into the warp's ring of two batches, 2 `cp.async.ca`) from a table of kPortTable bytes the L2 holds, a
-//: batch kPortBatch loads of 512 bytes a warp, until every ldmatrix warp is done (a count in shared memory, read a batch).
-//: Each warp's clock at its start and end; the stream warps' batches; the ldmatrix sums and a load's sums to the sink; a
-//: copy's last two batches out, from its own ring
+//: THE PORT: warps 0-7 `ldmatrix.x4` over their own conflict-free rows; with `stream`, 8-15 load in form OP (`ld.global.cg`,
+//: `cp.async.cg`, `cp.async.ca`) from a table the L2 holds until the ldmatrix warps are done; each warp's clocks out
 template <int OP>
 __global__ void __launch_bounds__(kThreads, 1) port(int iters, int stream, const uint4* table, uint32_t* sums, int* batches,
                                                     uint4* landed, long long* clocks) {
@@ -517,6 +517,39 @@ __global__ void __launch_bounds__(kThreads, 1) port(int iters, int stream, const
     clocks[2 * (blockIdx.x * kPortWarps + warp) + 1] = c1;
   }
   warpline::sink(sums, sum);
+}
+
+// ---------------------------------------------------------------------------------------------- global reductions
+//: one warp's reduction of 1.0 into each float of a line: `red.global.add.f32` (V2 0: 128 bytes a warp) or the two-wide
+//: `red.global.add.v2.f32` (V2 1: 256 bytes, sm_90's)
+template <int V2>
+__device__ __forceinline__ void reduce_line(float* line, int lane) {
+  if constexpr (V2) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+    asm volatile("red.global.add.v2.f32 [%0], {%1, %2};" ::"l"(line + 2 * lane), "f"(1.0f), "f"(1.0f) : "memory");
+#endif
+  } else {
+    asm volatile("red.global.add.f32 [%0], %1;" ::"l"(line + lane), "f"(1.0f) : "memory");
+  }
+}
+
+//: the line a reduction lands on: OWN, a line of the CTA's own kReduceOwn; else one of the kReduceSpread lines every CTA shares
+__host__ __device__ inline uint32_t reduce_at(int own, uint32_t cta, uint32_t warp, uint32_t it, uint32_t k) {
+  if (own) return cta * kReduceOwn + (warp * kReduceTrip + k + 7u * it) % kReduceOwn;
+  return ((cta * 16u + warp) * 2654435761u + (it * kReduceTrip + k) * 40503u) % kReduceSpread;
+}
+
+//: GLOBAL REDUCTION: every warp kReduceTrip reductions of a line a trip, at the lines `reduce_at` names
+template <int V2>
+__global__ void __launch_bounds__(kThreads, 1) reduce(int iters, int own, float* lines, Span* s) {
+  const uint32_t warp = threadIdx.x >> 5, lane = threadIdx.x & 31, width = V2 ? 64 : 32;
+  span_begin(s);
+#pragma unroll 1
+  for (int it = 0; it < iters; ++it) {
+#pragma unroll
+    for (int k = 0; k < kReduceTrip; ++k) reduce_line<V2>(lines + width * reduce_at(own, blockIdx.x, warp, it, k), lane);
+  }
+  span_end(s);
 }
 
 }  // namespace probes
@@ -977,6 +1010,49 @@ int main(int argc, char** argv) {
     costs.push_back(port_cost(port<0>, 0, "ld.global.cg"));
     costs.push_back(port_cost(port<1>, 1, "cp.async.cg"));
     costs.push_back(port_cost(port<2>, 2, "cp.async.ca"));
+  }
+
+  //: GLOBAL REDUCTIONS: fp32 adds into lines of global memory, a CTA's own or lines every CTA shares; the two-wide form is
+  //: sm_90's. A cost is an SM's cycles a 128 bytes added, every SM adding, the least of kRepeats launches after a warm-up
+  {
+    constexpr int kReduceIters = 1024;
+    const size_t floats = 64ull * std::max<uint32_t>(S * kReduceOwn, kReduceSpread);
+    float* lines = nullptr;
+    CK(cudaMalloc(&lines, floats * 4));
+    const auto reduction = [&](auto kernel, int v2, int own) {
+      const std::string op = v2 ? "red.global.add.v2.f32" : "red.global.add.f32";
+      const uint32_t width = v2 ? 64 : 32, count = own ? S * kReduceOwn : kReduceSpread;
+      Cost c{"global.reduce", ", \"op\": \"" + op + "\", \"rows\": \"" + (own ? "own" : "spread") + "\"",
+             "16 warps a CTA, each 8 " + op + " a trip of a " + std::to_string(width * 4) + "-byte line of 1.0s, into " +
+                 (own ? "64 lines of the CTA's own" : "1024 lines every CTA shares") + ": an SM's cycles a 128 bytes",
+             ""};
+      const double units = static_cast<double>(S) * (kThreads / 32) * kReduceIters * kReduceTrip * width * 4 / 128;
+      for (int i = 0; i <= kRepeats; ++i) {
+        CK(cudaMemset(lines, 0, floats * 4));
+        kernel<<<S, kThreads>>>(kReduceIters, own, lines, d.spans);
+        CK(cudaDeviceSynchronize());
+        CK(cudaGetLastError());
+        if (i) c.runs.push_back(1.0 / rate_of(d, S, units).first);
+      }
+      //: each float of a line is the number of reductions that landed on its line
+      std::vector<uint32_t> landed(count, 0);
+      for (int b = 0; b < S; ++b)
+        for (uint32_t w = 0; w < kThreads / 32; ++w)
+          for (int it = 0; it < kReduceIters; ++it)
+            for (int k = 0; k < kReduceTrip; ++k) ++landed[reduce_at(own, b, w, it, k)];
+      std::vector<float> got(static_cast<size_t>(count) * width);
+      CK(cudaMemcpy(got.data(), lines, got.size() * 4, cudaMemcpyDeviceToHost));
+      long long wrong = 0;
+      for (size_t f = 0; f < got.size(); ++f) wrong += got[f] != static_cast<float>(landed[f / width]);
+      c.cycles = *std::min_element(c.runs.begin(), c.runs.end());
+      return finish(c, counted(wrong, static_cast<long long>(got.size()), "floats reduced"));
+    };
+    costs.push_back(reduction(reduce<0>, 0, 1));
+    costs.push_back(reduction(reduce<0>, 0, 0));
+    if (hopper) {
+      costs.push_back(reduction(reduce<1>, 1, 1));
+      costs.push_back(reduction(reduce<1>, 1, 0));
+    }
   }
 
   bool all = true;

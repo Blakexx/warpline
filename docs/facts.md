@@ -15,7 +15,7 @@ descriptor that prices a design with the cost model the floor prices it with) re
 ## The files
 
 ```
-warpline/facts/schema.json                    the schema: the facts each kind of file states, the provenances, the rates' streams
+warpline/facts/schema.json                    the schema: the facts each kind of file states, the provenances, the rates' streams and costs
 warpline/facts/architectures/<sm_XY>.json     an ARCHITECTURE: a compute capability's facts, whatever card has it
 warpline/facts/cards/<slug>.json              a CARD: a product's own facts, its architecture, and its measured RATES
 ```
@@ -66,9 +66,8 @@ case, `-` between words (`warpline.facts.slug`: `h100-80gb-hbm3`). Its facts are
 and its `rates`, where measured, are its RATES TABLE ([below](#the-rates)): the table's device must be the card's and its SMs
 the card's `sm_count`. A card's facts are written by hand with their provenance; the probes measure its rates
 (`bazel run //:record_floor_fixtures` writes them into the card's file, [the floor](floor.md#the-fixtures)). Shipped:
-`h100-80gb-hbm3`, its rates measured by the probes at their commit, and the rows and costs the probes gained since recorded
-from the stored records that measured them first (each naming its record as its own `source`) until the probes run on the
-card again.
+`h100-80gb-hbm3`, its rates measured by the probes at their commit; the rows and costs the probes have gained since (the
+warpgroup MMA's `tensor` row, every cost) are not measured on it, and the card states none of them.
 
 <a id="the-rates"></a>
 
@@ -88,12 +87,12 @@ model of a kernel prices its parts with and the floor does not read. Each has it
 | --- | --- | --- |
 | `wgmma.step` | `shape`, `dtype` | one warpgroup's warpgroup MMA step in a chain into one accumulator, its group's round trip apart (a group of 8 steps less a group of 4, over 4), the warpgroup alone on its SM |
 | `shared.port` | `op` (`ld.global.cg`, `cp.async.cg`, `cp.async.ca`) | the shared-memory port's a 128 bytes a load hitting the L2 takes from it: what 8 warps of `ldmatrix` beside the load's 8 lose, over the bytes it moves |
+| `global.reduce` | `op` (`red.global.add.f32`, `red.global.add.v2.f32`), `rows` (`own`, `spread`) | an SM's a 128 bytes of fp32 reductions into global memory, every SM reducing, into lines of its CTA's own or lines every CTA shares |
 
     "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0, "probe": "...", "check": "..."}]
 
-A ROW OR A COST'S OWN SOURCE: the table's `source` is the probe run that wrote it; a row or a cost another program measured
-(a stored record's, recorded until the probes measure it on the card) names its own, `"source": {"kind": "measured", "card":
-..., "probe": <the program, its commit and its record>}`, the same form.
+Every row and cost of a table is its probe run's (or, for a `spec` table, the sheet's): a table holds no number another
+program measured.
 
 ## Reading them
 
@@ -106,7 +105,7 @@ h100 = facts.card("h100-80gb-hbm3")                 # by slug, or by the device'
 h100["sm_count"], h100["warp_size"]                 # the card's own fact, its architecture's
 facts.rates_of("h100-80gb-hbm3")                    # a shipped card's rates; or a file: a rates table, or a card's file
 facts.rates_of("h100-80gb-hbm3").row("hbm.read").rate                         # a stream's row on the table's SMs
-facts.rates_of("h100-80gb-hbm3").cost("wgmma.step", "m64n8k16", "bf16.f32")   # a cost by its name and key
+facts.rates_of("card.rates.json").cost("wgmma.step", "m64n8k16", "bf16.f32")  # a cost by its name and key, where a table states it
 facts.common("regs_per_thread")                     # 255: a fact every shipped architecture states alike
 ```
 
