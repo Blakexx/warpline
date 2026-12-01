@@ -22,31 +22,35 @@
      }
     },
     "launch": {
-     "cycles": 6300430,
-     "ns": 3182176,
-     "grid_ns": 3184416,
+     "cycles": 6298270,
+     "ns": 3181088,
+     "grid_ns": 3184864,
      "scopes": 132
     },
     "window": {
      "anchor": "phase.read.begin",
-     "period": 393852.92307692306,
-     "period_std": 854.9112829850523,
-     "period_se": 237.10972821348545,
+     "period": 393738.6153846154,
+     "period_std": 724.0111068486704,
+     "period_se": 200.8045515191014,
      "windows": 13
     },
     "roles": {
      "reader": {
-      "period": 393852.92307692306,
+      "period": 393738.6153846154,
       "phases": {
        "phase.read": {
-        "cycles": 393852.92307692306,
-        "cycles_se": 237.10972821348545,
+        "cycles": 393738.6153846154,
+        "cycles_se": 200.8045515191014,
         "share": 1.0,
-        "jitter": 854.9112829850523,
+        "jitter": 724.0111068486704,
         "held": 1.0
        }
       }
      }
+    },
+    "twin": {
+     "plain": 3186240.0,
+     "recorded": 3188260.0
     }
    },
    "rules": {}

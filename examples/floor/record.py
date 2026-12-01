@@ -80,7 +80,7 @@ def written_from(recorded: Path, checkout: Path) -> int:
     for name in EXAMPLES:
         (fixtures / name).mkdir(parents=True, exist_ok=True)
         for f in FILES:
-            shutil.copy(recorded / name / f, fixtures / name / f)
+            shutil.copyfile(recorded / name / f, fixtures / name / f)
     print(f"wrote the card {device} and {fixtures} from {recorded}; `bazel test //:floor_fixtures_{device}` holds the floor "
           f"and the counters against them")
     return 0

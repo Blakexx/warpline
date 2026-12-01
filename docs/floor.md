@@ -329,8 +329,7 @@ pass on its run manifests, the profiled one written from the details page as `wa
 floor names is the one the counters show (the binding row's family leads the counters' shares of the rows' rates over the
 run's elapsed cycles), that a deliberately wrong work (HBM's read halved or doubled, the issue left out, the shared read
 doubled) is refused naming its stream, and that the `serial` example without its declaration is refused by the idle check.
-The H100's runs predate two counted metrics (`lts__t_sectors_srcunit_tex.sum`, `sm__inst_executed_pipe_tensor_op_imma.sum`):
-the test holds that exactly those are missing until the card is recorded again. They predate the twin too (each example now
-times its plain and stamped launch, `warpline::run::twin`, and records the pair): the floor's twin check is left out of the
-held declarations while `UNTWINNED` says so, and the test holds that flag to the fixtures (no run carries a twin) and that
-the check refuses them for it, so the next recording turns it on.
+Every metric the floor expects is recorded, and every stamped run carries its plain twin, which the twin check passes. Two
+of the H100's runs are under their floors, and the test holds exactly those two by name and run (`REFUTED`): `mma` takes
+6.91M cycles at 1.80 GHz where its `tensor m16n8k16 f16.f32` row prices 7.86M (the probe's MMA loop reaches less than the
+pipe does), and `stream` runs 0.3% under its `hbm.read` row; the floor's own bound is left out of their held declarations.

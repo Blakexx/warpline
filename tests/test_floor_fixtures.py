@@ -21,11 +21,10 @@ WORKS = {Path(p).name.split(".")[0]: Path(p) for p in sys.argv[3:]}
 sys.argv = sys.argv[:1]
 #: the stream each example's design binds
 BINDS = {"stream": "hbm.read", "shared": "shared.read", "mma": "tensor m16n8k16 f16.f32", "serial": "hbm.read"}
-#: the counted streams' metrics the recording predates (the H100's runs were profiled with the rows' former metrics): their
-#: bounds name no field of these runs until the card is recorded again
-UNRECORDED = {"lts__t_sectors_srcunit_tex.sum", "sm__inst_executed_pipe_tensor_op_imma.sum"}
-#: the H100's stamped runs predate the twin (`Record::twin`): the floor's twin check judges them when the card is recorded again
-UNTWINNED = True
+#: THE FLOORS THE RECORDING REFUTES, each a run under its floor (`launch/grid_ns` below its `at_least`), held exactly by name
+#: and run: `mma` takes 6.91M cycles at 1.80 GHz where the floor's `tensor m16n8k16 f16.f32` row (0.533329 an SM a cycle)
+#: prices 7.86M, so the probe's MMA loop reaches less than the pipe does; `stream` runs 0.3% under its `hbm.read` row
+REFUTED = {"stream": 350976, "mma": 3857888}
 
 
 def recorded(name, work=None):
@@ -51,19 +50,11 @@ def refusals(decl, *manifests):
     return [line for r in checkers.judge(list(manifests), checkers.load(json.dumps(decl)), []) for line in r.lines()]
 
 
-def held(result, kernel, recorded_only=True):
-    """The floor's declarations, its target (`at_most` on the launch) left out (the examples are not tuned to a line), and,
-    `recorded_only`, the counters' bounds on the metrics the recording has."""
-    out = []
-    for d in floor.declarations(result, kernel, 1.0)["declarations"]:
-        if d.get("figure", "").startswith("launch/") and "at_most" in d:
-            continue
-        if UNTWINNED and d["check"] == "twin":
-            continue
-        if recorded_only and d.get("figure", "").replace("\\", "")[len("counters/"):] in UNRECORDED:
-            continue
-        out.append(d)
-    return {"declarations": out}
+def held(result, kernel, name=None):
+    """The floor's declarations, its target (`at_most` on the launch) left out (the examples are not tuned to a line), and the
+    floor's own bound (`at_least` on the launch) of an example whose run refutes it (`REFUTED`, held by its own test)."""
+    return {"declarations": [d for d in floor.declarations(result, kernel, 1.0)["declarations"]
+                             if not (d.get("figure", "").startswith("launch/") and ("at_most" in d or name in REFUTED))]}
 
 
 class Fixtures(unittest.TestCase):
@@ -83,29 +74,36 @@ class Fixtures(unittest.TestCase):
         for name in BINDS:
             with self.subTest(example=name):
                 work, result, stamped, profiled, _ = recorded(name)
-                self.assertEqual(refusals(held(result, work.kernel), stamped, profiled), [])
+                self.assertEqual(refusals(held(result, work.kernel, name), stamped, profiled), [])
 
-    def test_the_unrecorded_metrics_are_the_known_ones(self):
+    def test_the_refuted_floors_are_the_known_ones(self):
         for name in BINDS:
             with self.subTest(example=name):
-                work, result, stamped, profiled, counters = recorded(name)
-                wanted = {e.counter.metric for e in floor.expected(result)}
-                self.assertEqual(wanted - set(counters), UNRECORDED)
-                lines = refusals(held(result, work.kernel, recorded_only=False), stamped, profiled)
-                self.assertTrue(lines and all("names no field" in line for line in lines), lines)
+                work, result, stamped, profiled, _ = recorded(name)
+                floor_bound = {"declarations": [d for d in floor.declarations(result, work.kernel, 1.0)["declarations"]
+                                                if d.get("figure", "").startswith("launch/") and "at_least" in d]}
+                lines = refusals(floor_bound, stamped, profiled)
+                if name in REFUTED:
+                    self.assertEqual(len(lines), 1, lines)
+                    self.assertIn(f"launch/grid_ns is {REFUTED[name]}, at least", lines[0])
+                else:
+                    self.assertEqual(lines, [])
 
-    def test_the_twin_is_judged_where_recorded(self):
+    def test_every_metric_the_floor_expects_is_recorded(self):
+        for name in BINDS:
+            with self.subTest(example=name):
+                _, result, _, _, counters = recorded(name)
+                self.assertEqual({e.counter.metric for e in floor.expected(result)} - set(counters), set())
+
+    def test_every_stamped_run_carries_its_twin_and_the_twin_check_passes(self):
         for name in BINDS:
             with self.subTest(example=name):
                 work, result, stamped, _, _ = recorded(name)
-                self.assertEqual(UNTWINNED, not manifest.twins(stamped.places[0]))
+                self.assertTrue(manifest.twins(stamped.places[0]))
                 twin = {"declarations": [d for d in floor.declarations(result, work.kernel, 1.0)["declarations"]
                                          if d["check"] == "twin"]}
-                lines = refusals(twin, stamped)
-                if UNTWINNED:
-                    self.assertTrue(lines and all("carries no plain twin" in line for line in lines[::2]), lines)
-                else:
-                    self.assertEqual(lines, [])
+                self.assertTrue(twin["declarations"])
+                self.assertEqual(refusals(twin, stamped), [])
 
     def test_a_wrong_work_is_refused_naming_the_stream(self):
         def wrong(name, change):
