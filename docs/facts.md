@@ -66,7 +66,9 @@ case, `-` between words (`warpline.facts.slug`: `h100-80gb-hbm3`). Its facts are
 and its `rates`, where measured, are its RATES TABLE ([below](#the-rates)): the table's device must be the card's and its SMs
 the card's `sm_count`. A card's facts are written by hand with their provenance; the probes measure its rates
 (`bazel run //:record_floor_fixtures` writes them into the card's file, [the floor](floor.md#the-fixtures)). Shipped:
-`h100-80gb-hbm3`, its rates and costs measured by the probes at their commit.
+`h100-80gb-hbm3`, its rates and costs measured by the probes at their commit; two of its rows are under-run by warpline's own
+floor examples, so a floor priced at them can be above what the card does on their streams: `tensor m16n8k16 f16.f32` (the
+probe's MMA loop reaches about 12% less than the pipe) and `hbm.read` (0.3%) ([the fixtures](floor.md#the-fixtures)).
 
 <a id="the-rates"></a>
 

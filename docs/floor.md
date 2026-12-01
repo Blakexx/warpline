@@ -324,7 +324,7 @@ checkout's card and fixtures (`bazel/private/recording.bzl`), the recording's pr
 
 `//:floor_fixtures_<device>` (`tests/test_floor_fixtures.py`) is generated for each recorded device, and none exists until one
 is recorded. For each example it holds that the floor at the card's descriptor is never above its measured `launch/grid_ns`
-and every counter its work expects is in its band (the floor's own `present`, `at_least`, `idle` and counters' declarations
+(but for the runs that refute a row, below) and every counter its work expects is in its band (the floor's own `present`, `at_least`, `idle` and counters' declarations
 pass on its run manifests, the profiled one written from the details page as `warpline run` writes it), that the stream the
 floor names is the one the counters show (the binding row's family leads the counters' shares of the rows' rates over the
 run's elapsed cycles), that a deliberately wrong work (HBM's read halved or doubled, the issue left out, the shared read

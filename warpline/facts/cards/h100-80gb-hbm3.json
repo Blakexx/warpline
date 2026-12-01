@@ -5,7 +5,7 @@
  "facts": {
   "sm_count": {
    "value": 132,
-   "measured_by": "probes/rates.cu at f219fd8212a2d31340c645da0ab8ef3fd087e800: cudaDevAttrMultiProcessorCount on the card its rates are measured on"
+   "measured_by": "probes/rates.cu at affc536af4f99b265615ac3cd08f9bfb749cc0f9: cudaDevAttrMultiProcessorCount on the card its rates are measured on"
   },
   "l2_bytes": {
    "value": 52428800,

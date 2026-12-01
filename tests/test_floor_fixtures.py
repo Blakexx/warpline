@@ -1,5 +1,6 @@
 """THE FLOOR ON A CARD'S RECORDED RUNS (docs/floor.md#the-fixtures): for each example of `examples/floor/floor_examples.cu`,
-its floor at the card's shipped descriptor is never above its measured launch (`launch/grid_ns`), the stream it names is the
+its floor at the card's shipped descriptor is never above its measured launch (`launch/grid_ns`) but where the recording
+refutes a row (`REFUTED`: those runs held under their floors, by name and run), the stream it names is the
 one its counters show (its family leads the counters' shares of the rows' rates), every counter its work expects holds in
 its band on the profiled run, a deliberately wrong work is refused by the counters naming the stream, and the idle check
 passes it as declared (the `serial` example refused without its declaration). The runs were recorded once on the card
