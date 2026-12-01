@@ -10,9 +10,9 @@
 // METHOD. A CTA an SM, 512 threads (16 warps). Each launch records, a CTA, the nanosecond timer and the SM's cycle counter
 // at its start and end (after a barrier): the launch's SPAN is the last end less the first start on the timer, its CLOCK
 // the CTAs' mean cycles over nanoseconds, and a row's RATE the launch's work over (SMs x span x clock). A row is the best of
-// kRepeats launches after a warm-up (the rate the stream reached: a floor priced at it is never above what the stream can
-// do), its other runs written beside it, with its launch's clock; the table's clock is the highest a row ran at (an SM
-// stream's floor in nanoseconds is taken at it). A COST is in cycles of the SM's own counter, the least of kRepeats
+// kRepeats launches after a warm-up (the rate the stream reached here; a kernel that reaches more refutes the row, as the
+// floor examples' `mma` and `stream` do on the H100, docs/floor.md#the-fixtures), its other runs written beside it, with
+// its launch's clock; the table's clock is the highest a row ran at (an SM stream's floor in nanoseconds is taken at it). A COST is in cycles of the SM's own counter, the least of kRepeats
 // measurements after a warm-up (what the operation takes at least): a warpgroup MMA's step (`wgmma.step`, one warpgroup
 // an SM, a group of 8 steps less a group of 4, over 4) and a load's cycles of the shared-memory port a 128 bytes
 // (`shared.port`, 8 warps of ldmatrix beside 8 warps of the load against the ldmatrix warps alone), and an SM's cycles a 128

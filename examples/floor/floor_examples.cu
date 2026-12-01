@@ -1,7 +1,7 @@
 // examples/floor/floor_examples.cu -- THE FLOOR'S EXAMPLES (docs/floor.md#the-examples): four kernels, each with its work
 // declared beside it (`<name>.work.json`), stamped so a run manifest measures its launch and its phases, and run on a card by
-// `//:record_floor_fixtures`. Their recorded runs are what holds the floor: never above a measured time, and naming the stream
-// the counters show (`tests/test_floor_fixtures.py`).
+// `//:record_floor_fixtures`. Their recorded runs are what holds the floor: never above a measured time but where a run refutes
+// its card's row (`REFUTED`), and naming the stream the counters show (`tests/test_floor_fixtures.py`).
 //
 //   floor_examples.bin stream|shared|mma|serial [record.json]     # the record into the run, else to the path given
 //
