@@ -3,6 +3,8 @@ its table written into the card's facts file (`warpline/facts/cards/<device>.jso
 probe measured (`sm_count`, `l2_bytes`: a runtime attribute each) as the card's own, each `measured_by` the probe at its
 commit, and the architecture facts it measured held to its architecture's file (a card that differs is refused). The card's
 file names the card and its architecture before its first recording (docs/facts.md#a-card); a card with no file is refused.
+A row or a cost whose sweep of the work in flight did not reach its plateau (`"plateau": false`, docs/floor.md#the-probes)
+is refused: the hardware's peak is above it, so a kernel could beat a floor priced at it.
 
     bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)   # on an H100 the router places it on
     bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100      # that recording into the checkout's card
@@ -31,12 +33,30 @@ def probe_commit(checkout: Path) -> str:
     return head.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
 
 
+def under_peak(table: dict) -> list[str]:
+    """The rows and costs of a table whose sweep of the work in flight did not reach its plateau, each named with its key and
+    its sweep's counts: what the probe measured still rising, or falling for a cost, at the sweep's largest count."""
+    out = []
+    for kind, value in (("rows", "rate"), ("costs", "cycles")):
+        for r in table.get(kind) or []:
+            if r.get("plateau") is not False:
+                continue
+            key = " ".join(str(r[k]) for k in ("footprint", "shape", "dtype", "op", "rows") if k in r)
+            sweep = ", ".join(f"{p['in_flight']}: {p[value]}" for p in r.get("sweep", []))
+            out.append(f"{r.get('stream', r.get('cost'))}{' ' + key if key else ''} (its {value} at each count in flight: {sweep})")
+    return out
+
+
 def write_card(card: Path, table: dict) -> None:
     """The card's file with the table as its `rates` and the facts the probe measured: a card fact as the card's, an
     architecture fact held to the architecture's file; read back as a card (its rates of the card, on its SMs)."""
     if not card.is_file():
         raise SystemExit(f"record_card: no card {card.name}: write the card's name and architecture first "
                          f"(docs/facts.md#a-card), then record it")
+    under = under_peak(table)
+    if under:
+        raise SystemExit(f"record_card: {card.name}: the sweep of the work in flight reached no plateau for "
+                         f"{'; '.join(under)}: the hardware's peak is above it; widen the sweep (probes/common/) and record again")
     doc = json.loads(card.read_text())
     table = dict(table)
     measured = table.pop("facts", {})

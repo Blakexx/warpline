@@ -1,12 +1,20 @@
 {"declarations": [
-  {"kernel": "^probes::wgmma_rate\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor", "exactly": 4,
-   "reason": "kWgmmaTrip: 4 m64n64k16 steps a warpgroup a trip"},
+  {"kernel": "^void probes::wgmma_rate<\\(int\\)2>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor", "exactly": 2,
+   "reason": "STEPS 2: 2 m64n64k16 steps a warpgroup a trip, one commit group"},
+  {"kernel": "^void probes::wgmma_rate<\\(int\\)4>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor", "exactly": 4,
+   "reason": "STEPS 4: 4 m64n64k16 steps a warpgroup a trip, one commit group"},
+  {"kernel": "^void probes::wgmma_rate<\\(int\\)8>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor", "exactly": 8,
+   "reason": "STEPS 8: 8 m64n64k16 steps a warpgroup a trip, one commit group"},
   {"kernel": "^void probes::wgmma_chain<\\(int\\)[0-9]+, \\(int\\)4>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor",
    "exactly": 4, "reason": "a group of 4 steps a trip"},
   {"kernel": "^void probes::wgmma_chain<\\(int\\)[0-9]+, \\(int\\)8>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor",
    "exactly": 8, "reason": "a group of 8 steps a trip"},
-  {"kernel": "^void probes::reduce<\\(int\\)1>\\(", "check": "bound", "figure": "loops/(reduce\\.cuh/1|loop 1)/class/global", "exactly": 8,
-   "reason": "kReduceTrip: 8 two-wide reductions of a line a warp a trip (sm_90's form)"},
-  {"kernel": "^(probes::wgmma_rate|void probes::wgmma_chain<)", "rule": "wait_after_issue", "allow": 1,
-   "reason": "a trip is one commit group waited for at once: the probe measures a group's steps and their round trip, and a step's own time is the difference of two groups"}
+  {"kernel": "^void probes::reduce<\\(int\\)1, \\(int\\)4>\\(", "check": "bound", "figure": "loops/(reduce\\.cuh/1|loop 1)/class/global", "exactly": 4,
+   "reason": "TRIP 4: 4 two-wide reductions of a line a warp a trip (sm_90's form)"},
+  {"kernel": "^void probes::reduce<\\(int\\)1, \\(int\\)8>\\(", "check": "bound", "figure": "loops/(reduce\\.cuh/1|loop 1)/class/global", "exactly": 8,
+   "reason": "TRIP 8: 8 two-wide reductions of a line a warp a trip"},
+  {"kernel": "^void probes::reduce<\\(int\\)1, \\(int\\)16>\\(", "check": "bound", "figure": "loops/(reduce\\.cuh/1|loop 1)/class/global", "exactly": 16,
+   "reason": "TRIP 16: 16 two-wide reductions of a line a warp a trip"},
+  {"kernel": "^void probes::(wgmma_rate|wgmma_chain)<", "rule": "wait_after_issue", "allow": 1,
+   "reason": "a trip is one commit group waited for at once: the rate's sweep varies the steps a group keeps in flight (2, 4, 8), and a step's own time is the difference of two groups"}
 ]}

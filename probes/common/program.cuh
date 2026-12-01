@@ -38,6 +38,89 @@ struct Unanswered {
   static constexpr bool none = true;
 };
 
+//: a result's runs, as a JSON list's items
+inline std::string runs_text(const std::vector<double>& runs) {
+  std::string out;
+  for (double x : runs) out += (out.empty() ? "" : ", ") + std::to_string(x);
+  return out;
+}
+
+//: a swept result's count taken, its plateau and its every count (`value`, the result's measure: a rate or cycles), as JSON
+//: members; none for a result that was not swept
+template <class R>
+std::string sweep_text(const R& r, const char* value) {
+  if (r.sweep.empty()) return "";
+  std::string points;
+  for (const Point& p : r.sweep) {
+    char head[160];
+    if (p.clock > 0)
+      std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g, \"clock_ghz\": %.4f", p.in_flight, value, p.value,
+                    p.clock);
+    else
+      std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g", p.in_flight, value, p.value);
+    points += (points.empty() ? "" : ",\n    ") + std::string(head) + ", \"runs\": [" + runs_text(p.runs) + "]}";
+  }
+  return "\n   \"in_flight\": " + std::to_string(r.in_flight) + ", \"plateau\": " + (r.plateau ? "true" : "false") +
+         ", \"sweep\": [" + points + "],";
+}
+
+//: THE TABLE a run writes at `path` (`warpline-rates/1`): every row and cost whose check is exact, a swept one with its
+//: sweep, and the facts the card states of itself; 0 where every row and cost passed its check, 1 where one did not (it is
+//: not written), 2 where no row did or the table cannot be written. Needs no card: a test writes a table of its own
+inline int write_table(const char* path, const Device& d, const std::string& commit, const std::string& file) {
+  bool all = true;
+  for (const Cost& c : d.costs) all = all && c.ok;
+  std::vector<double> clocks;
+  for (const Row& r : d.rows) {
+    all = all && r.ok;
+    if (r.ok) clocks.push_back(r.clock);
+  }
+  std::sort(clocks.begin(), clocks.end());
+  FILE* f = std::fopen(path, "w");
+  if (!f || clocks.empty()) {
+    std::fprintf(stderr, "rates: %s\n", f ? "no row passed its check" : "cannot write the table");
+    return 2;
+  }
+  std::fprintf(f, "{\"format\": \"warpline-rates/1\", \"device\": %s, \"sms\": %d, \"clock_ghz\": %.4f,\n \"source\": {\"kind\": \"measured\", \"card\": %s, \"probe\": %s},\n \"about\": %s,\n \"rows\": [",
+               json_text(d.name).c_str(), d.sms, clocks.back(), json_text(d.name).c_str(), json_text(commit).c_str(),
+               json_text(file + ": a row's rate is the best of its sweep of the work in flight (in_flight, the count taken; sweep, "
+                                "every count's), each count the best of " + std::to_string(kRepeats) +
+                         " launches after a warm-up, a CTA an SM, at its own clock; plateau, the best count below the "
+                         "sweep's largest or the largest's worst run within " +
+                         std::to_string(static_cast<int>(kPlateau * 100)) +
+                         "% of the best run of the count before it; a cost the least of " + std::to_string(kRepeats) +
+                         " measurements after a warm-up (a cost of a rate swept as a row, its least count taken); "
+                         "clock_ghz the highest clock a row ran at").c_str());
+  bool first = true;
+  for (const Row& r : d.rows) {
+    if (!r.ok) continue;
+    std::fprintf(f, "%s\n  {\"stream\": \"%s\"%s, \"rate\": %.6g, \"sms\": %d, \"clock_ghz\": %.4f, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
+                 first ? "" : ",", r.stream.c_str(), r.extra.c_str(), r.rate, r.sms, r.clock, runs_text(r.runs).c_str(),
+                 sweep_text(r, "rate").c_str(), json_text(r.probe).c_str(), json_text(r.check).c_str());
+    first = false;
+  }
+  std::fprintf(f, "]");
+  first = true;
+  for (const Cost& c : d.costs) {
+    if (!c.ok) continue;
+    std::fprintf(f, "%s\n  {\"cost\": \"%s\"%s, \"cycles\": %.6g, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
+                 first ? ",\n \"costs\": [" : ",", c.name.c_str(), c.extra.c_str(), c.cycles, runs_text(c.runs).c_str(),
+                 sweep_text(c, "cycles").c_str(), json_text(c.probe).c_str(), json_text(c.check).c_str());
+    first = false;
+  }
+  std::fprintf(f, "%s", first ? "" : "]");
+  first = true;
+  for (const Fact& x : d.facts) {
+    std::fprintf(f, "%s\n  %s: {\"value\": %lld, \"measured_by\": %s}", first ? ",\n \"facts\": {" : ",",
+                 json_text(x.name).c_str(), x.value, json_text(x.measured_by).c_str());
+    first = false;
+  }
+  std::fprintf(f, "%s}\n", first ? "" : "}");
+  std::fclose(f);
+  std::printf("wrote %s: %zu rows, %zu costs, %zu facts\n", path, d.rows.size(), d.costs.size(), d.facts.size());
+  return all ? 0 : 1;
+}
+
 template <const auto& D>
 int run(int argc, char** argv, Program program) {
   static_assert(Unanswered<unanswered(D)>::none);
@@ -45,7 +128,6 @@ int run(int argc, char** argv, Program program) {
     std::fprintf(stderr, "usage: %s OUT.json COMMIT (the warpline commit this probe was built from)\n", argv[0]);
     return 2;
   }
-  const char* path = argv[1];
   const std::string commit = argv[2], file(program.file);
   Device d;
   CK(cudaGetDeviceProperties(&d.prop, 0));
@@ -64,7 +146,7 @@ int run(int argc, char** argv, Program program) {
   CK(cudaMalloc(&d.dst, kUnits * 16));
   CK(cudaMalloc(&d.sums, S * kThreads * 4));
   CK(cudaMalloc(&d.outf, S * kThreads * 64 * 4));
-  CK(cudaMalloc(&d.outi, S * kThreads * 8 * 4));
+  CK(cudaMalloc(&d.outi, S * kThreads * 16 * 4));
   fill<<<S * 4, 256>>>(d.src, kUnits);
   CK(cudaDeviceSynchronize());
 
@@ -75,55 +157,7 @@ int run(int argc, char** argv, Program program) {
     for (int i = 0; i < a.count; ++i) a.by[i].run(d, a.fact, a.by[i]);
   }
 
-  bool all = true;
-  for (const Cost& c : d.costs) all = all && c.ok;
-  std::vector<double> clocks;
-  for (const Row& r : d.rows) {
-    all = all && r.ok;
-    if (r.ok) clocks.push_back(r.clock);
-  }
-  std::sort(clocks.begin(), clocks.end());
-  FILE* f = std::fopen(path, "w");
-  if (!f || clocks.empty()) {
-    std::fprintf(stderr, "rates: %s\n", f ? "no row passed its check" : "cannot write the table");
-    return 2;
-  }
-  std::fprintf(f, "{\"format\": \"warpline-rates/1\", \"device\": %s, \"sms\": %d, \"clock_ghz\": %.4f,\n \"source\": {\"kind\": \"measured\", \"card\": %s, \"probe\": %s},\n \"about\": %s,\n \"rows\": [",
-               json_text(d.name).c_str(), S, clocks.back(), json_text(d.name).c_str(), json_text(commit).c_str(),
-               json_text(file + ": a row's rate is the best of " + std::to_string(kRepeats) +
-                         " launches, a CTA an SM, at its own clock; clock_ghz the highest clock a row ran at").c_str());
-  bool first = true;
-  for (const Row& r : d.rows) {
-    if (!r.ok) continue;
-    std::string runs;
-    for (double x : r.runs) runs += (runs.empty() ? "" : ", ") + std::to_string(x);
-    std::fprintf(f, "%s\n  {\"stream\": \"%s\"%s, \"rate\": %.6g, \"sms\": %d, \"clock_ghz\": %.4f, \"runs\": [%s],\n   \"probe\": %s, \"check\": %s}",
-                 first ? "" : ",", r.stream.c_str(), r.extra.c_str(), r.rate, r.sms, r.clock, runs.c_str(),
-                 json_text(r.probe).c_str(), json_text(r.check).c_str());
-    first = false;
-  }
-  std::fprintf(f, "]");
-  first = true;
-  for (const Cost& c : d.costs) {
-    if (!c.ok) continue;
-    std::string runs;
-    for (double x : c.runs) runs += (runs.empty() ? "" : ", ") + std::to_string(x);
-    std::fprintf(f, "%s\n  {\"cost\": \"%s\"%s, \"cycles\": %.6g, \"runs\": [%s],\n   \"probe\": %s, \"check\": %s}",
-                 first ? ",\n \"costs\": [" : ",", c.name.c_str(), c.extra.c_str(), c.cycles, runs.c_str(),
-                 json_text(c.probe).c_str(), json_text(c.check).c_str());
-    first = false;
-  }
-  std::fprintf(f, "%s", first ? "" : "]");
-  first = true;
-  for (const Fact& x : d.facts) {
-    std::fprintf(f, "%s\n  %s: {\"value\": %lld, \"measured_by\": %s}", first ? ",\n \"facts\": {" : ",",
-                 json_text(x.name).c_str(), x.value, json_text(x.measured_by).c_str());
-    first = false;
-  }
-  std::fprintf(f, "%s}\n", first ? "" : "}");
-  std::fclose(f);
-  std::printf("wrote %s: %zu rows, %zu costs, %zu facts\n", path, d.rows.size(), d.costs.size(), d.facts.size());
-  return all ? 0 : 1;
+  return write_table(argv[1], d, commit, file);
 }
 
 }  // namespace probes

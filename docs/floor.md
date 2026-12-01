@@ -273,13 +273,13 @@ primitives:
 
 | primitive | header | what it writes |
 |---|---|---|
-| `global_stream(read \| write \| copy)` | `stream.cuh` | the `hbm.read`, `hbm.write`, `hbm` rows: a CTA its own slice of a 1 GiB table once |
-| `l2_stream(own)`, `l2_stream(shared, F)` | `stream.cuh` | `l2.own` (a CTA its own slice past L1, every SM's slice in the L2) and `l2.shared` at footprint F (every CTA one table past L1; a footprint the L2 does not hold is no row) |
-| `shared_stream(read \| write)` | `shared.cuh` | `shared.read`, `shared.write`: conflict-free 16-byte accesses, 48 KB a CTA |
-| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`), `issue` (FFMA and LOP3 chains on two pipes), `issue.float` |
-| `wgmma_rate()`, `wgmma_step(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64n64k16 bf16.f32 (4 warpgroups, A from registers), and the `wgmma.step` cost of m64nNk16 (a latency chain: one warpgroup an SM, groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) |
+| `global_stream(read \| write \| copy)` | `stream.cuh` | the `hbm.read`, `hbm.write`, `hbm` rows: a CTA its own slice of a 1 GiB table once, swept over 2, 4, 8, 16 loads (stores) a thread a trip |
+| `l2_stream(own)`, `l2_stream(shared, F)` | `stream.cuh` | `l2.own` (a CTA its own slice past L1, every SM's slice in the L2) and `l2.shared` at footprint F (every CTA one table past L1; a footprint the L2 does not hold is no row), swept as the HBM streams (a count whose trip the slice does not hold is not run) |
+| `shared_stream(read \| write)` | `shared.cuh` | `shared.read`, `shared.write`: conflict-free 16-byte accesses, swept over 1, 2, 3, 6 a thread a trip (8 KB a CTA each) |
+| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`, swept over 2, 4, 8, 16 independent accumulators a warp, its fragments read once before the loop), `issue` (FFMA and LOP3 chains on two pipes, swept over 2, 4, 8 chains a pipe), `issue.float` (512 FFMA a trip, swept over 4, 8, 16, 32 chains) |
+| `wgmma_rate()`, `wgmma_step(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64n64k16 bf16.f32 (4 warpgroups, A from registers, swept over 2, 4, 8 steps a commit group), and the `wgmma.step` cost of m64nNk16 (a latency chain: one warpgroup an SM, groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) |
 | `shared_port(op)` | `port.cuh` | the `shared.port` cost of `ld.global.cg`, `cp.async.cg`, `cp.async.ca`: 8 warps of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds, and the ldmatrix warps alone (a card whose L2 or a CTA's shared memory is smaller has none) |
-| `reduce_rate(form, lines)` | `reduce.cuh` | the `global.reduce` cost of `red.global.add.f32` and the sm_90 `red.global.add.v2.f32`, into 64 lines of each CTA's own or 1,024 lines every CTA shares |
+| `reduce_rate(form, lines)` | `reduce.cuh` | the `global.reduce` cost of `red.global.add.f32` and the sm_90 `red.global.add.v2.f32`, into 64 lines of each CTA's own or 1,024 lines every CTA shares, swept over 4, 8, 16 reductions a warp a trip |
 | `attribute(name)`, `compute_capability()` | `attribute.cuh` | a fact the card states of itself, a runtime attribute (`sm_count`, `l2_bytes`, and the architecture's `warp_size`, `regs_per_cta`, ...) |
 
 A PRIMITIVE AN ARCHITECTURE LACKS IS GUARDED to the ones that have it: the warpgroup MMA's kernels compile their bodies on
@@ -303,26 +303,40 @@ toolchain:
 warpline's own build registers its pinned toolkit (`//toolchain:cuda_probe_toolchain`, a dev dependency).
 
 A CTA an SM, 512 threads; each launch records a CTA's nanosecond timer and cycle counter at its start and end, the span the
-last end less the first start, the clock the CTAs' mean cycles over nanoseconds, and a row's rate the work over SMs x span x
-clock, the best of five launches after a warm-up (every run's rate is written beside it; `probes/common/core.cuh`'s timed
-launch). A cost is the least of five measurements. Every launch's result is checked EXACTLY against the host (each thread's
-sum of the words it read, every word written, every accumulator, every chain, every float reduced), and a row or a cost
-whose check fails is not written.
+last end less the first start, the clock the CTAs' mean cycles over nanoseconds, and a launch's rate its work over SMs x
+span x clock. THE TIMED LAUNCH (`probes/common/core.cuh`'s `measure`) is five launches after a warm-up, its rate the best of
+them, every run's written beside it. THE PROBES REACH THE HARDWARE'S PEAK: a row's primitive is compiled at each of several
+counts of the work a thread or a warp keeps in flight (the loads or stores a trip, the independent accumulators, the chains,
+the steps a commit group: each count a kernel of its own, held by the SASS check), each count the timed launch, and THE
+SWEEP (`core.cuh`'s `sweep`) takes the best count's: the row is the best of its counts' best of five, and writes the count it
+took (`in_flight`) and every count's rate and runs (`sweep`). The row reached its PLATEAU (`plateau`) where the best count
+is below the sweep's largest, or the largest count's worst run is within 1% of the best run of the count before it (a gain
+the runs' own noise holds is no rise); a row that did not is still rising at the sweep's largest count, the hardware's peak
+above it, and a card's recording refuses it (widen the sweep and record again). So a row is the most the hardware did over
+the work in flight and the repeats, and a kernel that does more refutes it. A cost is the least of five measurements; a cost
+of a rate (`global.reduce`) is swept as a row is, its least count taken. Every launch's result is checked EXACTLY against
+the host (each thread's sum of the words it read, every word written, every accumulator, every chain, every float reduced),
+and a row or a cost any of whose counts' checks fails is not written.
 
-THE WORK A TRIP IS THE SASS'S: each primitive prices a trip at its constants (`kGlobalTrip`, `kSharedTrip`, `kMmaTrip`,
-`kMixTrip`, `kFloatTrip`, `kWgmmaTrip`, `kPortTrip`, `kPortBatch`, `kReduceTrip`) and `//probes:sm90a_check` and
-`//probes:sm80_check` (warpline's own, on its pinned toolkit) hold each primitive's loop's class counts and instructions to
-them exactly in each descriptor's compiled program (`probes/common/declarations.json`, and the warpgroup MMA's and the
-two-wide reduction's, sm_90a's alone, `probes/common/sm_90a.declarations.json`), on every build. They found two things the
-assembler does: it folds a chain of adds of a constant into one add (so the integer chains are LOP3s each read by two later
-steps), and it hoists a plain `ld.shared` out of a loop (so the shared primitives use `ld.volatile`).
+THE WORK A TRIP IS THE SASS'S: each primitive prices a trip at its count (`TRIP`, `ACC`, `CHAINS`, `STEPS`, a template
+parameter each) or its constants (`kFloatTrip`, `kPortTrip`, `kPortBatch`), and `//probes:sm90a_check` and
+`//probes:sm80_check` (warpline's own, on its pinned toolkit) hold each loop's class counts and instructions to them exactly,
+every count the sweep runs, in each descriptor's compiled program (`probes/common/declarations.json`, and the warpgroup MMA's
+and the two-wide reduction's, sm_90a's alone, `probes/common/sm_90a.declarations.json`), on every build. They found four
+things the assembler does: it folds a chain of adds of a constant into one add (so the integer chains are LOP3s each read
+by two later steps); it hoists a plain `ld.shared` out of a loop (so the shared primitives use `ld.volatile`); given one
+value for an MMA's fragment registers, it copies it into each register every trip, six instructions beside four MMAs (sm_80
+reads kernel parameters from the constant bank every trip instead), so the MMA loop reads its fragments from global memory
+once, before the loop, and its trip is its MMAs and the loop's own; and sm_80 leaves a loop of over about 200 instructions
+by a call (so the issue mix's trip stays under it, every instruction it prices exact, and the float trip's 512 FFMA declare
+it).
 
 A CARD'S RECORDING writes its facts file ([the facts](facts.md#a-card)): `//probes/record:h100` is the H100's, a device
 action the router places on a card that serves its needs (`sm_90a`, `gpu_exclusive`), its output a directory holding the
 table, and `//probes/record:card` writes that into the checkout's card (`probes/record/record_card.py`): the table as its
 `rates`, the card facts the probe measured as the card's own, the architecture facts it measured held to the architecture's
 file (a card that differs is refused), the recording's probe commit held to the checkout's (`-dirty` where `probes/`
-differs from its HEAD):
+differs from its HEAD), and a row or a cost whose sweep reached no plateau refused, named with its sweep:
 
     bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
     bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100

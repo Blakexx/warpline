@@ -1,6 +1,7 @@
 // probes/common/wgmma.cuh -- THE WARPGROUP MMA, sm_90a's (docs/floor.md#the-probes). `wgmma_rate`: its throughput, 4
-// warpgroups a CTA each a loop of m64n64k16 steps into 2 accumulators (a `tensor` row). `wgmma_step`: its latency chain, one
-// warpgroup an SM, a group of 8 steps of m64nNk16 into one accumulator less a group of 4, over 4 (a `wgmma.step` cost).
+// warpgroups a CTA each a loop of commit groups of STEPS m64n64k16 steps into 2 accumulators, STEPS swept (a `tensor`
+// row). `wgmma_step`: its latency chain, one warpgroup an SM, a group of 8 steps of m64nNk16 into one accumulator less a
+// group of 4, over 4 (a `wgmma.step` cost).
 // GUARDED: the kernels' bodies compile on sm_90a alone (the image of another architecture is an empty kernel), and a
 // primitive run on a card of another compute capability than 9.0 refuses.
 #pragma once
@@ -11,9 +12,10 @@
 
 namespace probes {
 
-//: a warpgroup MMA trip: 4 m64n64k16 steps a warpgroup (a warp instruction each of its 4 warps); a warpgroup's threads; the
-//: tiles of A (64 x 16) and of B (16 x 64), bf16, K-major, no swizzle (core matrices 128 bytes apart along K, 256 along M or N)
-constexpr int kWgmmaTrip = 4, kWarpgroup = 128, kWgmmaA = 2048, kWgmmaB = 2048;
+//: a warpgroup MMA trip: STEPS m64n64k16 steps a warpgroup in one commit group (a warp instruction each of its 4 warps),
+//: STEPS swept over 2, 4 and 8, a warpgroup's steps 2^18 in all; a warpgroup's threads; the tiles of A (64 x 16) and of B
+//: (16 x 64), bf16, K-major, no swizzle (core matrices 128 bytes apart along K, 256 along M or N)
+constexpr int kWgmmaAll = 1 << 18, kWarpgroup = 128, kWgmmaA = 2048, kWgmmaB = 2048;
 
 //: a GMMA operand descriptor of a shared tile, no swizzle: its address, its leading and its stride byte offsets (16-byte units)
 __device__ __forceinline__ uint64_t wgmma_desc(uint32_t at, uint32_t lead, uint32_t stride) {
@@ -103,9 +105,10 @@ __device__ __forceinline__ void fill_bf16(uint16_t* tile, int count, uint16_t v)
 
 constexpr uint16_t kBf16One = 0x3F80, kBf16Eighth = 0x3B80;  // 1.0 and 2^-8
 
-//: TENSOR, A WARPGROUP'S MMA: 4 warpgroups a CTA, each a trip kWgmmaTrip m64n64k16 steps alternately into 2 accumulators,
-//: A from registers (every element 1.0), B from shared memory (every element 2^-8), the trip one commit group waited for:
-//: each step adds 16 x 2^-8 = 1/16 to every accumulator, exactly
+//: TENSOR, A WARPGROUP'S MMA: 4 warpgroups a CTA, each a trip STEPS m64n64k16 steps alternately into 2 accumulators, A
+//: from registers (every element 1.0), B from shared memory (every element 2^-8), the trip one commit group waited for: each
+//: step adds 16 x 2^-8 = 1/16 to every accumulator, exactly
+template <int STEPS>
 __global__ void __launch_bounds__(kThreads, 1) wgmma_rate(int iters, float* out, Span* s) {
   __shared__ alignas(128) uint16_t tile[kWgmmaB / 2];
   fill_bf16(tile, kWgmmaB / 2, kBf16Eighth);
@@ -119,7 +122,7 @@ __global__ void __launch_bounds__(kThreads, 1) wgmma_rate(int iters, float* out,
   for (int it = 0; it < iters; ++it) {
     wgmma_fence();
 #pragma unroll
-    for (int m = 0; m < kWgmmaTrip; ++m) wgmma_rs(c[m & 1], a, b);
+    for (int m = 0; m < STEPS; ++m) wgmma_rs(c[m & 1], a, b);
     wgmma_commit_wait();
   }
 #pragma unroll
@@ -170,20 +173,25 @@ inline void sm90a_only(const Device& d, std::string_view what) {
 inline void wgmma_rate_run(Device& d, std::string_view fact, const Measure&) {
   sm90a_only(d, "the warpgroup MMA's rate");
   const int S = d.sms;
-  constexpr int kWgmmaIters = 1 << 16;
-  d.rows.push_back(measure(d, S, static_cast<double>(kWgmmaTrip) * kWgmmaIters * (kThreads / 32) * S,
-                           {std::string(fact), ", \"shape\": \"m64n64k16\", \"dtype\": \"bf16.f32\"",
-                            "wgmma m64n64k16 bf16 into f32, A from registers, B from shared memory: 4 warpgroups a CTA, 4 a "
-                            "trip each into 2 accumulators (a warp instruction each of its 4 warps)",
-                            ""},
-                           [&] { wgmma_rate<<<S, kThreads>>>(kWgmmaIters, d.outf, d.spans); },
-                           [&] {
-                             std::vector<float> got(S * kThreads * 64);
-                             CK(cudaMemcpy(got.data(), d.outf, got.size() * 4, cudaMemcpyDeviceToHost));
-                             long long wrong = 0;
-                             for (float v : got) wrong += v != kWgmmaIters * (kWgmmaTrip / 2) / 16.0f;
-                             return counted(wrong, static_cast<long long>(got.size()), "accumulators");
-                           }));
+  std::optional<Row> row = sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+    constexpr int T = decltype(n)::value;
+    constexpr int iters = kWgmmaAll / T;
+    return measure(d, S, static_cast<double>(T) * iters * (kThreads / 32) * S,
+                   {std::string(fact), ", \"shape\": \"m64n64k16\", \"dtype\": \"bf16.f32\"",
+                    "wgmma m64n64k16 bf16 into f32, A from registers, B from shared memory: 4 warpgroups a CTA, each " +
+                        std::to_string(T) +
+                        " steps a commit group into 2 accumulators (a warp instruction each of its 4 warps)",
+                    ""},
+                   [&] { wgmma_rate<T><<<S, kThreads>>>(iters, d.outf, d.spans); },
+                   [&] {
+                     std::vector<float> got(S * kThreads * 64);
+                     CK(cudaMemcpy(got.data(), d.outf, got.size() * 4, cudaMemcpyDeviceToHost));
+                     long long wrong = 0;
+                     for (float v : got) wrong += v != iters * (T / 2) / 16.0f;
+                     return counted(wrong, static_cast<long long>(got.size()), "accumulators");
+                   });
+  });
+  if (row) d.rows.push_back(*row);
 }
 
 //: the warpgroup MMA's rate, m64n64k16 bf16 into f32, A from registers (a `tensor` row); sm_90a's
