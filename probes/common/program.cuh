@@ -45,17 +45,19 @@ inline std::string runs_text(const std::vector<double>& runs) {
   return out;
 }
 
-//: a swept result's count taken, its plateau and its every count (`value`, the result's measure: a rate or cycles), as JSON
-//: members; none for a result that was not swept
+//: a swept result's count taken, its plateau and its every count (`value`, the result's measure: a rate in its canonical
+//: unit, or cycles), as JSON members; a row's count with the EVIDENCE of its clock: the SM clock its taken launch ran at and
+//: its rate a cycle an SM there (`per_cycle`), what a card's recording at a second clock reconciles a scope by; none for a
+//: result that was not swept
 template <class R>
-std::string sweep_text(const R& r, const char* value) {
+std::string sweep_text(const R& r, const char* value, bool device = false) {
   if (r.sweep.empty()) return "";
   std::string points;
   for (const Point& p : r.sweep) {
-    char head[160];
+    char head[200];
     if (p.clock > 0)
-      std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g, \"clock_ghz\": %.4f", p.in_flight, value, p.value,
-                    p.clock);
+      std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g, \"clock_ghz\": %.4f, \"per_cycle\": %.6g",
+                    p.in_flight, value, p.value, p.clock, device ? p.value / (p.clock * p.sms) : p.value);
     else
       std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g", p.in_flight, value, p.value);
     points += (points.empty() ? "" : ",\n    ") + std::string(head) + ", \"runs\": [" + runs_text(p.runs) + "]}";
@@ -64,39 +66,40 @@ std::string sweep_text(const R& r, const char* value) {
          ", \"sweep\": [" + points + "],";
 }
 
-//: THE TABLE a run writes at `path` (`warpline-rates/1`): every row and cost whose check is exact, a swept one with its
-//: sweep, and the facts the card states of itself; 0 where every row and cost passed its check, 1 where one did not (it is
-//: not written), 2 where no row did or the table cannot be written. Needs no card: a test writes a table of its own
+//: THE TABLE a run writes at `path` (`warpline-rates/2`): every row and cost whose check is exact, each row's rate in its
+//: stream's canonical unit and no clock (a swept one with its sweep, the clocks it ran at its evidence), and the facts the
+//: card states of itself; 0 where every row and cost passed its check, 1 where one did not (it is not written), 2 where no
+//: row did or the table cannot be written. Needs no card: a test writes a table of its own
 inline int write_table(const char* path, const Device& d, const std::string& commit, const std::string& file) {
-  bool all = true;
+  bool all = true, any = false;
   for (const Cost& c : d.costs) all = all && c.ok;
-  std::vector<double> clocks;
   for (const Row& r : d.rows) {
     all = all && r.ok;
-    if (r.ok) clocks.push_back(r.clock);
+    any = any || r.ok;
   }
-  std::sort(clocks.begin(), clocks.end());
   FILE* f = std::fopen(path, "w");
-  if (!f || clocks.empty()) {
+  if (!f || !any) {
     std::fprintf(stderr, "rates: %s\n", f ? "no row passed its check" : "cannot write the table");
     return 2;
   }
-  std::fprintf(f, "{\"format\": \"warpline-rates/1\", \"device\": %s, \"sms\": %d, \"clock_ghz\": %.4f,\n \"source\": {\"kind\": \"measured\", \"card\": %s, \"probe\": %s},\n \"about\": %s,\n \"rows\": [",
-               json_text(d.name).c_str(), d.sms, clocks.back(), json_text(d.name).c_str(), json_text(commit).c_str(),
-               json_text(file + ": a row's rate is the best of its sweep of the work in flight (in_flight, the count taken; sweep, "
-                                "every count's), each count the best of " + std::to_string(kRepeats) +
-                         " launches after a warm-up, a CTA an SM, at its own clock; plateau, the best count below the "
-                         "sweep's largest or the largest's worst run within " +
-                         std::to_string(static_cast<int>(kPlateau * 100)) +
+  std::fprintf(f, "{\"format\": \"warpline-rates/2\", \"device\": %s, \"sms\": %d,\n \"source\": {\"kind\": \"measured\", \"card\": %s, \"probe\": %s},\n \"about\": %s,\n \"rows\": [",
+               json_text(d.name).c_str(), d.sms, json_text(d.name).c_str(), json_text(commit).c_str(),
+               json_text(file + ": a row's rate is in its stream's canonical unit (an SM's own a cycle an SM, the device's a "
+                                "nanosecond, its SMs at once; no clock), the best of its sweep of the work in flight "
+                                "(in_flight, the count taken; sweep, every count's, each with the SM clock its taken launch "
+                                "ran at and its rate a cycle an SM there, per_cycle), each count the best of " +
+                         std::to_string(kRepeats) +
+                         " launches after a warm-up, a CTA an SM; plateau, the best count below the sweep's largest or "
+                         "the largest's worst run within " + std::to_string(static_cast<int>(kPlateau * 100)) +
                          "% of the best run of the count before it; a cost the least of " + std::to_string(kRepeats) +
-                         " measurements after a warm-up (a cost of a rate swept as a row, its least count taken); "
-                         "clock_ghz the highest clock a row ran at").c_str());
+                         " measurements after a warm-up (a cost of a rate swept as a row, its least count taken)").c_str());
   bool first = true;
   for (const Row& r : d.rows) {
     if (!r.ok) continue;
-    std::fprintf(f, "%s\n  {\"stream\": \"%s\"%s, \"rate\": %.6g, \"sms\": %d, \"clock_ghz\": %.4f, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
-                 first ? "" : ",", r.stream.c_str(), r.extra.c_str(), r.rate, r.sms, r.clock, runs_text(r.runs).c_str(),
-                 sweep_text(r, "rate").c_str(), json_text(r.probe).c_str(), json_text(r.check).c_str());
+    std::fprintf(f, "%s\n  {\"stream\": \"%s\"%s, \"rate\": %.6g, \"sms\": %d, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
+                 first ? "" : ",", r.stream.c_str(), r.extra.c_str(), r.rate, r.sms, runs_text(r.runs).c_str(),
+                 sweep_text(r, "rate", device_scope(r.stream)).c_str(), json_text(r.probe).c_str(),
+                 json_text(r.check).c_str());
     first = false;
   }
   std::fprintf(f, "]");

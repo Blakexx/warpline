@@ -60,7 +60,7 @@ memory) to the card's architecture's, and refuses a card that differs.
 
     {"format": "warpline-facts/1", "card": "NVIDIA H100 80GB HBM3", "architecture": "sm_90",
      "facts": {"sm_count": {"value": 132, "measured_by": "..."}, "l2_bytes": {"value": 52428800, "documented_by": "..."}},
-     "rates": {"format": "warpline-rates/1", "device": "NVIDIA H100 80GB HBM3", "sms": 132, ...}}
+     "rates": {"format": "warpline-rates/2", "device": "NVIDIA H100 80GB HBM3", "sms": 132, ...}}
 
 `card` is the device's name as the driver reports it; the file's name is its SLUG, the name past the vendor's word, lower
 case, `-` between words (`warpline.facts.slug`: `h100-80gb-hbm3`). Its facts are the product's own (`sm_count`, and
@@ -69,14 +69,16 @@ and its `rates`, where measured, are its RATES TABLE ([below](#the-rates)): the 
 the card's `sm_count`. A card's file is written by hand first, naming the card and its architecture; its RECORDING then
 writes the rest from the probe's run ([the probes](floor.md#the-probes)): the rates, and the card facts the probe measured
 (`sm_count`, `l2_bytes`: a runtime attribute each, `measured_by` the probe at its commit), the architecture facts the probe
-measured held to the architecture's file (a card that differs is refused). The H100's:
+measured held to the architecture's file (a card that differs is refused), and, recorded at two locked SM clocks, each
+stream's scope told and the L2's settled. The H100's:
 
-    bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)   # on an H100 the router places it on
-    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100      # into warpline/facts/cards/h100-80gb-hbm3.json
+    bazel build //probes/record:h100 //probes/record:h100_1200 --define=probe_commit=$(git rev-parse HEAD)  # 1980, 1200 MHz
+    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100 --and .bazel/bin/probes/record/h100_1200
 
-Shipped: `h100-80gb-hbm3`, its rates and costs measured by the probes at their commit; two of its rows are under-run by
-warpline's own floor tests, so a floor priced at them can be above what the card does on their streams: `tensor m16n8k16
-f16.f32` (the probe's MMA loop reaches about 12% less than the pipe) and `hbm.read` (0.3%) ([the floor's
+Shipped: `h100-80gb-hbm3`, its rates and costs measured by the probes at affc536 (one clock, written as
+`warpline-rates/2`: each device stream's rate x its row's clock x its SMs); two of its rows are under-run by warpline's own
+floor tests, so a floor priced at them can be above what the card does on their streams: `tensor m16n8k16 f16.f32` (the
+probe's MMA loop reached about 12% less than the pipe) and `hbm.read` (0.3%) ([the floor's
 tests](floor.md#the-floors-tests)).
 
 A FACT'S ONLY MEASURED SOURCE IS WARPLINE'S OWN PROBE RUN: each architecture's descriptor (`probes/sm90a.cu`) answers every
@@ -88,13 +90,17 @@ repository's records.
 
 ### The rates
 
-A RATES TABLE, `warpline-rates/1` (`warpline.facts.RATES_FORMAT`), is what the probes write on a card (an architecture's
-descriptor's program, `probes/sm90a.cu`) and
-the form a card's `rates` takes, and a user's own table of their card: its `device`, `sms`, `clock_ghz`, `source` (`measured`,
-the card and the probe's commit; or `spec`, the sheet it was written from) and its rows, a row a STREAM. The streams are the
-schema's (the streams of `schema.json`'s rates), each with the quantities of work it covers and its SCOPE: `device` (HBM and the
-L2, every SM's at once, timed at its row's own clock) or `sm` (shared memory, the tensor pipe, the issue: an SM's own, in
-cycles at the table's clock). What a row means and how the floor prices with it is [the floor's](floor.md#the-rates-warpline-rates1).
+A RATES TABLE, `warpline-rates/2` (`warpline.facts.RATES_FORMAT`), is what the probes write on a card (an architecture's
+descriptor's program, `probes/sm90a.cu`) and the form a card's `rates` takes, and a user's own table of their card: its
+`device`, `sms`, `source` (`measured`, the card and the probe's commit; or `spec`, the sheet it was written from) and its
+rows, a row a STREAM. FACTS ARE IN THEIR CANONICAL UNITS, RECONCILED AT THE CLOCK: a table states no clock, and each rate is
+in its stream's SCOPE's unit: `sm` (shared memory, the tensor pipe, the issue: an SM's own, its work a cycle an SM) or
+`device` (HBM: every SM's at once, its work a nanosecond, the row's SMs together); the floor reconciles them at the SM
+clock it is asked at, a run's own. The streams are the schema's (the streams of `schema.json`'s rates), each with the
+quantities of work it covers and its scope; the L2's scope is MEASURED (`scope_measured`): a card's recording at two locked
+SM clocks tells whether its rate holds a cycle or a nanosecond, and its rows state the scope told (`"scope"`), the
+schema's (`device`) until then. A `warpline-rates/1` table (every rate a cycle an SM at a `clock_ghz`) is read as its `/2`
+equal. What a row means and how the floor prices with it is [the floor's](floor.md#the-rates-warpline-rates2).
 
 A table also holds COSTS (`"costs"`, the schema's `costs`): one operation's measured cycles of the SM's clock, which a
 model of a kernel prices its parts with and the floor does not read. Each has its name and its key, each a text:
@@ -110,12 +116,17 @@ model of a kernel prices its parts with and the floor does not read. Each has it
 Every row and cost of a table is its probe run's (or, for a `spec` table, the sheet's): a table holds no number another
 program measured. A measured row is the hardware's peak as its probe reached it ([the probes](floor.md#the-probes)): the
 best of five launches at each count of the work in flight the probe sweeps, the best count taken, and the row carries its
-`runs` (the taken count's five), `in_flight` (the count), `sweep` (every count's `rate` and `runs`) and `plateau` (whether
-the sweep reached it: a card's recording refuses a row that did not); a swept cost (`global.reduce`) the same, its least
-count taken. A reader of the rates reads none of them, and a hand-written table need not state them:
+`runs` (the taken count's five), `in_flight` (the count), `sweep` (every count's `rate` and `runs`, with its EVIDENCE of
+the clock: the SM clock its taken launch ran at, `clock_ghz`, and its rate a cycle an SM there, `per_cycle`) and `plateau`
+(whether the sweep reached it: a card's recording refuses a row that did not); a swept cost (`global.reduce`) the same,
+its least count taken. A card recorded at two clocks carries each row's two (`clocks`: each clock's `per_cycle` and
+`per_ns`) and the unit that held across them (`invariant`). A reader of the rates reads none of them, and a hand-written
+table need not state them:
 
-    {"stream": "hbm.read", "rate": 12.15, "sms": 132, "clock_ghz": 1.96, "runs": [...], "in_flight": 8, "plateau": true,
-     "sweep": [{"in_flight": 2, "rate": 9.8, "clock_ghz": 1.97, "runs": [...]}, ...], "probe": "...", "check": "..."}
+    {"stream": "hbm.read", "rate": 3228.0, "sms": 132, "runs": [...], "in_flight": 16, "plateau": true,
+     "sweep": [{"in_flight": 2, "rate": 2998.6, "clock_ghz": 1.9482, "per_cycle": 11.66, "runs": [...]}, ...],
+     "clocks": [{"clock_ghz": 1.98, "per_cycle": 12.35, "per_ns": 3228.0}, {"clock_ghz": 1.2, ...}],
+     "invariant": "per_ns", "probe": "...", "check": "..."}
 
 The probe's own table carries, beside its rows and costs, the facts the card states of itself (`"facts"`: a name to
 `{"value", "measured_by"}`), which the recording writes into the card's facts and not into its `rates`.

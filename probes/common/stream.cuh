@@ -1,7 +1,8 @@
 // probes/common/stream.cuh -- THE COPY STREAMS of global memory (docs/floor.md#the-probes): a CTA an SM moving 16-byte units,
-// TRIP a thread in flight a trip, swept (`global_sweep`). `global_stream`: HBM read, write or copy, a CTA its own slice of a
-// 1 GiB table once. `l2_stream`: past L1 (`ld.global.cg`), a CTA its own slice (OWN) or every CTA one table of a footprint
-// (SHARED), read again until 8 MB a CTA, the footprints the card's L2 holds.
+// TRIP a thread in flight a trip, swept. `global_stream`: HBM read, write or copy, a CTA its own slice of a 1 GiB table
+// once, TRIP 2, 4, 8, 16 (`global_sweep`). `l2_stream`: past L1 (`ld.global.cg`), a CTA its own slice (OWN) or every CTA one
+// table of a footprint (SHARED), walked again until 8 MB a CTA, the footprints the card's L2 holds, TRIP 2, 4, 8, 16, 24.
+// The device's streams: each row's rate a nanosecond, every SM at once (`device_scope`).
 #pragma once
 #include <string_view>
 
@@ -67,8 +68,10 @@ __global__ void __launch_bounds__(kThreads, 1) hbm_copy(const uint4* src, uint4*
   span_end(s);
 }
 
-//: L2 PAST L1 (`ld.global.cg`): a CTA reads a footprint of `slice` units (a power of two, a whole number of trips), `reps` times. OWN: its own
-//: slice of the table (base `blockIdx.x * slice`); SHARED: every CTA the table's first `slice` units, from its own offset
+//: L2 PAST L1 (`ld.global.cg`): a CTA walks a footprint of `slice` units (a power of two, 512 at least), `reps` times, each
+//: walk ceil(slice / (512 TRIP)) trips of TRIP units a thread, the units past the footprint's end wrapping to its start (a
+//: trip larger than the footprint reads it more than once: `walk_check`). OWN: its own slice of the table (base `blockIdx.x
+//: * slice`); SHARED: every CTA the table's first `slice` units, from its own offset
 template <int TRIP>
 __global__ void __launch_bounds__(kThreads, 1) l2_read(const uint4* src, uint64_t slice, int own, int reps, uint32_t* sums,
                                                        Span* s) {
@@ -130,9 +133,41 @@ constexpr Measure global_stream(Global g) { return {&global_stream_run, static_c
 
 enum class L2 : int { own, shared };
 
+//: the units a thread reads a walk of `l2_read` at TRIP: ceil(slice / (512 TRIP)) trips of TRIP
+inline uint64_t walk_units(uint64_t slice, int trip) {
+  const uint64_t per = static_cast<uint64_t>(kThreads) * trip;
+  return (slice + per - 1) / per * trip;
+}
+
+//: each thread's sum of the words `l2_read` read at TRIP: thread t of CTA b reads, a walk, the units t + 512 ((r + j) mod P),
+//: j < `walk_units`, P = slice / 512, r its offset's (SHARED: (4096 b mod slice) / 512, OWN: 0, its own slice's base b slice)
+inline std::string walk_check(const Device& d, uint64_t slice, int own, int reps, int ctas, int trip) {
+  std::vector<uint32_t> got(ctas * kThreads);
+  CK(cudaMemcpy(got.data(), d.sums, got.size() * 4, cudaMemcpyDeviceToHost));
+  const uint64_t positions = slice / kThreads, units = walk_units(slice, trip), full = units / positions,
+                 rest = units % positions;
+  long long wrong = 0;
+  std::vector<uint32_t> at(positions);
+  for (int t = 0; t < kThreads; ++t) {
+    for (int b = 0; b < ctas; ++b) {
+      if (own || b == 0)
+        for (uint64_t p = 0; p < positions; ++p) at[p] = fold((own ? b * slice : 0) + t + kThreads * p);
+      uint32_t whole = 0, part = 0;
+      for (uint64_t p = 0; p < positions; ++p) whole += at[p];
+      const uint64_t r = own ? 0 : ((b * 4096ull) & (slice - 1)) / kThreads;
+      for (uint64_t j = 0; j < rest; ++j) part += at[(r + j) % positions];
+      const uint32_t want = whole * static_cast<uint32_t>(full) + part;
+      wrong += got[b * kThreads + t] != want * static_cast<uint32_t>(reps);
+    }
+  }
+  return counted(wrong, static_cast<long long>(ctas) * kThreads, "threads' sums of the words read");
+}
+
 //: L2 OWN: a CTA its own slice, 8 MB a CTA in all: 128 KB, or the largest power of two whose slices, every SM's, fit the
 //: device's L2 (64 KB at least). L2 SHARED: every CTA one table of the footprint, from its own offset, 8 MB a CTA in all; a
-//: footprint the device's L2 does not hold is no L2 row. A count of the sweep whose trip the slice does not hold is not run
+//: footprint the device's L2 does not hold is no L2 row. Swept over 2, 4, 8, 16 and 24 loads a thread a trip (the most
+//: its registers hold: 16 left the smallest footprint's rate still rising), a trip that spans more than the footprint
+//: reading it more than once (`walk_check`)
 inline void l2_stream_run(Device& d, std::string_view fact, const Measure& m) {
   const int S = d.sms;
   const std::string stream(fact);
@@ -146,26 +181,27 @@ inline void l2_stream_run(Device& d, std::string_view fact, const Measure& m) {
   }
   const uint64_t slice = bytes / 16;
   const int reps = static_cast<int>(std::max<uint64_t>(1, (8ull << 20) / bytes));
-  std::optional<Row> row = global_sweep([&](auto n) -> std::optional<Row> {
+  std::optional<Row> row = sweep<2, 4, 8, 16, 24>([&](auto n) -> std::optional<Row> {
     constexpr int T = decltype(n)::value;
-    if (slice % (static_cast<uint64_t>(kThreads) * T)) return std::nullopt;
-    const std::string flight = ", " + std::to_string(T) + " loads a thread in flight a trip";
+    const uint64_t walked = walk_units(slice, T) * kThreads * 16;
+    const std::string flight = ", " + std::to_string(T) + " loads a thread in flight a trip, " + std::to_string(walked) +
+                               " bytes a CTA a walk";
     if (own_slice)
-      return measure(d, S, static_cast<double>(bytes) * reps * S,
+      return measure(d, S, static_cast<double>(walked) * reps * S,
                      {stream, "",
                       "past L1 (ld.global.cg): a CTA its own " + std::to_string(bytes / 1024) + " KB slice " +
                           std::to_string(reps) + " times (every SM's slice in an L2 of " + std::to_string(d.l2 >> 20) +
                           " MB)" + flight,
                       ""},
                      [&] { l2_read<T><<<S, kThreads>>>(d.src, slice, 1, reps, d.sums, d.spans); },
-                     [&] { return sums_check(d, slice, 1, reps, S); });
-    return measure(d, S, static_cast<double>(bytes) * reps * S,
+                     [&] { return walk_check(d, slice, 1, reps, S, T); });
+    return measure(d, S, static_cast<double>(walked) * reps * S,
                    {stream, ", \"footprint\": " + std::to_string(bytes),
                     "past L1 (ld.global.cg): every CTA one " + std::to_string(bytes) + "-byte table " + std::to_string(reps) +
                         " times from its own offset" + flight,
                     ""},
                    [&] { l2_read<T><<<S, kThreads>>>(d.src, slice, 0, reps, d.sums, d.spans); },
-                   [&] { return sums_check(d, slice, 0, reps, S); });
+                   [&] { return walk_check(d, slice, 0, reps, S, T); });
   });
   if (row) d.rows.push_back(*row);
 }

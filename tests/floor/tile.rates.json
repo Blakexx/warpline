@@ -1,6 +1,6 @@
-{"format": "warpline-rates/1", "device": "a test card", "sms": 1, "clock_ghz": 1.0,
+{"format": "warpline-rates/2", "device": "a test card", "sms": 1,
  "source": {"kind": "spec", "from": "the graph's test of warpline_floor_bound: rates written by hand"},
- "about": "the graph's test of warpline_floor_bound: a card of one SM at 1 GHz (the record's one nanosecond a cycle)",
+ "about": "the graph's test of warpline_floor_bound: a card of one SM (an SM's own streams a cycle, the device's a nanosecond; asked at 1 GHz, the record's one nanosecond a cycle)",
  "rows": [{"stream": "hbm.read", "rate": 10, "probe": "the test's"},
           {"stream": "hbm.write", "rate": 10, "probe": "the test's"},
           {"stream": "l2.own", "rate": 20, "probe": "the test's"},

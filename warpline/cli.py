@@ -13,13 +13,14 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   instrumented (`run.py`, docs/run-layer.md): its records and the profiler's exports collected into DIR, and, with `--place`,
   the run manifest written there from them (`DIR/run.manifest.json`, by `run-manifest`'s code). At least one instrument; an
   instrument whose module is absent is refused by name.
-- `warpline floor <work> --rates FILE|DEVICE [--param NAME=VALUE]... [--parameters FILE] [--json] [-o FILE] [--bound FILE
+- `warpline floor <work> --rates FILE|DEVICE --clock GHZ [--param NAME=VALUE]... [--parameters FILE] [--json] [-o FILE] [--bound FILE
   --factor F [--tolerance T] [--twin-tolerance T] [--kernel REGEX] [--figure launch/grid_ns|launch/ns|launch/cycles] [--reason TEXT]]`: a kernel's
   FLOOR (`floor.py`, docs/floor.md), its work (a declaration's file, or a work function `module.path:function` called with
   the cell the parameters make) over a card's rates (a rates table's file, a card's facts file, or a shipped card's name:
-  `facts.rates_of`, docs/facts.md), by phase, the stream that binds it and the counters it expects; with `--bound`, the
-  declarations a run's manifests are judged by (`compare`): the time, each counter and every stamped run's twin, written to
-  FILE.
+  `facts.rates_of`, docs/facts.md), at the SM clock `--clock` (the floor is a function of it: the chain's cycles, the
+  device's nanoseconds and the clock they cross at are printed beside it), by phase, the stream that binds it and the
+  counters it expects; with `--bound`, the declarations a run's manifests are judged by (`compare`): the time against the
+  floor at each run's own clock, each counter (its band at `--clock`) and every stamped run's twin, written to FILE.
 
 A module gives what it can through its `cli`: `RUN_GIVES`, a flag of `run-manifest` to a function `(paths, place) ->
 manifest.RunPart` (the `SELECTED` input's also takes `launch`, `--launch I`); `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); and `rule_names(ledger)`, the rule
@@ -216,7 +217,7 @@ def write_floor(a) -> int:
     try:
         cell = _given(a)
         work = floor_mod.work_of(a.work, cell)
-        result = floor_mod.floor(work, facts.rates_of(a.rates), cell)
+        result = floor_mod.floor(work, facts.rates_of(a.rates), cell, a.clock)
         if a.bound:
             kernel = a.kernel or work.kernel
             if not kernel:
@@ -285,8 +286,11 @@ def register(sub) -> None:
     fl.add_argument("work", help="the kernel's work: a declaration's file (`warpline-work/1`, docs/floor.md), or a work "
                                  "function `module.path:function` called with the cell")
     fl.add_argument("--rates", metavar="FILE|DEVICE", required=True,
-                    help="the card's rates: a rates table's file (`warpline-rates/1`, the probes'), a card's facts file "
+                    help="the card's rates: a rates table's file (`warpline-rates/2`, the probes'), a card's facts file "
                          f"(`warpline-facts/1` with its rates), or a shipped card's name ({', '.join(facts.cards()) or 'none'})")
+    fl.add_argument("--clock", metavar="GHZ", type=float, required=True,
+                    help="the SM clock the floor is asked at, GHz (a run's own: its manifest's launch/clock_ghz; the bound "
+                         "judges each run at its own, and this clock prices the counters' bands)")
     fl.add_argument("--param", metavar="NAME=VALUE", action="append", help="a field of the cell (a number where it reads as one)")
     fl.add_argument("--parameters", metavar="FILE", help="the cell, a JSON object (the --param fields after it)")
     fl.add_argument("--json", action="store_true", help="the floor as data")

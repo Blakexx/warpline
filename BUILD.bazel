@@ -259,6 +259,7 @@ genrule(
 
 warpline_floor_bound(
     name = "tile_floor_bound",
+    clock_ghz = "1.0",
     factor = "1.15",
     params = {"n": "10"},
     rates = "//tests/floor:tile.rates.json",
@@ -273,6 +274,7 @@ py_library(
 
 warpline_floor_bound(
     name = "tile_floor_function_bound",
+    clock_ghz = "1.0",
     factor = "1.15",
     params = {"n": "10"},
     rates = "//tests/floor:tile.rates.json",

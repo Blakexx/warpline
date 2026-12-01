@@ -28,15 +28,15 @@
   {"name": "l2_bytes", "unit": "bytes", "optional": true, "doc": "the card's L2 cache (cudaDevAttrL2CacheSize)"}
  ],
  "rates": {
-  "format": "warpline-rates/1",
-  "about": "a card's measured rates: a row a stream, its `rate` the stream's work a cycle an SM, measured on `sms` SMs at `clock_ghz` (the table's by default), and a cost an operation, its `cycles` the operation's of the SM's clock; the probes write it (an architecture's probe program, probes/sm90a.cu), a card file holds it as `rates`",
+  "format": "warpline-rates/2",
+  "about": "a card's measured rates: a row a stream, its `rate` in its scope's canonical unit (an SM's own stream, `sm`: its work a cycle an SM; the device's, `device`: its work a nanosecond, the row's `sms` SMs at once), measured on `sms` SMs (the table's by default), and a cost an operation, its `cycles` the operation's of the SM's clock; no clock: a floor reconciles the units at the SM clock it is asked at. A stream whose scope is measured (`scope_measured`) has the scope given here until a card's recording measures it at two SM clocks; its rows then state it (`scope`). The probes write it (an architecture's probe program, probes/sm90a.cu), a card file holds it as `rates`",
   "sources": {"measured": ["card", "probe"], "spec": ["from"]},
   "streams": [
    {"name": "hbm.read", "covers": ["hbm.read"], "scope": "device", "unit": "bytes"},
    {"name": "hbm.write", "covers": ["hbm.write"], "scope": "device", "unit": "bytes"},
    {"name": "hbm", "covers": ["hbm.read", "hbm.write"], "scope": "device", "unit": "bytes"},
-   {"name": "l2.own", "covers": ["l2.own"], "scope": "device", "unit": "bytes"},
-   {"name": "l2.shared", "covers": ["l2.shared"], "scope": "device", "unit": "bytes", "keyed_by": ["footprint"], "doc": "a row a footprint: the bytes every CTA reads from, `footprint`"},
+   {"name": "l2.own", "covers": ["l2.own"], "scope": "device", "scope_measured": true, "unit": "bytes"},
+   {"name": "l2.shared", "covers": ["l2.shared"], "scope": "device", "scope_measured": true, "unit": "bytes", "keyed_by": ["footprint"], "doc": "a row a footprint: the bytes every CTA reads from, `footprint`"},
    {"name": "shared.read", "covers": ["shared.read"], "scope": "sm", "unit": "bytes"},
    {"name": "shared.write", "covers": ["shared.write"], "scope": "sm", "unit": "bytes"},
    {"name": "shared", "covers": ["shared.read", "shared.write"], "scope": "sm", "unit": "bytes"},
