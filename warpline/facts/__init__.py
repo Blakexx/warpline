@@ -13,10 +13,12 @@ its runner read it as any other consumer does (`@warpline//:facts`, or the files
   `load_rates`), the probes' output (an architecture's descriptor, probes/sm90a.cu), the one form a user's own measured table
   takes too. A table holds ROWS (a stream's rate, `Rate`) and COSTS (one operation's measured cycles, `Cost`), every one the
   probe run's; the probe's own `facts` beside them (the card's runtime attributes) are written into the card's facts, not
-  its rates (probes/record/record_card.py). A rate is in its stream's CANONICAL UNIT, and a table states no clock: an SM's
-  own stream's work a cycle an SM, a device's stream's work a nanosecond (every SM of its row at once); a floor reconciles
-  them at the SM clock it is asked at (warpline.floor). A `warpline-rates/1` table (rates a cycle an SM at a clock) is read
-  as its `/2` equal (`_from_v1`).
+  its rates (probes/record/record_card.py). A rate is in its stream's NATIVE UNIT: an SM's own stream's work a cycle an SM,
+  a device's stream's work a nanosecond (every SM of its row at once); a floor reconciles them at the SM clock it is asked
+  at (warpline.floor). A CLOCK-DEPENDENT FACT IS A LIST OF POINTS: a row a card's recording measured at several locked SM
+  clocks holds `points`, each the clock its launches ran at and the rate there, and its rate at a clock is the faster of
+  the two points nearest it (`Rate.rate_at`); a fact that does not move with the clock shows equal points. A
+  `warpline-rates/1` table (rates a cycle an SM at a clock) is read as its `/2` equal (`_from_v1`).
 - A FACT is `{"value": <int>, <provenance>: <text>}`, exactly one provenance of the schema's (`measured_by`, `validated_by`,
   `documented_by`, `declared_by`). A fact the schema does not name is refused, so is a required one absent.
 """
@@ -76,15 +78,13 @@ class FactSpec:
 @dataclass(frozen=True)
 class Stream:
     """A stream a rate row may price: the quantities of work it covers, its scope (`sm`: an SM's own, its rate work a cycle
-    an SM, its time in cycles; `device`: every SM's at once, its rate work a nanosecond, its time in nanoseconds), whether a
-    card's recording measures that scope at two SM clocks (`measured`: the schema's is the default until it does, and a
-    row then states its own) and what tells two of its rows apart."""
+    an SM, its time in cycles; `device`: every SM's at once, its rate work a nanosecond, its time in nanoseconds) and what
+    tells two of its rows apart."""
     name: str
     covers: tuple[str, ...]
     scope: str
     unit: str
     keyed_by: tuple[str, ...] = ()
-    measured: bool = False
 
 
 @dataclass(frozen=True)
@@ -116,8 +116,7 @@ def load_schema(text: str) -> Schema:
                           for f in doc[side]}
     rates = doc["rates"]
     _need(rates.get("format") == RATES_FORMAT, f"schema: its rates are {RATES_FORMAT!r}")
-    streams = {s["name"]: Stream(s["name"], tuple(s["covers"]), s["scope"], s["unit"], tuple(s.get("keyed_by", ())),
-                                 bool(s.get("scope_measured", False)))
+    streams = {s["name"]: Stream(s["name"], tuple(s["covers"]), s["scope"], s["unit"], tuple(s.get("keyed_by", ())))
                for s in rates["streams"]}
     _need(all(s.scope in SCOPES for s in streams.values()), "schema: a stream's scope is sm or device")
     costs = {c["name"]: CostSpec(c["name"], c["unit"], tuple(c["keyed_by"]), c["doc"]) for c in rates.get("costs", [])}
@@ -179,17 +178,19 @@ class Architecture:
 
 @dataclass(frozen=True)
 class Rate:
-    """A row of a rates table: the stream it prices, its rate in its scope's canonical unit (an SM's own stream's work a
-    cycle an SM; a device's stream's work a nanosecond, the row's SMs all at once), the SMs it was measured on, its key (an
-    L2 footprint, a tensor shape and dtype, an issue class), the probe's own words, and the scope a card's recording
-    measured for it at two SM clocks where its stream's is measured (`measured_scope`; else the schema's)."""
+    """A row of a rates table: the stream it prices, its rate in its scope's native unit (an SM's own stream's work a cycle
+    an SM; a device's stream's work a nanosecond, the row's SMs all at once), the SMs it was measured on, its key (an L2
+    footprint, a tensor shape and dtype, an issue class) and the probe's own words. A CLOCK-DEPENDENT row is a LIST OF
+    POINTS (`points`: each the SM clock its launches ran at, GHz, and the rate there, in the native unit): its rate at a
+    clock is the faster of the two points nearest it (`rate_at`), so the floor stays a lower bound; `rate` is then its
+    fastest point's. A row of one rate holds at every clock."""
     stream: str
     rate: float
     sms: int
     key: tuple = ()
     probe: str = ""
     check: str = ""
-    measured_scope: str = ""
+    points: tuple[tuple[float, float], ...] = ()
 
     @property
     def label(self) -> str:
@@ -208,17 +209,33 @@ class Rate:
 
     @property
     def scope(self) -> str:
-        """`device` (every SM's at once: a rate a nanosecond) or `sm` (an SM's own: a rate a cycle an SM): the row's measured
-        scope where its card's recording measured it, else the schema's."""
-        return self.measured_scope or SCHEMA.streams[self.stream].scope
+        """`device` (every SM's at once: a rate a nanosecond) or `sm` (an SM's own: a rate a cycle an SM), the schema's."""
+        return SCHEMA.streams[self.stream].scope
+
+    def nearest(self, clock_ghz: float) -> tuple[tuple[float, float], ...]:
+        """The two points nearest the SM clock `clock_ghz` (the one, of a row of one point; none, of a row of one rate)."""
+        return tuple(sorted(self.points, key=lambda p: (abs(p[0] - clock_ghz), p[0]))[:2])
+
+    def rate_at(self, clock_ghz: float) -> float:
+        """Its rate, in its native unit, at the SM clock `clock_ghz`: the faster of the two points nearest it (each read at
+        that clock: in its native unit, the larger), or its one rate."""
+        return max(r for _, r in self.nearest(clock_ghz)) if self.points else self.rate
+
+    def boundaries(self) -> tuple[float, ...]:
+        """The SM clocks at which its two nearest points change: with its points' clocks sorted, between points i and i + 2
+        (where i + 2 comes nearer than i), so its rate is one value between two neighbouring boundaries."""
+        clocks = sorted(c for c, _ in self.points)
+        return tuple((clocks[i] + clocks[i + 2]) / 2 for i in range(len(clocks) - 2))
 
     def per_ns_an_sm(self, clock_ghz: float) -> float:
         """Its work a nanosecond an SM at the SM clock `clock_ghz` (an SM's own stream's scales with it; a device's does not)."""
-        return self.rate * clock_ghz if self.scope == "sm" else self.rate / self.sms
+        rate = self.rate_at(clock_ghz)
+        return rate * clock_ghz if self.scope == "sm" else rate / self.sms
 
     def per_cycle_an_sm(self, clock_ghz: float) -> float:
         """Its work a cycle an SM at the SM clock `clock_ghz`."""
-        return self.rate if self.scope == "sm" else self.rate / self.sms / clock_ghz
+        rate = self.rate_at(clock_ghz)
+        return rate if self.scope == "sm" else rate / self.sms / clock_ghz
 
 
 @dataclass(frozen=True)
@@ -238,8 +255,9 @@ class Cost:
 
 @dataclass(frozen=True)
 class Rates:
-    """A rates table: its device, its SMs, its rows and costs in their canonical units (no clock: a floor reconciles them at
-    the SM clock it is asked at) and where they come from."""
+    """A rates table: its device, its SMs, its rows (each one rate, or a list of points at the clocks it was measured at)
+    and costs in their native units (the table's own no clock: a floor reconciles them at the SM clock it is asked at) and
+    where they come from."""
     device: str
     sms: int
     rows: tuple[Rate, ...]
@@ -328,19 +346,36 @@ def _from_v1(doc: dict) -> dict:
     return {**{k: v for k, v in doc.items() if k != "clock_ghz"}, "format": RATES_FORMAT, "rows": rows}
 
 
+def _points(r: dict, where: str) -> tuple[tuple[float, float], ...]:
+    """A row's POINTS, where it is a list of them (`points`: each `{"clock_ghz", "rate", ...}`, the SM clock its launches
+    ran at and its rate there, in the native unit; the rest its evidence), in the order of their clocks: a row states one
+    of `rate` and `points`, and no two points one clock."""
+    if "points" not in r:
+        return ()
+    _need("rate" not in r, f"rates: {where} states a rate and points: a row is one rate, or a list of points")
+    given = r["points"]
+    _need(isinstance(given, list) and given and all(isinstance(p, dict) for p in given),
+          f"rates: {where}: points is a list of {{\"clock_ghz\", \"rate\"}}, one at least")
+    out = sorted((_positive(p.get("clock_ghz"), f"{where}'s point's clock_ghz"), _positive(p.get("rate"), f"{where}'s point's rate"))
+                 for p in given)
+    _need(len({c for c, _ in out}) == len(out), f"rates: {where} states two points at one clock")
+    return tuple(out)
+
+
 def rates_from(doc) -> Rates:
     """The rates table of a parsed document (`warpline-rates/2`, or `/1` read as its equal, `_from_v1`), validated: the
-    device, its SMs, its source, no clock (a rate is in its stream's canonical unit), each row's stream (one of the schema's
-    or `issue.<class>`), rate, SMs, key and, for a stream whose scope a card measures, the scope measured (`scope`); no two
-    rows pricing one stream with one key on one SM count; each cost's name (one of the schema's), key and cycles, no cost
+    device, its SMs, its source, no clock of its own (a rate is in its stream's native unit), each row's stream (one of the schema's
+    or `issue.<class>`), its rate or its points (`_points`), SMs and key; no two rows pricing one stream with one key on one
+    SM count; each cost's name (one of the schema's), key and cycles, no cost
     stated twice."""
     if isinstance(doc, dict) and doc.get("format") == RATES_V1:
         doc = _from_v1(doc)
     _need(isinstance(doc, dict) and doc.get("format") == RATES_FORMAT, f"rates: not a rates table (format {RATES_FORMAT!r})")
     sms = doc.get("sms")
     _need(not isinstance(sms, bool) and isinstance(sms, int) and sms > 0, "rates: sms is the device's SM count")
-    _need("clock_ghz" not in doc, "rates: a table states no clock: each rate is in its stream's canonical unit (an SM's own "
-                                  "a cycle an SM, a device's a nanosecond), reconciled at the clock a floor is asked at")
+    _need("clock_ghz" not in doc, "rates: a table states no clock of its own: each rate is in its stream's native unit (an "
+                                  "SM's own a cycle an SM, a device's a nanosecond), a clock-dependent one a list of points "
+                                  "each at its clock, reconciled at the clock a floor is asked at")
     source = _source(doc.get("source"))
     rows, seen = [], set()
     for i, r in enumerate(doc.get("rows") or []):
@@ -350,16 +385,14 @@ def rates_from(doc) -> Rates:
         row_sms = r.get("sms", sms)
         _need(not isinstance(row_sms, bool) and isinstance(row_sms, int) and 0 < row_sms <= sms,
               f"rates: {where}: sms is the SMs it was measured on, 1 to {sms}")
-        _need("clock_ghz" not in r, f"rates: {where} states a clock: a rate is in its stream's canonical unit, no clock")
-        scope = r.get("scope", "")
-        _need(not scope or (SCHEMA.streams[stream].measured and scope in SCOPES),
-              f"rates: {where}: scope is a card's measured scope (sm or device) of a stream whose scope is measured "
-              f"({', '.join(n for n, x in SCHEMA.streams.items() if x.measured) or 'none'}), not {scope!r}")
+        _need("clock_ghz" not in r, f"rates: {where} states a clock: a rate is in its stream's native unit, a clock is "
+                                    f"its points' (`points`)")
         ident = (stream, key, row_sms)
         _need(ident not in seen, f"rates: {where} prices {stream} {key or ''} on {row_sms} SMs a second time")
         seen.add(ident)
-        rows.append(Rate(stream, _positive(r.get("rate"), f"{where}'s rate"), row_sms, key, str(r.get("probe", "")),
-                         str(r.get("check", "")), scope))
+        points = _points(r, where)
+        rate = max(x for _, x in points) if points else _positive(r.get("rate"), f"{where}'s rate")
+        rows.append(Rate(stream, rate, row_sms, key, str(r.get("probe", "")), str(r.get("check", "")), points))
     _need(bool(rows), "rates: no rows")
     costs, named = [], set()
     for i, c in enumerate(doc.get("costs") or []):

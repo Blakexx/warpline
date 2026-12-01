@@ -10,7 +10,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/facts.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/floor.md"}
 {"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "7dba5c64db141a1c", "target": "docs/floor.md#the-floors-tests"}
-{"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "1b819ab850c9fb08", "target": "docs/floor.md#the-probes"}
+{"pinned_at": "bd7b70e6cb57", "reviewed": true, "sha256": "00bff7667bf73c5d", "target": "docs/floor.md#the-probes"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/format.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guide.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/modules.md"}

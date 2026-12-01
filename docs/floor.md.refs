@@ -3,11 +3,11 @@
 {"pinned_at": "013d6650501b", "reviewed": true, "sha256": "3d7a051321a889dd", "target": "docs/checker-manifest.md#a-kernels-figures"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/facts.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "cb3910ffa4b06325", "target": "docs/facts.md#a-card"}
-{"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "9e50ab9e8a05f575", "target": "docs/floor.md#the-bound-and-the-idle-check"}
+{"pinned_at": "bd7b70e6cb57", "reviewed": true, "sha256": "e5f9e7054ec4b284", "target": "docs/floor.md#the-bound-and-the-idle-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "7d4c64f82c2dcdb4", "target": "docs/floor.md#the-counters"}
 {"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "7dba5c64db141a1c", "target": "docs/floor.md#the-floors-tests"}
-{"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "1b819ab850c9fb08", "target": "docs/floor.md#the-probes"}
-{"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "b870b8f251de4c0e", "target": "docs/floor.md#the-rates-warpline-rates2"}
+{"pinned_at": "bd7b70e6cb57", "reviewed": true, "sha256": "00bff7667bf73c5d", "target": "docs/floor.md#the-probes"}
+{"pinned_at": "bd7b70e6cb57", "reviewed": true, "sha256": "90e9890b2037b685", "target": "docs/floor.md#the-rates-warpline-rates2"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1f03028b55a645f2", "target": "docs/floor.md#the-twin-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "d07f98095400dc4d", "target": "docs/floor.md#the-work-function"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "34ecf5b7f556db13", "target": "docs/guide.md#5-coarse-first-then-one-detail-merged-on-anchors"}

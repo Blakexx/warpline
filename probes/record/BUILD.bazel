@@ -10,7 +10,7 @@ load("//bazel/private:recording.bzl", "probe_recording")
 #: the hermetic check (`//toolchain:hermetic`) reads the recordings
 package(default_visibility = ["//toolchain:__pkg__"])
 
-#: THE WRITER: `--from` a recording's directory into the checkout's card (`--and` the second clock's); on a machine with the
+#: THE WRITER: `--from` recordings' directories into the checkout's card (several locked clocks': its points); on a machine with the
 #: card, `--probe-bin probes/sm90a.bin` runs the probe and writes it at once
 py_binary(
     name = "card",
@@ -43,14 +43,15 @@ py_test(
     deps = ["//:facts"],
 )
 
-#: THE H100's RECORDING AT TWO SM CLOCKS, device actions the router places on a card that serves their needs (the card to
-#: itself, its SM clock locked: a provider whose host agent offers the clock lock), its probe sm_90a's and its commit the
-#: checkout's HEAD: at the H100 SXM's default level, 1980 MHz, and at 1200 MHz, which tells each stream's scope apart
-#: (`record_card.py`'s `reconciled`): `bazel build //probes/record:h100 //probes/record:h100_1200
-#: --define=probe_commit=$(git rev-parse HEAD)`, then `bazel run //probes/record:card -- --from
-#: .bazel/bin/probes/record/h100 --and .bazel/bin/probes/record/h100_1200`
+#: THE H100's RECORDING AT ITS CLOCKS: 8 device actions the router places on a card that serves their needs (the card to
+#: itself, its SM clock locked: a provider whose host agent offers the clock lock), each the probe sm_90a's at one level,
+#: 900 to 1980 MHz (the H100 SXM's default) 150 MHz apart, its commit the checkout's HEAD; `h100` is all 8:
+#: `bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)`, then
+#: `bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*` writes their points into the card
+_H100_MHZ = [900, 1050, 1200, 1350, 1500, 1650, 1800, 1980]
+
 [probe_recording(
-    name = name,
+    name = "h100_" + ("0" if mhz < 1000 else "") + str(mhz),
     clock_mhz = mhz,
     needs = [
         "sm_90a",
@@ -60,4 +61,10 @@ py_test(
     probe = "//probes:sm90a",
     tags = ["manual"],
     timeout_s = 900,
-) for name, mhz in [("h100", 1980), ("h100_1200", 1200)]]
+) for mhz in _H100_MHZ]
+
+filegroup(
+    name = "h100",
+    srcs = [":h100_" + ("0" if mhz < 1000 else "") + str(mhz) for mhz in _H100_MHZ],
+    tags = ["manual"],
+)

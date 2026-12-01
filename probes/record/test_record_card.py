@@ -111,63 +111,54 @@ class Plateau(unittest.TestCase):
         self.assertIn("global.reduce red.global.add.v2.f32 spread", str(e.exception))
 
 
-def clocked(stream, rate, clock, sms=132, **key):
-    """A probe's row of a table at the SM clock `clock`: `rate` a cycle an SM there, written in the stream's canonical unit
-    (a device's stream's a nanosecond, its SMs at once, until a card measures it), its one count's evidence."""
-    device = stream.split(".")[0] in ("hbm", "l2")
-    value = rate * clock * sms if device else rate
-    return {"stream": stream, **key, "rate": value, "sms": sms, "runs": [value], "in_flight": 4, "plateau": True,
-            "sweep": [{"in_flight": 4, "rate": value, "clock_ghz": clock, "per_cycle": rate, "runs": [value]}],
+def clocked(stream, rate, clock, **key):
+    """A probe's row of a recording: `rate` in the stream's native unit, its one count's evidence the clock its launch ran
+    at."""
+    return {"stream": stream, **key, "rate": rate, "sms": 132, "runs": [rate], "in_flight": 4, "plateau": True,
+            "sweep": [{"in_flight": 4, "rate": rate, "clock_ghz": clock, "per_cycle": rate, "runs": [rate]}],
             "probe": "made up", "check": "exact: made up"}
 
 
-def table(*rows):
-    return {"format": "warpline-rates/2", "device": "NVIDIA H100 80GB HBM3", "sms": 132,
-            "source": {"kind": "measured", "card": "NVIDIA H100 80GB HBM3", "probe": "abc"}, "rows": list(rows)}
+def recording(mhz, *rows):
+    return {"format": "warpline-rates/2", "device": "NVIDIA H100 80GB HBM3", "sms": 132, "locked_mhz": mhz,
+            "source": {"kind": "measured", "card": "NVIDIA H100 80GB HBM3", "probe": "abc"}, "rows": list(rows),
+            "costs": [{"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.29 if mhz == 1980 else 0.3}]}
 
 
-class TwoClocks(unittest.TestCase):
-    """The probe's run at two locked SM clocks: an SM's own stream holds its rate a cycle, a device's its rate a
-    nanosecond; the L2's scope is the one that held, and each row's rate the better of the two in its scope's unit."""
+class Points(unittest.TestCase):
+    """The probe recorded at several locked SM clocks: each row of the card a list of points, the clock its taken launch
+    actually ran at (the tensor rows' throttled below the lock) and its rate there in its native unit."""
 
     def setUp(self):
-        self.first = table(clocked("tensor", 0.66, 1.98, shape="m16n8k16", dtype="f16.f32"), clocked("hbm.read", 12.4, 1.98),
-                           clocked("l2.shared", 80.0, 1.98, footprint=131072), clocked("l2.own", 29.0, 1.98),
-                           clocked("issue.float", 3.95, 1.98))
-        self.second = table(clocked("tensor", 0.84, 1.2, shape="m16n8k16", dtype="f16.f32"),
-                            clocked("hbm.read", 12.4 * 1.98 / 1.2, 1.2), clocked("l2.shared", 80.5, 1.2, footprint=131072),
-                            clocked("l2.own", 29.0 * 1.98 / 1.2, 1.2), clocked("issue.float", 3.95 * 1.98 / 1.2, 1.2))
+        self.tables = [recording(mhz, clocked("tensor", rate, clock, shape="m16n8k16", dtype="f16.f32"),
+                                 clocked("hbm.read", 3228.0, mhz / 1000))
+                       for mhz, rate, clock in ((1980, 0.665, 1.87), (1200, 0.84, 1.2), (1500, 0.80, 1.5))]
 
-    def test_each_streams_scope_and_rate(self):
-        out, lines = record_card.reconciled(self.first, self.second)
+    def test_each_row_its_points(self):
+        out = record_card.merged(self.tables)
         by = {r["stream"]: r for r in out["rows"]}
+        self.assertEqual([(p["clock_ghz"], p["rate"], p["locked_mhz"]) for p in by["tensor"]["points"]],
+                         [(1.2, 0.84, 1200), (1.5, 0.8, 1500), (1.87, 0.665, 1980)])
+        self.assertTrue(all(k not in by["tensor"] for k in ("rate", "runs", "sweep", "in_flight", "plateau")))
+        self.assertEqual(by["tensor"]["points"][0]["sweep"][0]["clock_ghz"], 1.2)
         rates = facts.rates_from(out)
-        #: the tensor pipe held its rate a cycle: an SM's own, the better of the two (at 1.2 GHz) taken
-        self.assertEqual((by["tensor"]["invariant"], rates.row("tensor", "m16n8k16", "f16.f32").rate), ("per_cycle", 0.84))
-        #: HBM held its nanosecond's: the device's
-        self.assertEqual(by["hbm.read"]["invariant"], "per_ns")
-        self.assertAlmostEqual(rates.row("hbm.read").rate, 12.4 * 1.98 * 132)
-        #: the L2's scope is measured: the shared footprint's held its cycle's (an SM's own, a cycle an SM), the own slice's
-        #: its nanosecond's (the device's)
-        shared, own = rates.row("l2.shared", 131072), rates.row("l2.own")
-        self.assertEqual((shared.scope, shared.rate, by["l2.shared"]["scope"]), ("sm", 80.5, "sm"))
-        self.assertAlmostEqual(by["l2.shared"]["runs"][0], 80.5)                 # its runs a cycle an SM too
-        self.assertEqual((own.scope, by["l2.own"]["scope"]), ("device", "device"))
-        self.assertAlmostEqual(own.rate, 29.0 * 1.98 * 132)
-        self.assertEqual([c["clock_ghz"] for c in by["tensor"]["clocks"]], [1.98, 1.2])
-        #: a stream the schema scopes whose clocks say otherwise is said: the float pipe here held its nanosecond's
-        self.assertIn("issue.float", "\n".join(lines))
-        self.assertIn("the schema's scope sm, the clocks say device: SAID, not hidden", "\n".join(lines))
-        self.assertNotIn("scope", by["issue.float"])
+        tensor = rates.row("tensor", "m16n8k16", "f16.f32")
+        #: at the mma test's 1.80 GHz the nearest two are 1.87 and 1.5: the faster, 0.8
+        self.assertEqual((tensor.rate_at(1.8), tensor.rate_at(1.0), tensor.rate), (0.8, 0.84, 0.84))
+        #: a fact that does not move with the clock shows equal points
+        self.assertEqual({p["rate"] for p in by["hbm.read"]["points"]}, {3228.0})
+        #: the costs are the highest lock's recording's, and the lock is no table's but each point's
+        self.assertEqual((rates.costs[0].cycles, "locked_mhz" in out), (0.29, False))
+        self.assertEqual(record_card.merged(self.tables[:1]), self.tables[0])
 
-    def test_clocks_too_close_and_a_missing_row_are_refused(self):
-        near = table(*[{**r, "sweep": [{**r["sweep"][0], "clock_ghz": 1.9}]} for r in self.second["rows"]])
+    def test_a_missing_row_and_a_lock_twice_are_refused(self):
+        lacking = [*self.tables[:2], {**self.tables[2], "rows": self.tables[2]["rows"][1:]}]
         with self.assertRaises(SystemExit) as e:
-            record_card.reconciled(self.first, near)
-        self.assertIn("tell no scope apart", str(e.exception))
-        with self.assertRaises(SystemExit) as e:
-            record_card.reconciled(self.first, table(*self.second["rows"][1:]))
+            record_card.merged(lacking)
         self.assertIn("holds no row", str(e.exception))
+        with self.assertRaises(SystemExit) as e:
+            record_card.merged([self.tables[0], self.tables[0]])
+        self.assertIn("each a recording at its own locked clock", str(e.exception))
 
 
 if __name__ == "__main__":

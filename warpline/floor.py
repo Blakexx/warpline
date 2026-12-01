@@ -36,10 +36,12 @@ what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is 
 - TWO KINDS OF STREAM, the stream's `scope` in the facts' schema (the L2's as its card measured it). An SM's OWN (`shared`,
   `tensor`, `issue`): its rate is the SM's a cycle, so its time is in cycles, and in nanoseconds at the SM clock. A
   DEVICE's (`hbm`; the L2 until its card measures it), every SM's at once: its rate is a nanosecond's, so its time is in
-  nanoseconds, whatever the SM clock. THE FLOOR IS A FUNCTION OF THE SM CLOCK `f` (`floor(..., clock_ghz)`): the SMs'
-  chain's cycles C and the device's nanoseconds N are the clock's alone, the launch's floor at `f` is max(C / f, N), and the
-  CROSSOVER clock C / N (`Result.crossover_ghz`) is where the binding stream changes: below it an SM's own stream binds,
-  above it the device's. A run is judged at its own clock (its run manifest's `launch/clock_ghz`, its first scope's cycles
+  nanoseconds, whatever the SM clock. A CLOCK-DEPENDENT ROW is a list of points (warpline.facts: each the clock its
+  launches ran at and its rate there), its rate at a clock the faster of its two nearest points. THE FLOOR IS A FUNCTION OF
+  THE SM CLOCK `f` (`floor(..., clock_ghz)`): on each stretch of the clock where every row's rate is one (`Piece`), the SMs'
+  chain's cycles C and the device's nanoseconds N are fixed, the launch's floor at `f` is max(C / f, N), and the CROSSOVER
+  clock C / N (`Result.crossover_ghz`) is where the binding stream changes: below it an SM's own stream binds, above it the
+  device's. A run is judged at its own clock (its run manifest's `launch/clock_ghz`, its first scope's cycles
   over its nanoseconds: the `floor` check, `checkers.py`).
 - A PHASE'S FLOOR is the largest, over the rows that price its work, of the work over the rate times the SMs: its BINDING
   row the largest in nanoseconds. Phases run IN SEQUENCE in the declaration's order on each SM, except an OVERLAP set
@@ -52,7 +54,7 @@ what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is 
   overlapped form exists within the resources. It is priced like any other.
 - THE BOUND (`declarations`): the floor times a project's factor, as the `floor` declarations the checkers read
   (`checkers.py`) on a run manifest's figure (`launch/grid_ns`, every scope's launch at once; or the first scope's
-  `launch/ns` or `launch/cycles`), each the floor's C and N evaluated at the run's own clock: `at_most` the factor (the
+  `launch/ns` or `launch/cycles`), each the floor's pieces evaluated at the run's own clock: `at_most` the factor (the
   target) and `at_least` 1 (a run under its floor refutes the rates or the work declared), the kernel `present`, and the
   `idle` check: every phase the run manifest
   measures is one the binding stream's family is busy in (the binding at the clock the floor was asked at), directly or by
@@ -70,7 +72,7 @@ import json
 import math
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .facts import SCHEMA, Rate, Rates
@@ -420,13 +422,27 @@ class Floor:
 
 
 @dataclass(frozen=True)
+class Piece:
+    """THE FLOOR ON A STRETCH OF THE SM CLOCK, below `to_ghz` (None: every clock above the last piece's) and above the
+    piece's before it: where every row's rate is one (each row's two nearest points fixed), the SMs' chain's `cycles` and
+    the device's `ns`, so the launch's floor at a clock f there is max(cycles / f, ns)."""
+    to_ghz: float | None
+    cycles: float
+    ns: float
+
+    def at(self, clock_ghz: float) -> float:
+        return max(self.cycles / clock_ghz, self.ns)
+
+
+@dataclass(frozen=True)
 class Result:
     """The floor of a launch at the SM clock `clock_ghz`: each phase's, each group's (a phase alone or an overlap set, in
-    the order they run), the SMs' CHAIN (the groups' floors on the SMs' own streams, summed: its cycles the clock's alone)
-    and the DEVICE's (the launch's work on the device's streams: its nanoseconds the clock's alone), the launch's (the
-    larger, in nanoseconds and in cycles) and its binding row, the phases the binding stream's family is busy in (its own
-    work, or a declared overlap with a phase that has some) and the serial phases. `at(f)` is the launch's floor in
-    nanoseconds at another clock, and `crossover_ghz` the clock the chain and the device meet at."""
+    the order they run), the SMs' CHAIN (the groups' floors on the SMs' own streams, summed, in cycles) and the DEVICE's
+    (the launch's work on the device's streams, in nanoseconds), the launch's (the larger, in nanoseconds and in cycles)
+    and its binding row, the phases the binding stream's family is busy in (its own work, or a declared overlap with a
+    phase that has some) and the serial phases. THE FLOOR AT EVERY CLOCK is its `pieces` (`Piece`: the chain's cycles and
+    the device's nanoseconds on each stretch of the clock where every row's rate is one): `at(f)` is the launch's floor in
+    nanoseconds at a clock, and `crossover_ghz` the clock the chain and the device meet at, at this clock's rates."""
     phases: tuple[Floor, ...]
     groups: tuple[Floor, ...]
     cycles: float
@@ -443,20 +459,26 @@ class Result:
     totals: tuple[tuple[Quantity, float], ...] = ()
     #: the SM clock it is at, GHz
     clock_ghz: float = 1.0
+    #: the floor at every clock: its pieces, in the order of the clock (one, where no row's rate moves with it)
+    pieces: tuple[Piece, ...] = ()
 
     @property
     def chain_cycles(self) -> float:
-        """The SMs' chain's cycles: the SM clock's alone."""
+        """The SMs' chain's cycles, at this clock's rates."""
         return self.chain.cycles if self.chain else 0.0
 
     @property
     def device_ns(self) -> float:
-        """The device's nanoseconds: the SM clock's alone."""
+        """The device's nanoseconds, at this clock's rates."""
         return self.device.ns if self.device else 0.0
 
+    def piece(self, clock_ghz: float) -> Piece:
+        """The piece the SM clock `clock_ghz` is on."""
+        return next(p for p in self.pieces if p.to_ghz is None or clock_ghz < p.to_ghz)
+
     def at(self, clock_ghz: float) -> float:
-        """The launch's floor in nanoseconds at the SM clock `clock_ghz`: max(chain cycles / clock, device nanoseconds)."""
-        return max(self.chain_cycles / clock_ghz, self.device_ns)
+        """The launch's floor in nanoseconds at the SM clock `clock_ghz`: its piece's max(chain cycles / clock, device ns)."""
+        return self.piece(clock_ghz).at(clock_ghz)
 
     @property
     def crossover_ghz(self) -> float | None:
@@ -516,6 +538,25 @@ def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float 
     if sms != int(sms) or not 0 < sms <= rates.sms:
         raise FloorError(f"work: sms is {sms}: a count of SMs, 1 to the device's {rates.sms}")
     sms = int(sms)
+    result = _launch(work, rates, values, sms, float(clock_ghz))
+    #: THE PIECES: between the clocks where some row's two nearest points change, every rate is one; the floor on each
+    #: stretch is the launch's at a clock inside it, and neighbours with one floor are one piece
+    bounds = sorted({b for r in rates.rows for b in r.boundaries()})
+    inside = [bounds[0] / 2] if bounds else [float(clock_ghz)]
+    inside += [(a + b) / 2 for a, b in zip(bounds, bounds[1:])] + ([bounds[-1] * 2] if bounds else [])
+    pieces: list[Piece] = []
+    for i, f in enumerate(inside):
+        at = result if not bounds else _launch(work, rates, values, sms, f)
+        piece = Piece(bounds[i] if i < len(bounds) else None, at.chain_cycles, at.device_ns)
+        if pieces and (pieces[-1].cycles, pieces[-1].ns) == (piece.cycles, piece.ns):
+            pieces[-1] = piece
+        else:
+            pieces.append(piece)
+    return replace(result, pieces=tuple(pieces))
+
+
+def _launch(work: Work, rates: Rates, values: dict[str, float], sms: int, clock_ghz: float) -> Result:
+    """The floor of the work at the rates at one SM clock (`floor`'s, without its pieces)."""
     phases, amounts = {}, {}
     for p in work.phases:
         phases[p.key], amounts[p.key] = _floor((p.key,), [(q, p.key) for q in p.work], values, rates, sms, clock_ghz)
@@ -579,15 +620,19 @@ def declarations(result: Result, kernel: str, factor: float, figure: str = "laun
     chain = result.chain.binding.label if result.chain and result.chain.binding else "no SM stream"
     device = result.device.binding.label if result.device and result.device.binding else "no device stream"
     cross = f"; they cross at {result.crossover_ghz:.4g} GHz" if result.crossover_ghz else ""
-    said = f"the launch floor at the run's clock, max({result.chain_cycles:.6g} cycles / clock ({chain}), " \
-           f"{result.device_ns:.6g} ns ({device})){cross}, the rates of {result.rates.device or 'the device'} on " \
-           f"{result.sms} SMs" + (f"; {reason}" if reason else "")
+    said = f"the launch floor at the run's clock, its piece's max(cycles / clock, ns) (at {result.clock_ghz:.4g} GHz: " \
+           f"{result.chain_cycles:.6g} cycles, {chain}; {result.device_ns:.6g} ns, {device}{cross}), the rates of " \
+           f"{result.rates.device or 'the device'} on {result.sms} SMs" + (f"; {reason}" if reason else "")
+
+    def pieces(down: bool) -> list[dict]:
+        return [{**({"to_ghz": p.to_ghz} if p.to_ghz is not None else {}), "cycles": _round(p.cycles, down=down),
+                 "ns": _round(p.ns, down=down)} for p in result.pieces]
+
     out = [{"kernel": kernel, "check": "present", "at_least": 1,
             "reason": "the bound's kernel is one the run manifests measure: a bound on no kernel judges nothing"},
-           {"kernel": kernel, "check": "floor", "figure": figure, "cycles": _round(result.chain_cycles),
-            "ns": _round(result.device_ns), "at_most": factor, "reason": f"{said} x {factor}: the target"},
-           {"kernel": kernel, "check": "floor", "figure": figure, "cycles": _round(result.chain_cycles, down=True),
-            "ns": _round(result.device_ns, down=True), "at_least": 1,
+           {"kernel": kernel, "check": "floor", "figure": figure, "pieces": pieces(False), "at_most": factor,
+            "reason": f"{said} x {factor}: the target"},
+           {"kernel": kernel, "check": "floor", "figure": figure, "pieces": pieces(True), "at_least": 1,
             "reason": f"{said}: a run under its floor refutes the rates or the work declared"}]
     if result.binding is not None:
         out.append({"kernel": kernel, "check": "idle", "stream": result.binding.family, "busy": list(result.busy),
@@ -751,9 +796,14 @@ def report(result: Result) -> str:
         out.append(f"  {name}: {f.ns:.6g} ns, {f.cycles:.6g} cycles ({what})" + (f", {f.binding.label} binds" if f.binding else ""))
     binds = result.binding.label if result.binding else "no stream"
     out.append(f"  launch: {result.ns:.6g} ns, {result.cycles:.6g} cycles, {binds} binds")
-    cross = (f"the chain binds below {result.crossover_ghz:.4g} GHz, the device above" if result.crossover_ghz
-             else "one side has no work: no crossover")
-    out.append(f"  at any SM clock f: max({result.chain_cycles:.6g} cycles / f, {result.device_ns:.6g} ns); {cross}")
+    cross = (f"at this clock's rates the chain binds below {result.crossover_ghz:.4g} GHz, the device above"
+             if result.crossover_ghz else "one side has no work: no crossover")
+    out.append(f"  at any SM clock f, its piece's max(cycles / f, ns); {cross}:")
+    low = 0.0
+    for piece in result.pieces:
+        span = f"{low:.4g} to {piece.to_ghz:.4g} GHz" if piece.to_ghz is not None else f"above {low:.4g} GHz"
+        out.append(f"    {span}: {piece.cycles:.6g} cycles, {piece.ns:.6g} ns")
+        low = piece.to_ghz or low
     if result.binding is not None:
         idle = [f.keys[0] for f in result.phases if f.keys[0] not in result.busy and f.keys[0] not in result.serial]
         out.append(f"  {result.binding.family} is busy in {', '.join(result.busy) or 'no phase'}" +
@@ -772,6 +822,7 @@ def to_data(result: Result) -> dict:
                 "by_row": dict(sorted(f.by_row.items()))}
     return {"device": result.rates.device, "source": result.rates.source, "sms": result.sms, "clock_ghz": result.clock_ghz,
             "chain_cycles": result.chain_cycles, "device_ns": result.device_ns, "crossover_ghz": result.crossover_ghz,
+            "pieces": [{"to_ghz": p.to_ghz, "cycles": p.cycles, "ns": p.ns} for p in result.pieces],
             "phases": [{**one(f), "work": result.work[f.keys[0]]} for f in result.phases],
             "groups": [one(g) for g in result.groups], "chain": one(result.chain), "device": one(result.device),
             "cycles": result.cycles, "ns": result.ns,
