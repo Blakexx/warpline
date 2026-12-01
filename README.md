@@ -43,10 +43,14 @@ count, so a wrong work function is refused on every profiled run. The work is a 
 the cell in, a `warpline-work/1` object out) or that object's file. The rates are a table of the HARDWARE FACTS, a public
 module of its own (`warpline/facts/`, `@warpline//:facts`, [the facts](docs/facts.md)): the standard facts of architectures
 and cards, versioned, with a schema, which warpline's floor and checker read as any consumer does; it ships the measured
-tables of well-known cards (each card's `rates`, by name: `--rates h100-80gb-hbm3`), and a user keeps their own: the probe
-measures the card it runs on, every row checked exactly, built by the consuming workspace's own CUDA toolchain
-(`bazel run @warpline//probes:rates -- rates.json COMMIT`); a table hand-written from a spec sheet says so (`source`) and
-is a looser lower bound. `bazel run //:record_floor_fixtures` records, on a card, the runs the floor's tests hold it against.
+tables of well-known cards (each card's `rates`, by name: `--rates h100-80gb-hbm3`), and a user keeps their own: the probes
+measure the card they run on, every row checked exactly, built by the consuming workspace's own CUDA toolchain
+(`bazel run @warpline//probes:sm90a -- rates.json COMMIT`): generic primitives (`probes/common/`) and, an architecture each,
+a descriptor that maps every fact of the facts list to the primitives that measure it or says why it cannot
+([the probes](docs/floor.md#the-probes)); a table hand-written from a spec sheet says so (`source`) and is a looser lower
+bound. A card's facts file is written by its recording (`//probes/record:h100`, the H100's), and the floor is tested on the
+card by its own kernels (`//tests/floor:h100_test`, the device test, and the recorded runs it keeps as test data,
+[the floor's tests](docs/floor.md#the-floors-tests)).
 
 ## If you are an agent, start here
 

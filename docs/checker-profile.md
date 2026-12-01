@@ -45,7 +45,7 @@ that stops exporting a column is a refusal, not a silent zero.
   metrics, `(ID, kernel name, {metric name: value})`: every row with a Metric Name and a numeric Metric Value (a metric
   collected with `--metrics` is named as given, under the section `Command line profiler metrics`), in base units (the page
   is printed with `--print-units base`, so a byte count is bytes, never an auto-scaled Mbyte); a value that is not a number
-  is left out, never read as 0. [The floor](floor.md#the-fixtures) reads a profiled run's counters with it. An INSTANCED
+  is left out, never read as 0. [The floor's tests](floor.md#the-floors-tests) reads a profiled run's counters with it. An INSTANCED
   metric (`sass__inst_executed_per_opcode`: one count an opcode) is printed with `--print-metric-instances details` as its
   aggregate and then its instances, `key: value` each, in parentheses (`381784 (IMAD: 58176; LDS: 52344; ...)`, `42 (0: 42)`
   for a launch-wide one; seen with Nsight Compute 2025.3): `details_metrics` keeps the aggregate, and `details_instances(text)`

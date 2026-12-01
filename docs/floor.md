@@ -114,7 +114,7 @@ A ROW prices one STREAM: `rate` is the stream's work a cycle an SM (bytes, MMA i
   footprint reads no slower: the probes' rows show it). The rates depend on the pattern and the footprint: the own lines of
   each SM past L1 read slower than one table every SM shares.
 - A row that covers two quantities (`hbm`, `shared`) prices their sum at the best of its own rate and its parts': a copy
-  streams slower than a read (measured, [the examples](#the-examples)), and a read priced at the copy's rate would be bounded
+  streams slower than a read (measured, [the floor's tests](#the-floors-tests)), and a read priced at the copy's rate would be bounded
   too high.
 - A row is used only for a launch on the SMs it was measured on: the per-SM rate of a device stream depends on how many SMs
   share it (on an H100, an own slice past L1 measured about 31 bytes a cycle an SM on 132 SMs and about 52 on 66).
@@ -132,7 +132,7 @@ A ROW prices one STREAM: `rate` is the stream's work a cycle an SM (bytes, MMA i
 - THE LAUNCH FLOOR is the larger of two terms: the SMs' CHAIN, the groups' floors on the SMs' own streams summed, and the
   DEVICE's, each device stream's work over the whole launch at its rate. The CTAs need not pass a phase together, so a device
   stream one SM leaves idle in its compute phase another SM may fill in its load phase: a sum of phases on HBM is no lower
-  bound (measured on the `serial` example, [below](#the-examples), on an RTX 3080 Ti: its grid ran in 821 us, its phases'
+  bound (measured on the `serial` test kernel, [below](#the-floors-tests), on an RTX 3080 Ti: its grid ran in 821 us, its phases'
   sum on HBM and the float pipe is 1.07 ms). The binding row is the larger term's.
 - The nanoseconds hold for a run whose SMs' clock is at most the table's: an SM stream runs faster at a higher clock.
 
@@ -251,14 +251,49 @@ stamped run of `sample::tile()` and a profiled one (`tests/floor/tile.counters.c
 
 ## The probes
 
-`probes/rates.cu` is one program that measures every row and cost on the card it runs on and writes the table, its source
-the card and the commit given:
+THE PROBES ARE GENERIC: `probes/common/` holds the measurement primitives, each a header of its kernels and the host code
+that times and checks them, and each architecture's DESCRIPTOR (`probes/sm90a.cu`, `probes/sm80.cu`) is a constant array
+that maps every fact of warpline's facts list ([the facts](facts.md)) to the primitives that measure it, with their
+parameters, or says why it is not measurable there:
 
-    bazel run @warpline//probes:rates -- rates.json COMMIT      # on a machine with a GPU; COMMIT, the warpline pin's
+    constexpr Answer kSm90a[] = {
+        {"hbm.read", global_stream(Global::read)},
+        {"l2.shared", l2_stream(L2::shared, 131072), l2_stream(L2::shared, 1048576), ...},
+        {"tensor", mma_rate(), wgmma_rate()},
+        {"sm_count", attribute("cudaDevAttrMultiProcessorCount")},
+        {"shared", not_measurable("no primitive measures a mix of shared-memory loads and stores yet: ...")},
+        ...};
+    int main(int argc, char** argv) { return probes::run<kSm90a>(argc, argv, {"probes/sm90a.cu", 9, 0}); }
 
-`//probes:rates` is PUBLIC and built by the building workspace's own CUDA toolchain (`defs.bzl`): a workspace that
-depends on warpline registers a `warpline_cuda_toolchain` (its nvcc and the toolkit's files) for
-`@warpline//probes:cuda_toolchain_type`, and nvcc's host compiler is its own C++ toolchain:
+The facts list is `probes/common/facts.cuh` (`//:test_probes` holds it to the schema's every fact, in its order), and the
+program (`probes/common/program.cuh`'s `run`) refuses to COMPILE a descriptor that leaves a fact unanswered, answers one
+twice or answers one the list does not hold (`static_assert`, the compiler's message naming the fact's index,
+`Unanswered<I>`). A fact the schema gains is so a fact every descriptor answers, measured or not measurable with why. The
+primitives:
+
+| primitive | header | what it writes |
+|---|---|---|
+| `global_stream(read \| write \| copy)` | `stream.cuh` | the `hbm.read`, `hbm.write`, `hbm` rows: a CTA its own slice of a 1 GiB table once |
+| `l2_stream(own)`, `l2_stream(shared, F)` | `stream.cuh` | `l2.own` (a CTA its own slice past L1, every SM's slice in the L2) and `l2.shared` at footprint F (every CTA one table past L1; a footprint the L2 does not hold is no row) |
+| `shared_stream(read \| write)` | `shared.cuh` | `shared.read`, `shared.write`: conflict-free 16-byte accesses, 48 KB a CTA |
+| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`), `issue` (FFMA and LOP3 chains on two pipes), `issue.float` |
+| `wgmma_rate()`, `wgmma_step(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64n64k16 bf16.f32 (4 warpgroups, A from registers), and the `wgmma.step` cost of m64nNk16 (a latency chain: one warpgroup an SM, groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) |
+| `shared_port(op)` | `port.cuh` | the `shared.port` cost of `ld.global.cg`, `cp.async.cg`, `cp.async.ca`: 8 warps of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds, and the ldmatrix warps alone (a card whose L2 or a CTA's shared memory is smaller has none) |
+| `reduce_rate(form, lines)` | `reduce.cuh` | the `global.reduce` cost of `red.global.add.f32` and the sm_90 `red.global.add.v2.f32`, into 64 lines of each CTA's own or 1,024 lines every CTA shares |
+| `attribute(name)`, `compute_capability()` | `attribute.cuh` | a fact the card states of itself, a runtime attribute (`sm_count`, `l2_bytes`, and the architecture's `warp_size`, `regs_per_cta`, ...) |
+
+A PRIMITIVE AN ARCHITECTURE LACKS IS GUARDED to the ones that have it: the warpgroup MMA's kernels compile their bodies on
+sm_90a alone (`__CUDA_ARCH_FEAT_SM90_ALL`) and its host code refuses a card of another compute capability; the two-wide
+reduction is sm_90's. A descriptor's program carries its architecture's SASS alone and refuses a card of another compute
+capability (`sm90a` runs on 9.0, `sm80` on any 8.x).
+
+    bazel run @warpline//probes:sm90a -- rates.json COMMIT      # on an H100; COMMIT, the warpline pin's
+
+writes the card's table, its source the card and the commit given, and the facts the card states of itself (`facts`, each
+`measured_by` the descriptor at the commit). The programs are PUBLIC and built by the building workspace's own CUDA
+toolchain (`defs.bzl`'s `warpline_rates_probe`): a workspace that depends on warpline registers a `warpline_cuda_toolchain`
+(its nvcc and the toolkit's files) for `@warpline//probes:cuda_toolchain_type`, and nvcc's host compiler is its own C++
+toolchain:
 
     load("@warpline//:defs.bzl", "warpline_cuda_toolchain")
     warpline_cuda_toolchain(name = "cuda", nvcc = "@my_cuda//:bin/nvcc", files = ["@my_cuda//:toolkit"])
@@ -269,67 +304,68 @@ warpline's own build registers its pinned toolkit (`//toolchain:cuda_probe_toolc
 
 A CTA an SM, 512 threads; each launch records a CTA's nanosecond timer and cycle counter at its start and end, the span the
 last end less the first start, the clock the CTAs' mean cycles over nanoseconds, and a row's rate the work over SMs x span x
-clock, the best of five launches after a warm-up (every run's rate is written beside it). Every launch's result is checked
-EXACTLY against the host (each thread's sum of the words it read, every word written, every accumulator, every chain), and a
-row whose check fails is not written. The rows: `hbm.read`, `hbm.write`, `hbm` (a copy), `l2.own` (a CTA its own slice past
-L1, every SM's slice in the L2), `l2.shared` at 128 KB, 1, 4 and 16 MB (every CTA one table past L1; a footprint the L2 does
-not hold is no row), `shared.read`, `shared.write` (conflict-free 16-byte accesses), `tensor` (`mma.sync` m16n8k16 f16 into
-f32; and, on a card of compute capability 9.0, `wgmma` m64n64k16 bf16 into f32, 4 warpgroups, A from registers), `issue`
-(FFMA and LOP3 chains on two pipes) and `issue.float`. The costs ([the facts](facts.md#the-rates)), each the least of five
-measurements: `wgmma.step` at m64n8k16, m64n16k16, m64n32k16 and m64n64k16 (compute capability 9.0: one warpgroup an SM,
-groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) and `shared.port` of `ld.global.cg`,
-`cp.async.cg` and `cp.async.ca` (16 warps a CTA: 8 of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds until
-the ldmatrix warps are done, and the ldmatrix warps alone; a card whose L2 or a CTA's shared memory is smaller has none) and
-`global.reduce` of `red.global.add.f32` and, on compute capability 9.0, `red.global.add.v2.f32`, into 64 lines of each CTA's
-own and into 1,024 lines every CTA shares (16 warps a CTA, 8 reductions of a line a warp a trip).
+clock, the best of five launches after a warm-up (every run's rate is written beside it; `probes/common/core.cuh`'s timed
+launch). A cost is the least of five measurements. Every launch's result is checked EXACTLY against the host (each thread's
+sum of the words it read, every word written, every accumulator, every chain, every float reduced), and a row or a cost
+whose check fails is not written.
 
-THE WORK A TRIP IS THE SASS'S: the program prices a trip at constants (`kGlobalTrip`, `kSharedTrip`, `kMmaTrip`, `kMixTrip`,
-`kFloatTrip`, `kWgmmaTrip`, `kPortTrip`, `kPortBatch`, `kReduceTrip`) and `//probes:rates_sm_80_check` and `rates_sm_90a_check` (warpline's
-own, on its pinned toolkit) hold each probe loop's class counts and instructions to them exactly
-(`probes/rates.declarations.json`, and the warpgroup MMA's and the two-wide reduction's, sm_90a's alone, `probes/rates.sm_90a.declarations.json`), on every
-build. They found two things the assembler does: it folds a chain of adds of a constant into one add (so the integer chains
-are LOP3s each read by two later steps), and it hoists a plain `ld.shared` out of a loop (so the shared probes use
-`ld.volatile`).
+THE WORK A TRIP IS THE SASS'S: each primitive prices a trip at its constants (`kGlobalTrip`, `kSharedTrip`, `kMmaTrip`,
+`kMixTrip`, `kFloatTrip`, `kWgmmaTrip`, `kPortTrip`, `kPortBatch`, `kReduceTrip`) and `//probes:sm90a_check` and
+`//probes:sm80_check` (warpline's own, on its pinned toolkit) hold each primitive's loop's class counts and instructions to
+them exactly in each descriptor's compiled program (`probes/common/declarations.json`, and the warpgroup MMA's and the
+two-wide reduction's, sm_90a's alone, `probes/common/sm_90a.declarations.json`), on every build. They found two things the
+assembler does: it folds a chain of adds of a constant into one add (so the integer chains are LOP3s each read by two later
+steps), and it hoists a plain `ld.shared` out of a loop (so the shared primitives use `ld.volatile`).
 
-## The examples
+A CARD'S RECORDING writes its facts file ([the facts](facts.md#a-card)): `//probes/record:h100` is the H100's, a device
+action the router places on a card that serves its needs (`sm_90a`, `gpu_exclusive`), its output a directory holding the
+table, and `//probes/record:card` writes that into the checkout's card (`probes/record/record_card.py`): the table as its
+`rates`, the card facts the probe measured as the card's own, the architecture facts it measured held to the architecture's
+file (a card that differs is refused), the recording's probe commit held to the checkout's (`-dirty` where `probes/`
+differs from its HEAD):
 
-`examples/floor/floor_examples.cu` holds four kernels, each with its work declared beside it (`<name>.work.json`): `stream`
-(HBM binds), `shared` (shared memory binds), `mma` (the tensor pipe binds) and `serial` (an HBM load phase, then, behind a
-barrier, an FFMA phase that moves no byte: declared `serial`, the idle check's refusal when it is not). Each is stamped (the
-launch's edges and each window's phases, by warp 0 of each CTA) and runs its stamped launch inside the run layer's region.
-Each declares its warp instructions by class as the sm_90a SASS's loops hold them, which is what the issue counter holds them
-to. Dev only, as the fixtures are: a workspace that depends on warpline never builds them.
+    bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
+    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100
 
-## The fixtures
+On a machine with the card, `bazel run //probes/record:card -- --probe-bin probes/sm90a.bin` does both at once. The tables
+are 1 GiB each, so 2 GiB of device memory and 1 GiB of host memory.
 
-The tests hold the floor against runs recorded once on a card: `tests/floor/fixtures/<device>/` holds, an example each, a
-stamped run's manifest, a profiled run's counters (the details page) and the launch's parameters; the card's probes' table is
-its shipped rates, the `rates` of `warpline/facts/cards/<device>.json` (the card's facts are written by hand with their
-provenance, so a card with no file is refused until they are, [the facts](facts.md#a-card)).
+## The floor's tests
 
-    bazel run //:record_floor_fixtures            # on a card; writes the checkout's card rates and fixtures
+The floor is tested on the card: `tests/floor/floor_kernels.cu` holds four kernels, each with its work declared beside it
+(`tests/floor/<name>.work.json`): `stream` (HBM binds), `shared` (shared memory binds), `mma` (the tensor pipe binds) and
+`serial` (an HBM load phase, then, behind a barrier, an FFMA phase that moves no byte: declared `serial`, the idle check's
+refusal when it is not). Each is stamped (the launch's edges and each window's phases, by warp 0 of each CTA) and runs its
+stamped launch inside the run layer's region. Each declares its warp instructions by class as the sm_90a SASS's loops hold
+them, which is what the issue counter holds them to. Dev only: a workspace that depends on warpline never builds them.
 
-It needs a GPU, the profiler's counters granted to the user (Nsight Compute: `NVreg_RestrictProfilingToAdminUsers=0`, or
-root) and the pinned Nsight Compute (`@nsight_compute`, fetched by the target). It runs the probes once (the probe's commit
-the checkout's HEAD, `-dirty` where `probes/` differs from it), then each example twice through the run layer (`warpline run
---stamps`, and `--profile` with the counters' metrics, the SMs' elapsed cycles, the launch's time and the `SpeedOfLight`
-section, whose rules give the details page the columns its reader requires). Under a minute of card (12 s on an RTX 3080 Ti,
-the build done); the tables are 1 GiB each, so 2 GiB of device memory and 1 GiB of host memory.
+THE RECORDING runs each kernel twice through the run layer (`tests/floor/record.py`: `warpline run --stamps`, and
+`--profile` with the counters' metrics, the SMs' elapsed cycles, the launch's time and the `SpeedOfLight` section, whose
+rules give the details page the columns its reader requires): a stamped run's manifest, a profiled run's counters (the
+details page) and the launch's parameters, a kernel each, and the card's name and SMs. `//tests/floor:h100_recording` is the
+H100's, a device action the router places on a card that serves its needs (`sm_90a`, `gpu_exclusive`, `gpu_counters`; the
+profiler leaves the card's clocks as they are, `clock-control=none`); on a machine with a GPU, the profiler's counters
+granted to the user (Nsight Compute: `NVreg_RestrictProfilingToAdminUsers=0`, or root), `bazel run //tests/floor:record`
+records there. Under a minute of card.
 
-ON A CARD THE ROUTER RENTS, the recording is a device action: `bazel build //examples/floor:h100_recording
---define=probe_commit=$(git rev-parse HEAD)` runs the same program on a card that serves its needs (`sm_90a`, `gpu_exclusive`,
-`gpu_counters`; the profiler leaves the card's clocks as they are, `clock-control=none`), its output a directory of the table
-and the runs, and `bazel run //:record_floor_fixtures -- --from .bazel/bin/examples/floor/h100_recording` writes that into the
-checkout's card and fixtures (`bazel/private/recording.bzl`), the recording's probe commit held to the checkout's.
+THE TEST (`tests/floor/test_floor_fixtures.py`) holds, for each kernel, at the card's shipped facts: the floor is never above
+its measured `launch/grid_ns` (but for the runs that refute a row, below) and the launch is CLOSE to it, at most a factor
+over it (`CLOSE`: 1.1 where one stream binds; 1.5 for `serial`, whose floor is its load's alone and whose declared math phase
+adds about half the load's time); every counter its work expects is in its band (the floor's own `present`, bounds, `idle`
+and counters' declarations pass on its run manifests, the profiled one written from the details page as `warpline run` writes
+it); the stream the floor names is the one the counters show (the binding row's family leads the counters' shares of the
+rows' rates over the run's elapsed cycles); a deliberately wrong work (HBM's read halved or doubled, the issue left out, the
+shared read doubled) is refused naming its stream; and the `serial` kernel without its declaration is refused by the idle
+check. Every metric the floor expects is recorded, and every stamped run carries its plain twin, which the twin check passes.
+Two targets run it:
 
-`//:floor_fixtures_<device>` (`tests/test_floor_fixtures.py`) is generated for each recorded device, and none exists until one
-is recorded. For each example it holds that the floor at the card's descriptor is never above its measured `launch/grid_ns`
-(but for the runs that refute a row, below) and every counter its work expects is in its band (the floor's own `present`, `at_least`, `idle` and counters' declarations
-pass on its run manifests, the profiled one written from the details page as `warpline run` writes it), that the stream the
-floor names is the one the counters show (the binding row's family leads the counters' shares of the rows' rates over the
-run's elapsed cycles), that a deliberately wrong work (HBM's read halved or doubled, the issue left out, the shared read
-doubled) is refused naming its stream, and that the `serial` example without its declaration is refused by the idle check.
-Every metric the floor expects is recorded, and every stamped run carries its plain twin, which the twin check passes. Two
-of the H100's runs are under their floors, and the test holds exactly those two by name and run (`REFUTED`): `mma` takes
-6.91M cycles at 1.80 GHz where its `tensor m16n8k16 f16.f32` row prices 7.86M (the probe's MMA loop reaches less than the
-pipe does), and `stream` runs 0.3% under its `hbm.read` row; the floor's own bound is left out of their held declarations.
+    bazel test //tests/floor:h100_test                  # THE DEVICE TEST: the kernels run on an H100 (the recording), judged
+    bazel run //tests/floor:record -- --from .bazel/bin/tests/floor/h100_recording   # that recording kept as the fixtures
+    bazel test //tests/floor:fixtures_h100-80gb-hbm3    # the kept runs, judged with no GPU
+
+`//tests/floor:h100_test` judges the recording the same build made on the card (`--fresh`). The recording kept as test data,
+`tests/floor/fixtures/<device>/`, is judged by `//tests/floor:fixtures_<device>`, generated for each recorded device (none
+exists until one is recorded), on every build. Two of the H100's runs are under their floors, and the test holds exactly
+those two (`REFUTED`; by name and run on the kept runs, by name on a fresh recording): `mma` takes 6.91M cycles at 1.80 GHz
+where its `tensor m16n8k16 f16.f32` row prices 7.86M (the probe's MMA loop reaches less than the pipe does), and `stream`
+runs 0.3% under its `hbm.read` row; the floor's own bound is left out of their held declarations.

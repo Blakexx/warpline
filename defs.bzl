@@ -4,7 +4,7 @@ under `bazel/private/`; this file defines nothing.
 - the checker (`warpline_check_test`, `warpline_check`, `warpline_check_actions`, `warpline_compare_test`,
   `WARPLINE_CHECK_ATTRS`): `bazel/private/checker.bzl`
 - the floor's bound as a build action (`warpline_floor_bound`): `bazel/private/floor.bzl`
-- the rate probe and the CUDA toolchain it is built with (`warpline_rates_probe`, `warpline_cuda_toolchain`):
+- an architecture's probe program and the CUDA toolchain it is built with (`warpline_rates_probe`, `warpline_cuda_toolchain`):
   `bazel/private/probe.bzl`
 
     load("@warpline//:defs.bzl", "warpline_check_test")

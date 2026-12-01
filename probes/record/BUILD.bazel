@@ -1,0 +1,35 @@
+"""A CARD'S RECORDING (docs/floor.md#the-probes, docs/facts.md#a-card): its architecture's probe program run on the card, its
+table and the facts the probe measured written into the card's facts file (`record_card.py`). Dev only: the recording is a
+device action routed by fsla-devtools' rules (a development dependency), so a workspace that depends on warpline never loads
+this package. Nothing here needs a GPU to build but a card's recording."""
+
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//bazel/private:recording.bzl", "probe_recording")
+
+#: the hermetic check (`//toolchain:hermetic`) reads the recordings
+package(default_visibility = ["//toolchain:__pkg__"])
+
+#: THE WRITER: `--from` a recording's directory into the checkout's card; on a machine with the card, `--probe-bin
+#: probes/sm90a.bin` runs the probe and writes it at once
+py_binary(
+    name = "card",
+    srcs = ["record_card.py"],
+    data = ["//probes:sm80", "//probes:sm90a"],
+    main = "record_card.py",
+    deps = ["//:facts"],
+)
+
+#: THE H100's RECORDING, a device action the router places on a card that serves its needs (the card to itself; the clocks
+#: the card's own), its probe sm_90a's and its commit the checkout's HEAD:
+#: `bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)`,
+#: then `bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100`
+probe_recording(
+    name = "h100",
+    needs = [
+        "sm_90a",
+        "gpu_exclusive",
+    ],
+    probe = "//probes:sm90a",
+    tags = ["manual"],
+    timeout_s = 900,
+)
