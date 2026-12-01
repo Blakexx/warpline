@@ -5,7 +5,7 @@
 //   l2.shared 131072             2, 4, 8, 16, 16 not run (as a trip the footprint does not hold), best at 4: a plateau
 //   tensor m16n8k16 f16.f32      2, 4, 8, still rising at 8 past the runs' noise: no plateau
 //   issue                        2, 4, 8, 8 above 4 by less than 4's runs reach: a plateau
-//   shared.read                  1, 2, 3, 6, the check of 3 failed: not written (the table's status 1)
+//   shared.read                  1, 2, 3, 6, the check of 3 failed: written invalid (the table's status 1)
 //   global.reduce v2 spread      4, 8, 16, still falling at 16: no plateau
 //
 //   table_test.bin OUT.json

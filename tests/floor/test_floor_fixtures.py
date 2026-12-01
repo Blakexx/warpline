@@ -46,7 +46,10 @@ def recorded(name, work=None):
     `warpline run --profile` writes it) and its counters (the one launch's metrics)."""
     here = DIRECTORY / name
     rates = facts.rates_of(str(DESCRIPTOR))
-    work = floor.load_work(json.dumps(work) if work else WORKS[name].read_text())
+    #: a recording's own work declaration (`work.json`, kept with its run) holds a kernel changed since it was recorded; a
+    #: fresh recording is of the kernels as built (`WORKS`)
+    kept = here / "work.json"
+    work = floor.load_work(json.dumps(work) if work else kept.read_text() if kept.is_file() and not FRESH else WORKS[name].read_text())
     stamped = manifest.loads((here / "run.manifest.json").read_text())
     place = stamped.places[0].place
     clock = manifest.clock_of(manifest.fields(stamped.places[0]))

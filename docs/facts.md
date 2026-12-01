@@ -99,8 +99,7 @@ point states the clock it was measured at), and each rate is in its stream's SCO
 clock it is asked at, a run's own. The streams are the schema's (the streams of `schema.json`'s rates), each with the
 quantities of work it covers and its scope. A CLOCK-DEPENDENT FACT IS A LIST OF POINTS: a row a card's recording measured
 at several locked SM clocks holds `points`, each `{"clock_ghz", "rate"}` (the clock its launches actually ran at, which a
-card under load may hold below its lock, and its rate there in the native unit; the lock asked, `locked_mhz`, and the
-recording's sweep beside it as evidence), and its rate at a clock is the faster of the two points nearest it
+card under load may hold below its lock, and its rate there in the native unit; nothing else: no lock, count or runs), and its rate at a clock is the faster of the two points nearest it
 (`Rate.rate_at`): read at that clock in their native unit, the larger, so a floor stays a lower bound. No model is fitted;
 a fact that does not move with the clock shows equal points. A row states one of `rate` (one, every clock's) and
 `points`. A `warpline-rates/1` table (every rate a cycle an SM at a `clock_ghz`) is read as its `/2`
@@ -115,22 +114,19 @@ model of a kernel prices its parts with and the floor does not read. Each has it
 | `shared.port` | `op` (`ld.global.cg`, `cp.async.cg`, `cp.async.ca`) | the shared-memory port's a 128 bytes a load hitting the L2 takes from it: what 8 warps of `ldmatrix` beside the load's 8 lose, over the bytes it moves |
 | `global.reduce` | `op` (`red.global.add.f32`, `red.global.add.v2.f32`), `rows` (`own`, `spread`) | an SM's a 128 bytes of fp32 reductions into global memory, every SM reducing, into lines of its CTA's own or lines every CTA shares |
 
-    "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0, "probe": "...", "check": "..."}]
+    "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0}]
 
 Every row and cost of a table is its probe run's (or, for a `spec` table, the sheet's): a table holds no number another
-program measured. A measured row is the hardware's peak as its probe reached it ([the probes](floor.md#the-probes)): the
-best of five launches at each count of the work in flight the probe sweeps, the best count taken, and the row carries its
-`runs` (the taken count's five), `in_flight` (the count), `sweep` (every count's `rate` and `runs`, with its EVIDENCE of
-the clock: the SM clock its taken launch ran at, `clock_ghz`, and its rate a cycle an SM there, `per_cycle`) and `plateau`
-(whether the sweep reached it: a card's recording refuses a row that did not); a swept cost (`global.reduce`) the same,
-its least count taken; a card recorded at several clocks carries them in each point. A reader of the rates reads none of
-them, and a hand-written table need not state them:
+program measured. THE CARD RECORDS FACTS ONLY: a row is its stream and key, its `sms` and its `rate` (a fact whose points
+are one rate) or its `points`; a cost its name, key and `cycles`; and one provenance line, the table's `source` (the probe's
+commit) and `about`. How a fact was measured stays in the probe and its recordings (`rates.json`, [the probes](floor.md#the-probes)):
+each row's `runs`, its `sweep` of the work in flight, the count taken, `plateau`, the lock asked, the probe's words and
+its check, and whether it is `valid` (its exact check held, its sweep reached a plateau; the card's writer refuses a
+recording with an invalid output). A reader of the rates reads none of them, and a hand-written table need not state them:
 
     {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "sms": 132, "points": [
-      {"clock_ghz": 1.2, "rate": 0.84, "locked_mhz": 1200, "in_flight": 4, "plateau": true, "runs": [...], "sweep": [...]},
-      {"clock_ghz": 1.87, "rate": 0.665, "locked_mhz": 1980, ...}, ...], "probe": "...", "check": "..."}
-    {"stream": "hbm.read", "rate": 3228.0, "sms": 132, "runs": [...], "in_flight": 16, "plateau": true,
-     "sweep": [{"in_flight": 2, "rate": 2998.6, "clock_ghz": 1.9482, "per_cycle": 11.66, "runs": [...]}, ...]}
+      {"clock_ghz": 1.02, "rate": 0.66}, {"clock_ghz": 1.87, "rate": 0.665}, ...]}
+    {"stream": "hbm.read", "sms": 132, "rate": 3228.0}
 
 The probe's own table carries, beside its rows and costs, the facts the card states of itself (`"facts"`: a name to
 `{"value", "measured_by"}`), which the recording writes into the card's facts and not into its `rates`.
