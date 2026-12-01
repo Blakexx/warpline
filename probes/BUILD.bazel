@@ -42,6 +42,6 @@ warpline_rates_probe(
     toolkit = "@cuda_tools//:toolkit",
 ) for arch, declarations in [
     ("sm_80", ["rates.declarations.json"]),
-    #: the warpgroup MMA's probes are sm_90a's alone (on another architecture their kernels are empty)
+    #: the warpgroup MMA's probes and the two-wide reduction's are sm_90a's alone (on another architecture their kernels are empty)
     ("sm_90a", ["rates.declarations.json", "rates.sm_90a.declarations.json"]),
 ]]

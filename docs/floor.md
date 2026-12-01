@@ -286,7 +286,7 @@ own and into 1,024 lines every CTA shares (16 warps a CTA, 8 reductions of a lin
 THE WORK A TRIP IS THE SASS'S: the program prices a trip at constants (`kGlobalTrip`, `kSharedTrip`, `kMmaTrip`, `kMixTrip`,
 `kFloatTrip`, `kWgmmaTrip`, `kPortTrip`, `kPortBatch`, `kReduceTrip`) and `//probes:rates_sm_80_check` and `rates_sm_90a_check` (warpline's
 own, on its pinned toolkit) hold each probe loop's class counts and instructions to them exactly
-(`probes/rates.declarations.json`, and the warpgroup MMA's, sm_90a's alone, `probes/rates.sm_90a.declarations.json`), on every
+(`probes/rates.declarations.json`, and the warpgroup MMA's and the two-wide reduction's, sm_90a's alone, `probes/rates.sm_90a.declarations.json`), on every
 build. They found two things the assembler does: it folds a chain of adds of a constant into one add (so the integer chains
 are LOP3s each read by two later steps), and it hoists a plain `ld.shared` out of a loop (so the shared probes use
 `ld.volatile`).

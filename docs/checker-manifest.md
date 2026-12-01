@@ -247,7 +247,7 @@ fails on a refusal, and returns the manifest's and the comparison's files (`stru
 
 A declarations file belongs to a build target, which is one architecture: a declaration carries none. `declarations` may
 name several files, read as one (`compare --declare A --declare B`): the declarations every architecture shares beside one
-architecture's own (`probes/BUILD.bazel`'s checks: the warpgroup MMA's probes are sm_90a's alone). `toolkit` is a label
+architecture's own (`probes/BUILD.bazel`'s checks: the warpgroup MMA's probes and the two-wide reduction's are sm_90a's alone). `toolkit` is a label
 whose files hold `bin/cuobjdump`, `bin/nvdisasm` and `bin/cu++filt` (the actions run them; without it they must be on PATH,
 which a sandboxed action does not have). `examples/checker/` has several: `steps_check`, `mma_check` and `collectives_check`,
 over the example kernels the graph compiles, and `//:graph_manifest_test` reads their manifests.
