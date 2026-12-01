@@ -42,7 +42,7 @@ what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is 
   members' summed work on the row (the largest member's where the members' streams differ; more where two share one),
   placed at its first member. THE LAUNCH FLOOR is the larger of the SM's CHAIN, the groups' floors on the SMs' own streams
   summed, and each DEVICE stream's work over the whole launch at its rate: the CTAs need not pass a phase together, so a
-  device stream one SM leaves idle another may fill (measured: the `serial` example, docs/floor.md#the-examples). Its
+  device stream one SM leaves idle another may fill (measured: the `serial` test kernel, docs/floor.md#the-floors-tests). Its
   binding row is the larger term's. A phase the design runs alone, proven serial, is `serial` with its reason: no
   overlapped form exists within the resources. It is priced like any other.
 - THE BOUND (`declarations`): the floor times a project's factor, as the `bound` declarations the checkers read

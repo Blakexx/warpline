@@ -11,6 +11,9 @@ package(default_visibility = ["//visibility:public"])
 #: `//toolchain:hermetic` reads
 exports_files([".bazelrc", ".bazelversion", "MODULE.bazel", "MODULE.bazel.lock", "defs.bzl", "warpline/checker/__main__.py"])
 
+#: a card's facts file, which the floor's tests on its runs read (`//tests/floor`)
+exports_files(glob(["warpline/facts/cards/*.json"]))
+
 #: THE HARDWARE FACTS (`warpline/facts/`, docs/facts.md), public and generic: the schema, the architectures' and the cards'
 #: facts and a card's measured rates, versioned files and their reader. It imports nothing of warpline: the floor, the
 #: checker's rules and its runner read it as any consumer does. `:facts_files` is the files alone, for a consumer that reads
@@ -204,7 +207,7 @@ py_test(
     size = "medium",
     srcs = ["tests/test_run_manifest.py", "tests/__init__.py", "tests/recorder/__init__.py", "tests/recorder/helpers.py"],
     data = glob(["tests/checker/fixtures/profile_rules/**"]) + glob(["tests/checker/fixtures/rules/stack_memory/spill/kernel.*"]) +
-           ["tests/floor/tile.counters.csv"],
+           ["//tests/floor:tile.counters.csv"],
     imports = ["tests"],
     main = "tests/test_run_manifest.py",
     deps = [":warpline"],
@@ -228,7 +231,7 @@ py_test(
     name = "test_floor",
     size = "small",
     srcs = ["tests/test_floor.py", "tests/__init__.py"],
-    data = ["tests/floor/tile.rates.json", "tests/floor/tile.work.json"],
+    data = ["//tests/floor:tile.rates.json", "//tests/floor:tile.work.json"],
     imports = ["tests"],
     main = "tests/test_floor.py",
     deps = [":shared", ":tile_work"],
@@ -248,9 +251,9 @@ genrule(
 
 genrule(
     name = "run_manifest_profiled",
-    srcs = ["tests/floor/tile.counters.csv"],
+    srcs = ["//tests/floor:tile.counters.csv"],
     outs = ["run_example.profiled.run.manifest.json"],
-    cmd = "$(execpath :cli) run-manifest --profile $(execpath tests/floor/tile.counters.csv) --place 'sample::tile()' -o $@",
+    cmd = "$(execpath :cli) run-manifest --profile $(execpath //tests/floor:tile.counters.csv) --place 'sample::tile()' -o $@",
     tools = [":cli"],
 )
 
@@ -258,8 +261,8 @@ warpline_floor_bound(
     name = "tile_floor_bound",
     factor = "1.15",
     params = {"n": "10"},
-    rates = "tests/floor/tile.rates.json",
-    work = "tests/floor/tile.work.json",
+    rates = "//tests/floor:tile.rates.json",
+    work = "//tests/floor:tile.work.json",
 )
 
 py_library(
@@ -272,7 +275,7 @@ warpline_floor_bound(
     name = "tile_floor_function_bound",
     factor = "1.15",
     params = {"n": "10"},
-    rates = "tests/floor/tile.rates.json",
+    rates = "//tests/floor:tile.rates.json",
     work_function = "tile_work:work",
     deps = [":tile_work"],
 )
@@ -284,32 +287,16 @@ warpline_floor_bound(
     manifests = [":run_example.stamped.run.manifest.json", ":run_example.profiled.run.manifest.json"],
 ) for test, bound in [("run_manifest_floor_test", ":tile_floor_bound"), ("run_manifest_floor_function_test", ":tile_floor_function_bound")]]
 
-#: THE FLOOR ON A CARD'S RECORDED RUNS (`tests/test_floor_fixtures.py`, docs/floor.md#the-fixtures): one test a device whose
-#: runs `//:record_floor_fixtures` recorded under `tests/floor/fixtures/<device>/`, at its shipped descriptor
-#: (`warpline/facts/cards/<device>.json`); none recorded, no test
-_FLOOR_EXAMPLES = ["stream", "shared", "mma", "serial"]
-
-[py_test(
-    name = "floor_fixtures_" + device,
+#: THE PROBES' FACTS LIST (`tests/test_probes.py`, docs/floor.md#the-probes): the list every descriptor answers
+#: (`probes/common/facts.cuh`) is the schema's facts, in its order. No GPU, no toolkit.
+py_test(
+    name = "test_probes",
     size = "small",
-    srcs = ["tests/test_floor_fixtures.py"],
-    args = ["tests/floor/fixtures/" + device, "$(rootpath warpline/facts/cards/%s.json)" % device] + [
-        "$(rootpath //examples/floor:%s.work.json)" % example
-        for example in _FLOOR_EXAMPLES
-    ],
-    data = glob(["tests/floor/fixtures/%s/**" % device]) + ["warpline/facts/cards/%s.json" % device] + [
-        "//examples/floor:%s.work.json" % example
-        for example in _FLOOR_EXAMPLES
-    ],
-    main = "tests/test_floor_fixtures.py",
-    deps = [":warpline"],
-) for device in sorted({path.split("/")[3]: None for path in glob(["tests/floor/fixtures/*/*/run.manifest.json"], allow_empty = True)})]
-
-#: `bazel run //:record_floor_fixtures`, on a card: the probes' rates table and the floor examples' run manifests and counters,
-#: written into `tests/floor/fixtures/<device>/` (`examples/floor/record.py`)
-alias(
-    name = "record_floor_fixtures",
-    actual = "//examples/floor:record",
+    srcs = ["tests/test_probes.py"],
+    args = ["$(rootpaths //probes:common)"],
+    data = ["//probes:common"],
+    main = "tests/test_probes.py",
+    deps = [":facts"],
 )
 
 #: THE RUNNER's tests (`tests/test_run.py`, docs/run-layer.md): `warpline run` on a stub task (`tests/run_stub.py task`, which

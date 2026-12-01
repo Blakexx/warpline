@@ -1,9 +1,10 @@
-// examples/floor/floor_examples.cu -- THE FLOOR'S EXAMPLES (docs/floor.md#the-examples): four kernels, each with its work
-// declared beside it (`<name>.work.json`), stamped so a run manifest measures its launch and its phases, and run on a card by
-// `//:record_floor_fixtures`. Their recorded runs are what holds the floor: never above a measured time but where a run refutes
-// its card's row (`REFUTED`), and naming the stream the counters show (`tests/test_floor_fixtures.py`).
+// tests/floor/floor_kernels.cu -- THE FLOOR'S TEST KERNELS (docs/floor.md#the-floors-tests): four kernels, each with its
+// work declared beside it (`<name>.work.json`), stamped so a run manifest measures its launch and its phases, and run on a
+// card by `tests/floor/record.py`. Their runs are what holds the floor: never above a measured time but where a run refutes
+// its card's row (`REFUTED`), close to it, and naming the stream the counters show (`tests/floor/test_floor_fixtures.py`).
 //
-//   floor_examples.bin stream|shared|mma|serial [record.json]     # the record into the run, else to the path given
+//   floor_kernels.bin stream|shared|mma|serial [record.json]     # the record into the run, else to the path given
+//   floor_kernels.bin device                                     # the card's name and SMs, as JSON
 //
 // A CTA an SM, 512 threads; warp 0 of each CTA stamps (the launch's two edges and each window's phases, as marks), so a
 // stamp costs a window nothing measurable. Each kernel runs kWindows windows:
@@ -27,17 +28,17 @@
 
 namespace wl = warpline;
 
-namespace floor_examples {
+namespace floor_tests {
 
 constexpr int kThreads = 512, kWindows = 16;
 //: a CTA's slice of the table: 8 MiB, 2^19 units of 16 bytes; a window reads 2^15 of them
 constexpr unsigned long long kUnitsPerCta = 1ull << 19;
 constexpr int kTrip = 8;
-//: the shared example: 48 KB, 6 loads a thread a trip, 1024 trips a window
+//: the shared kernel: 48 KB, 6 loads a thread a trip, 1024 trips a window
 constexpr int kSharedTrip = 6, kSharedTrips = 1024;
-//: the MMA example: 4 MMAs a warp a trip, 4096 trips a window
+//: the MMA kernel: 4 MMAs a warp a trip, 4096 trips a window
 constexpr int kMma = 4, kMmaTrips = 4096;
-//: the serial example's math: 16 FFMA chains, 128 FFMA a trip, 48 trips a window (about half its load's time: HBM binds)
+//: the serial kernel's math: 16 FFMA chains, 128 FFMA a trip, 48 trips a window (about half its load's time: HBM binds)
 constexpr int kMathTrips = 48;
 constexpr uint32_t kCap = 128;
 
@@ -179,7 +180,7 @@ __global__ void __launch_bounds__(kThreads, 1) serial(wl::Entry* rows, const uin
   t.close();
 }
 
-}  // namespace floor_examples
+}  // namespace floor_tests
 
 #define CK(x)                                                                    \
   do {                                                                           \
@@ -191,14 +192,21 @@ __global__ void __launch_bounds__(kThreads, 1) serial(wl::Entry* rows, const uin
   } while (0)
 
 int main(int argc, char** argv) {
-  using namespace floor_examples;
+  using namespace floor_tests;
   if (argc < 2) {
-    std::fprintf(stderr, "usage: floor_examples stream|shared|mma|serial [record.json]\n");
+    std::fprintf(stderr, "usage: floor_kernels stream|shared|mma|serial [record.json] | device\n");
     return 2;
   }
   const std::string which = argv[1];
   int ctas = 0;
   CK(cudaDeviceGetAttribute(&ctas, cudaDevAttrMultiProcessorCount, 0));
+  //: the card a recording is of: its name (the facts' card file is named by it) and its SMs (a launch's CTAs)
+  if (which == "device") {
+    cudaDeviceProp prop;
+    CK(cudaGetDeviceProperties(&prop, 0));
+    std::printf("{\"device\": \"%s\", \"sms\": %d}\n", prop.name, ctas);
+    return 0;
+  }
   uint4* table = nullptr;
   uint32_t* out = nullptr;
   CK(cudaMalloc(&out, ctas * kThreads * 4));
@@ -223,7 +231,7 @@ int main(int argc, char** argv) {
     }
   };
   if (which != "stream" && which != "shared" && which != "mma" && which != "serial") {
-    std::fprintf(stderr, "floor_examples: no example %s\n", which.c_str());
+    std::fprintf(stderr, "floor_kernels: no kernel %s\n", which.c_str());
     return 2;
   }
   //: two plain launches to warm the clocks and the caches, the twin (the plain and the stamped launch timed in this session),
@@ -244,7 +252,7 @@ int main(int argc, char** argv) {
   rec.name(kLoad, "load");
   rec.name(kMath, "math");
   rows.collect(rec, [&](uint32_t i) { return wl::host::Lane{"cta" + std::to_string(i), "warp0", role}; });
-  rec.source("kernel", "examples/floor/floor_examples.cu " + which);
+  rec.source("kernel", "tests/floor/floor_kernels.cu " + which);
   rec.twin(twin.plain, twin.recorded);
   //: the record goes to the run (`warpline run --stamps`), else to the path given, else nowhere (a profiled run's)
   if (!rec.write_to_run(which) && argc > 2) {

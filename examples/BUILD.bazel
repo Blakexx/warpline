@@ -1,7 +1,7 @@
 load("//bazel/private:cuda.bzl", "host_and_device_binary", "host_compiler")
 
-#: nvcc's host compiler, the build's C++ toolchain (`bazel/private/cuda.bzl`'s `$(HOST_CC)`), for every compile of the examples and the
-#: rate probes (`//probes`)
+#: nvcc's host compiler, the build's C++ toolchain (`bazel/private/cuda.bzl`'s `$(HOST_CC)`), for every compile of the examples, the
+#: probes' SASS (`//probes`) and the floor's test kernels (`//tests/floor`)
 host_compiler(
     name = "host_cc",
     visibility = ["//:__subpackages__"],

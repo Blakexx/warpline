@@ -1,13 +1,16 @@
-"""THE FLOOR ON A CARD'S RECORDED RUNS (docs/floor.md#the-fixtures): for each example of `examples/floor/floor_examples.cu`,
-its floor at the card's shipped descriptor is never above its measured launch (`launch/grid_ns`) but where the recording
-refutes a row (`REFUTED`: those runs held under their floors, by name and run), the stream it names is the
-one its counters show (its family leads the counters' shares of the rows' rates), every counter its work expects holds in
-its band on the profiled run, a deliberately wrong work is refused by the counters naming the stream, and the idle check
-passes it as declared (the `serial` example refused without its declaration). The runs were recorded once on the card
-(`bazel run //:record_floor_fixtures`); this reads them, with no GPU.
+"""THE FLOOR ON A CARD'S RUNS (docs/floor.md#the-floors-tests): for each kernel of `tests/floor/floor_kernels.cu`, its floor
+at the card's shipped facts is never above its measured launch (`launch/grid_ns`) but where the runs refute a row
+(`REFUTED`), and the launch is close to it (at most `CLOSE` times it); the stream it names is the one its counters show (its
+family leads the counters' shares of the rows' rates), every counter its work expects holds in its band on the profiled run,
+a deliberately wrong work is refused by the counters naming the stream, and the idle check passes it as declared (the
+`serial` kernel refused without its declaration).
 
-Arguments: the device's fixture directory, its card's facts (`warpline/facts/cards/<device>.json`), then each example's work
-declaration (`examples/floor/<name>.work.json`)."""
+Two targets run it. `//tests/floor:fixtures_<device>` reads the runs recorded once on the card and kept as test data
+(`tests/floor/fixtures/<device>/`), with no GPU: a refuted floor is held by its run, exactly. `//tests/floor:h100_test`, the
+device test, reads the runs its recording made on an H100 that build (`--fresh`): a refuted floor is held by name alone.
+
+Arguments: `--fresh` where the runs are a new recording, the runs' directory, its card's facts
+(`warpline/facts/cards/<device>.json`), then each kernel's work declaration (`tests/floor/<name>.work.json`)."""
 import json
 import sys
 import unittest
@@ -17,19 +20,25 @@ from warpline import checkers, facts, floor, manifest
 from warpline.checker import cli as checker_cli
 from warpline.checker import ncu
 
-DIRECTORY, DESCRIPTOR = Path(sys.argv[1]), Path(sys.argv[2])
-WORKS = {Path(p).name.split(".")[0]: Path(p) for p in sys.argv[3:]}
+FRESH = sys.argv[1:2] == ["--fresh"]
+ARGS = sys.argv[2:] if FRESH else sys.argv[1:]
+DIRECTORY, DESCRIPTOR = Path(ARGS[0]), Path(ARGS[1])
+WORKS = {Path(p).name.split(".")[0]: Path(p) for p in ARGS[2:]}
 sys.argv = sys.argv[:1]
-#: the stream each example's design binds
+#: the stream each kernel's design binds
 BINDS = {"stream": "hbm.read", "shared": "shared.read", "mma": "tensor m16n8k16 f16.f32", "serial": "hbm.read"}
 #: THE FLOORS THE RECORDING REFUTES, each a run under its floor (`launch/grid_ns` below its `at_least`), held exactly by name
 #: and run: `mma` takes 6.91M cycles at 1.80 GHz where the floor's `tensor m16n8k16 f16.f32` row (0.533329 an SM a cycle)
-#: prices 7.86M, so the probe's MMA loop reaches less than the pipe does; `stream` runs 0.3% under its `hbm.read` row
+#: prices 7.86M, so the probe's MMA loop reaches less than the pipe does; `stream` runs 0.3% under its `hbm.read` row. A
+#: fresh recording's (`--fresh`) are held by name: its runs are its own
 REFUTED = {"stream": 350976, "mma": 3857888}
+#: HOW CLOSE a launch is to its floor: at most this times it. A kernel whose one stream binds runs within a tenth of it;
+#: `serial`'s floor is its load's alone, and its math phase, declared serial, adds about half the load's time
+CLOSE = {"stream": 1.1, "shared": 1.1, "mma": 1.1, "serial": 1.5}
 
 
 def recorded(name, work=None):
-    """An example's work, its floor, its stamped run manifest, its profiled run manifest (written from the details page, as
+    """A kernel's work, its floor, its stamped run manifest, its profiled run manifest (written from the details page, as
     `warpline run --profile` writes it) and its counters (the one launch's metrics)."""
     here = DIRECTORY / name
     rates = facts.rates_of(str(DESCRIPTOR))
@@ -47,19 +56,19 @@ def recorded(name, work=None):
 
 def refusals(decl, *manifests):
     """The floor's checkers' refusals over the run manifests judged as one (the profile rules' own verdicts are not the
-    floor's: the examples are not tuned)."""
+    floor's: the kernels are not tuned to them)."""
     return [line for r in checkers.judge(list(manifests), checkers.load(json.dumps(decl)), []) for line in r.lines()]
 
 
-def held(result, kernel, name=None):
-    """The floor's declarations, its target (`at_most` on the launch) left out (the examples are not tuned to a line), and the
-    floor's own bound (`at_least` on the launch) of an example whose run refutes it (`REFUTED`, held by its own test)."""
-    return {"declarations": [d for d in floor.declarations(result, kernel, 1.0)["declarations"]
-                             if not (d.get("figure", "").startswith("launch/") and ("at_most" in d or name in REFUTED))]}
+def held(result, kernel, name):
+    """The floor's declarations, its target (`at_most` on the launch) at `CLOSE` times the floor, and the floor's own bound
+    (`at_least` on the launch) left out of a kernel whose run refutes it (`REFUTED`, held by its own test)."""
+    return {"declarations": [d for d in floor.declarations(result, kernel, CLOSE[name])["declarations"]
+                             if not (d.get("figure", "").startswith("launch/") and "at_least" in d and name in REFUTED)]}
 
 
 class Fixtures(unittest.TestCase):
-    def test_every_example_is_recorded(self):
+    def test_every_kernel_is_recorded(self):
         self.assertEqual(sorted(WORKS), sorted(BINDS))
         for name in BINDS:
             self.assertTrue((DIRECTORY / name / "run.manifest.json").is_file(), name)
@@ -73,18 +82,21 @@ class Fixtures(unittest.TestCase):
 
     def test_the_floor_and_the_counters_hold(self):
         for name in BINDS:
-            with self.subTest(example=name):
+            with self.subTest(kernel=name):
                 work, result, stamped, profiled, _ = recorded(name)
                 self.assertEqual(refusals(held(result, work.kernel, name), stamped, profiled), [])
 
     def test_the_refuted_floors_are_the_known_ones(self):
         for name in BINDS:
-            with self.subTest(example=name):
+            with self.subTest(kernel=name):
                 work, result, stamped, profiled, _ = recorded(name)
                 floor_bound = {"declarations": [d for d in floor.declarations(result, work.kernel, 1.0)["declarations"]
                                                 if d.get("figure", "").startswith("launch/") and "at_least" in d]}
                 lines = refusals(floor_bound, stamped, profiled)
-                if name in REFUTED:
+                if name in REFUTED and FRESH:
+                    self.assertLessEqual(len(lines), 1, lines)
+                    self.assertTrue(all("launch/grid_ns is " in line for line in lines), lines)
+                elif name in REFUTED:
                     self.assertEqual(len(lines), 1, lines)
                     self.assertIn(f"launch/grid_ns is {REFUTED[name]}, at least", lines[0])
                 else:
@@ -92,13 +104,13 @@ class Fixtures(unittest.TestCase):
 
     def test_every_metric_the_floor_expects_is_recorded(self):
         for name in BINDS:
-            with self.subTest(example=name):
+            with self.subTest(kernel=name):
                 _, result, _, _, counters = recorded(name)
                 self.assertEqual({e.counter.metric for e in floor.expected(result)} - set(counters), set())
 
     def test_every_stamped_run_carries_its_twin_and_the_twin_check_passes(self):
         for name in BINDS:
-            with self.subTest(example=name):
+            with self.subTest(kernel=name):
                 work, result, stamped, _, _ = recorded(name)
                 self.assertTrue(manifest.twins(stamped.places[0]))
                 twin = {"declarations": [d for d in floor.declarations(result, work.kernel, 1.0)["declarations"]
@@ -111,7 +123,7 @@ class Fixtures(unittest.TestCase):
             doc = json.loads(WORKS[name].read_text())
             change(doc["phases"][0]["work"])
             work, result, stamped, profiled, _ = recorded(name, doc)
-            return "\n".join(refusals(held(result, work.kernel), stamped, profiled))
+            return "\n".join(refusals(held(result, work.kernel, name), stamped, profiled))
         half = wrong("stream", lambda w: w["hbm"].update(read="ctas * 4194304"))
         self.assertIn("counters/dram__bytes_read.sum", half)
         self.assertIn("hbm.read: the work declares", half)
@@ -129,7 +141,7 @@ class Fixtures(unittest.TestCase):
 
     def test_the_stream_it_names_is_the_one_the_counters_show(self):
         for name, binds in BINDS.items():
-            with self.subTest(example=name):
+            with self.subTest(kernel=name):
                 _, result, _, _, counters = recorded(name)
                 self.assertEqual(result.binding.label, binds)
                 shown = floor.shown(result, counters, counters["sm__cycles_elapsed.max"])

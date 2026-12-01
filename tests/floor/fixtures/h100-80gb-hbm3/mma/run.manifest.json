@@ -7,7 +7,7 @@
  ],
  "places": [
   {
-   "place": "floor_examples::mma<true>(warpline::Entry*, float*)",
+   "place": "floor_tests::mma<true>(warpline::Entry*, float*)",
    "kernel": true,
    "figures": {
     "health": {

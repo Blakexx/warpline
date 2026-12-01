@@ -7,7 +7,7 @@
  ],
  "places": [
   {
-   "place": "floor_examples::serial<true>(warpline::Entry*, uint4 const*, unsigned int*)",
+   "place": "floor_tests::serial<true>(warpline::Entry*, uint4 const*, unsigned int*)",
    "kernel": true,
    "figures": {
     "health": {

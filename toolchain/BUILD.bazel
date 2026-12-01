@@ -9,7 +9,7 @@ load("//:defs.bzl", "warpline_cuda_toolchain")
 
 exports_files(["cuda_tools.BUILD", "nsight_compute.BUILD"])
 
-#: THE PROBE'S CUDA TOOLCHAIN in warpline's own build: the pinned toolkit, registered by MODULE.bazel as a dev dependency (a
+#: THE PROBES' CUDA TOOLCHAIN in warpline's own build: the pinned toolkit, registered by MODULE.bazel as a dev dependency (a
 #: workspace that depends on warpline registers its own, `bazel/private/probe.bzl`)
 warpline_cuda_toolchain(
     name = "cuda_probe",
@@ -30,7 +30,7 @@ filegroup(
 )
 
 #: THE HERMETIC CHECK (fsla-devtools' `hermetic_test`): every build and test of the graph read whole -- the commands, the
-#: libraries, the compiles of the example kernels, the floor's examples and the rate probes on the pinned toolkit and the
+#: libraries, the compiles of the example kernels, the floor's test kernels and the probes on the pinned toolkit and the
 #: pinned host C++ toolchain (`-ccbin`), the checker's actions -- no machine path, no machine tool but fsla-devtools'
 #: default allowlist's, the machine's C++ compiler never detected (`cc`); run on the toolchain's interpreter (warpline has
 #: no environment of fsla-devtools'); and the `.bazelrc` that sends every action to the router's workers: its flags, every opt-out
@@ -74,12 +74,16 @@ hermetic_test(
         "//examples/checker:shifted_check",
         "//examples/checker:steps_check",
         "//examples/checker:tile_check",
-        "//examples/floor:floor_examples",
-        "//examples/floor:h100_recording",
-        "//examples/floor:record",
-        "//probes:rates",
-        "//probes:rates_sm_80_check",
-        "//probes:rates_sm_90a_check",
+        "//probes:sm80",
+        "//probes:sm80_check",
+        "//probes:sm90a",
+        "//probes:sm90a_check",
+        "//probes/record:card",
+        "//probes/record:h100",
+        "//tests/floor:floor_kernels",
+        "//tests/floor:h100_recording",
+        "//tests/floor:h100_test",
+        "//tests/floor:record",
     ],
     tree = ":starlark",
 )

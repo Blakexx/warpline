@@ -7,7 +7,7 @@
  ],
  "places": [
   {
-   "place": "floor_examples::stream<true>(warpline::Entry*, uint4 const*, unsigned int*)",
+   "place": "floor_tests::stream<true>(warpline::Entry*, uint4 const*, unsigned int*)",
    "kernel": true,
    "figures": {
     "health": {

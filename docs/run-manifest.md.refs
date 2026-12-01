@@ -2,7 +2,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
 {"pinned_at": "6fa8404d6640", "reviewed": true, "sha256": "92dde7044f3c0699", "target": "docs/checker-manifest.md#the-checkers-in-the-declarations"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-profile.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "3eddef41ab368de7", "target": "docs/checker-profile.md#the-exports-ncupy"}
+{"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "df1367a43f9290a7", "target": "docs/checker-profile.md#the-exports-ncupy"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/commands.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/floor.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "1eb0d70090b2ddf8", "target": "docs/floor.md#the-bound-and-the-idle-check"}

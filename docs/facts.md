@@ -50,7 +50,9 @@ be absent where the hardware has no such part (`warpgroup_warps` on an architect
 
 The architecture is named without a feature suffix: `sm_90a` and `sm_90` are one hardware, the suffix a build's
 (`warpline.facts.architecture` drops it). Shipped: `sm_80`, `sm_86`, `sm_90`, each from the CUDA C++ Programming Guide's
-table of technical specifications per compute capability (and the PTX ISA for the warpgroup).
+table of technical specifications per compute capability (and the PTX ISA for the warpgroup); a card's recording holds the
+ones its probe reads of the card (a runtime attribute each: `cc`, `warp_size`, the registers, threads, CTAs and shared
+memory) to the card's architecture's, and refuses a card that differs.
 
 <a id="a-card"></a>
 
@@ -64,17 +66,30 @@ table of technical specifications per compute capability (and the PTX ISA for th
 case, `-` between words (`warpline.facts.slug`: `h100-80gb-hbm3`). Its facts are the product's own (`sm_count`, and
 `l2_bytes` where stated), its `architecture` names an architecture file whose facts it has as well (`card["warp_size"]`),
 and its `rates`, where measured, are its RATES TABLE ([below](#the-rates)): the table's device must be the card's and its SMs
-the card's `sm_count`. A card's facts are written by hand with their provenance; the probes measure its rates
-(`bazel run //:record_floor_fixtures` writes them into the card's file, [the floor](floor.md#the-fixtures)). Shipped:
-`h100-80gb-hbm3`, its rates and costs measured by the probes at their commit; two of its rows are under-run by warpline's own
-floor examples, so a floor priced at them can be above what the card does on their streams: `tensor m16n8k16 f16.f32` (the
-probe's MMA loop reaches about 12% less than the pipe) and `hbm.read` (0.3%) ([the fixtures](floor.md#the-fixtures)).
+the card's `sm_count`. A card's file is written by hand first, naming the card and its architecture; its RECORDING then
+writes the rest from the probe's run ([the probes](floor.md#the-probes)): the rates, and the card facts the probe measured
+(`sm_count`, `l2_bytes`: a runtime attribute each, `measured_by` the probe at its commit), the architecture facts the probe
+measured held to the architecture's file (a card that differs is refused). The H100's:
+
+    bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)   # on an H100 the router places it on
+    bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100      # into warpline/facts/cards/h100-80gb-hbm3.json
+
+Shipped: `h100-80gb-hbm3`, its rates and costs measured by the probes at their commit; two of its rows are under-run by
+warpline's own floor tests, so a floor priced at them can be above what the card does on their streams: `tensor m16n8k16
+f16.f32` (the probe's MMA loop reaches about 12% less than the pipe) and `hbm.read` (0.3%) ([the floor's
+tests](floor.md#the-floors-tests)).
+
+A FACT'S ONLY MEASURED SOURCE IS WARPLINE'S OWN PROBE RUN: each architecture's descriptor (`probes/sm90a.cu`) answers every
+fact of the schema, measured by a primitive or not measurable there with why, and a fact it cannot measure yet is measured by
+extending the probes (until then it is unmeasured, or the vendor's `documented_by`), never imported from another
+repository's records.
 
 <a id="the-rates"></a>
 
 ### The rates
 
-A RATES TABLE, `warpline-rates/1` (`warpline.facts.RATES_FORMAT`), is what the probes write on a card (`probes/rates.cu`) and
+A RATES TABLE, `warpline-rates/1` (`warpline.facts.RATES_FORMAT`), is what the probes write on a card (an architecture's
+descriptor's program, `probes/sm90a.cu`) and
 the form a card's `rates` takes, and a user's own table of their card: its `device`, `sms`, `clock_ghz`, `source` (`measured`,
 the card and the probe's commit; or `spec`, the sheet it was written from) and its rows, a row a STREAM. The streams are the
 schema's (the streams of `schema.json`'s rates), each with the quantities of work it covers and its SCOPE: `device` (HBM and the
@@ -93,7 +108,8 @@ model of a kernel prices its parts with and the floor does not read. Each has it
     "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0, "probe": "...", "check": "..."}]
 
 Every row and cost of a table is its probe run's (or, for a `spec` table, the sheet's): a table holds no number another
-program measured.
+program measured. The probe's own table carries, beside them, the facts the card states of itself (`"facts"`: a name to
+`{"value", "measured_by"}`), which the recording writes into the card's facts and not into its `rates`.
 
 ## Reading them
 
@@ -116,9 +132,11 @@ is wrong. `architectures()` and `cards()` list the shipped files by name. The fl
 
 ## Adding hardware
 
-An architecture is a file under `architectures/` stating every required fact with its provenance; a card is a file under
-`cards/` naming its architecture, stating its facts, and holding its rates once the probes have measured them. A fact the
+An architecture is a file under `architectures/` stating every required fact with its provenance, and a descriptor under
+`probes/` (`probes/<arch>.cu`) answering every fact for it; a card is a file under `cards/` naming its architecture, stating
+its facts, and holding its rates once its recording has measured them (a recording target under `probes/record/`). A fact the
 schema lacks is added to `schema.json` first (its name, unit and doc, `optional` where some hardware has no such part), in a
-change that adds it to every file that must state it; a change that breaks a reader is `warpline-facts/2`.
+change that adds it to every file that must state it, to the probes' facts list (`probes/common/facts.cuh`, which
+`//:test_probes` holds to the schema) and to every descriptor's answers; a change that breaks a reader is `warpline-facts/2`.
 `tests/test_facts.py` (`//:test_facts`, in the gate) reads every shipped file against the schema and holds that the module
 imports nothing of warpline.

@@ -1,0 +1,102 @@
+"""THE FLOOR'S TESTS (docs/floor.md#the-floors-tests): `floor_kernels.cu`, four kernels whose work is declared beside them
+(`<name>.work.json`), built with the pinned toolkit; their runs on a card, recorded (`record.py`) and judged against the
+floor at the card's facts (`test_floor_fixtures.py`): on the card itself by the device test (`h100_test`), and with no GPU on
+the runs kept as test data (`fixtures/<device>/`, `fixtures_<device>`). The floor's own tests on synthetic inputs (`tile.*`)
+are the root package's (`//:test_floor`). Dev only: a workspace that depends on warpline never loads it."""
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("//bazel/private:cuda.bzl", "host_and_device_binary")
+load("//bazel/private:recording.bzl", "floor_recording")
+
+#: the hermetic check (`//toolchain:hermetic`) reads the kernels' compiles and the recordings
+package(default_visibility = ["//toolchain:__pkg__"])
+
+#: the floor's synthetic inputs, which the root package's tests and run manifests read
+exports_files(
+    ["tile.counters.csv", "tile.rates.json", "tile.work.json"],
+    visibility = ["//:__pkg__"],
+)
+
+#: the program: `floor_kernels.bin stream|shared|mma|serial`, each kernel's stamped launch inside the run layer's region;
+#: `floor_kernels.bin device`, the card's name and SMs
+host_and_device_binary(
+    name = "floor_kernels",
+    src = "floor_kernels.cu",
+    archs = ["sm_80", "sm_90a"],
+    hdrs = ["//:headers"],
+    includes = ["include"],
+)
+
+#: the kernels and their work declarations, by name
+_KERNELS = ["stream", "shared", "mma", "serial"]
+
+#: THE RECORDING: each kernel's stamped run manifest and profiled counters, into the checkout's `fixtures/<device>/` on a
+#: machine with a GPU (`bazel run //tests/floor:record`), or `--from` a device recording's directory
+py_binary(
+    name = "record",
+    srcs = ["record.py"],
+    args = [
+        "--kernels-bin",
+        "$(rootpath :floor_kernels.bin)",
+        "--ncu",
+        "$(rootpath @nsight_compute//:ncu)",
+    ],
+    data = [
+        ":floor_kernels.bin",
+        "@nsight_compute//:ncu",
+        "@nsight_compute//:profiler",
+    ],
+    main = "record.py",
+    deps = ["//:warpline"],
+)
+
+#: THE RECORDING ON AN H100, a device action the router places on a card that serves its needs (the profiler's counters, the
+#: card to itself; the clocks the card's own): `bazel build //tests/floor:h100_recording`, then
+#: `bazel run //tests/floor:record -- --from .bazel/bin/tests/floor/h100_recording` keeps it as the fixtures
+floor_recording(
+    name = "h100_recording",
+    needs = [
+        "sm_90a",
+        "gpu_exclusive",
+        "gpu_counters",
+    ],
+    tags = ["manual"],
+    timeout_s = 900,
+)
+
+#: THE DEVICE TEST: the H100 recording's runs judged at the H100's facts as the build has them (`--fresh`: a refuted floor
+#: held by name): `bazel test //tests/floor:h100_test` runs the kernels on an H100 the router places the recording on
+py_test(
+    name = "h100_test",
+    size = "small",
+    srcs = ["test_floor_fixtures.py"],
+    args = [
+        "--fresh",
+        "$(rootpath :h100_recording)",
+        "$(rootpath //:warpline/facts/cards/h100-80gb-hbm3.json)",
+    ] + ["$(rootpath :%s.work.json)" % kernel for kernel in _KERNELS],
+    data = [
+        ":h100_recording",
+        "//:warpline/facts/cards/h100-80gb-hbm3.json",
+    ] + ["%s.work.json" % kernel for kernel in _KERNELS],
+    main = "test_floor_fixtures.py",
+    tags = ["manual"],
+    deps = ["//:warpline"],
+)
+
+#: THE FLOOR ON A CARD'S RECORDED RUNS: one test a device whose runs `record` kept under `fixtures/<device>/`, at its shipped
+#: facts (`warpline/facts/cards/<device>.json`); none recorded, no test. No GPU.
+[py_test(
+    name = "fixtures_" + device,
+    size = "small",
+    srcs = ["test_floor_fixtures.py"],
+    args = [
+        "tests/floor/fixtures/" + device,
+        "$(rootpath //:warpline/facts/cards/%s.json)" % device,
+    ] + ["$(rootpath :%s.work.json)" % kernel for kernel in _KERNELS],
+    data = glob(["fixtures/%s/**" % device]) + [
+        "//:warpline/facts/cards/%s.json" % device,
+    ] + ["%s.work.json" % kernel for kernel in _KERNELS],
+    main = "test_floor_fixtures.py",
+    deps = ["//:warpline"],
+) for device in sorted({path.split("/")[1]: None for path in glob(["fixtures/*/*/run.manifest.json"], allow_empty = True)})]

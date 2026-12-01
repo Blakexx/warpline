@@ -1,5 +1,6 @@
-"""THE RATE PROBE AS ANY WORKSPACE BUILDS IT (docs/floor.md#the-probes): `warpline_rates_probe` compiles `rates.cu` with the
-CUDA toolchain the building workspace registers for `@warpline//probes:cuda_toolchain_type` (`warpline_cuda_toolchain`: its
+"""THE PROBES AS ANY WORKSPACE BUILDS THEM (docs/floor.md#the-probes): `warpline_rates_probe` compiles an architecture's
+descriptor (`probes/sm90a.cu`) with the primitives it includes (`probes/common/`) for that architecture alone, with the CUDA
+toolchain the building workspace registers for `@warpline//probes:cuda_toolchain_type` (`warpline_cuda_toolchain`: its
 `nvcc` and the toolkit's files), nvcc's host compiler the workspace's own C++ toolchain (`-ccbin`). warpline's own build
 registers its pinned toolkit (MODULE.bazel, `//toolchain:cuda_probe_toolchain`); a consumer registers its own:
 
@@ -8,7 +9,8 @@ registers its pinned toolkit (MODULE.bazel, `//toolchain:cuda_probe_toolchain`);
     toolchain(name = "cuda_toolchain", toolchain = ":cuda", toolchain_type = "@warpline//probes:cuda_toolchain_type")
     # MODULE.bazel: register_toolchains("//:cuda_toolchain")
 
-and then `bazel run @warpline//probes:rates -- rates.json COMMIT` on a card writes the card's table."""
+and then `bazel run @warpline//probes:sm90a -- rates.json COMMIT` on a card of the descriptor's architecture writes the
+card's table."""
 
 load("@bazel_tools//tools/build_defs/cc:action_names.bzl", "ACTION_NAMES")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
@@ -49,8 +51,8 @@ def _probe_impl(ctx):
     args = ctx.actions.args()
     args.add("-ccbin", driver)
     args.add("-std=c++17")
-    for arch in ctx.attr.archs:
-        args.add("-gencode", "arch=compute_%s,code=sm_%s" % (arch[3:], arch[3:]))
+    arch = ctx.attr.arch[3:]
+    args.add("-gencode", "arch=compute_%s,code=sm_%s" % (arch, arch))
     #: the in-kernel headers the program includes (`warpline/sink.cuh`), on its include path from warpline's own tree
     sink = [f for f in ctx.files._headers if f.basename == "sink.cuh"]
     if len(sink) != 1:
@@ -63,13 +65,13 @@ def _probe_impl(ctx):
     ctx.actions.run(
         executable = cuda.nvcc,
         arguments = [args],
-        inputs = depset([ctx.file.src] + ctx.files._headers, transitive = [cuda.files, cc.all_files]),
+        inputs = depset([ctx.file.src] + ctx.files.hdrs + ctx.files._headers, transitive = [cuda.files, cc.all_files]),
         outputs = [out],
         env = env,
         #: the shell's tools (a toolchain's wrapper script reads its own path with them), as a genrule's command has them
         use_default_shell_env = True,
         mnemonic = "WarplineProbe",
-        progress_message = "compiling the rate probe %{label}",
+        progress_message = "compiling the probe %{label}",
     )
     return [DefaultInfo(executable = out, files = depset([out]))]
 
@@ -77,11 +79,12 @@ warpline_rates_probe = rule(
     implementation = _probe_impl,
     executable = True,
     attrs = {
-        "src": attr.label(mandatory = True, allow_single_file = [".cu"], doc = "the probe's program (`rates.cu`)"),
-        "archs": attr.string_list(default = ["sm_80", "sm_90a"], doc = "the SASS images it carries (a card runs its own)"),
+        "src": attr.label(mandatory = True, allow_single_file = [".cu"], doc = "the architecture's descriptor (`sm90a.cu`)"),
+        "arch": attr.string(mandatory = True, doc = "the one SASS image it carries (`sm_90a`): the descriptor's architecture"),
+        "hdrs": attr.label_list(allow_files = [".cuh"], doc = "the primitives the descriptor includes (`common/`)"),
         "_headers": attr.label(default = Label("//:headers"), doc = "warpline's in-kernel headers, which the program includes"),
     },
     toolchains = use_cc_toolchain() + [_TYPE],
     fragments = ["cpp"],
-    doc = "The rate probe, compiled with the building workspace's CUDA toolchain and C++ toolchain: `<name>.bin OUT COMMIT`.",
+    doc = "An architecture's probe, compiled with the building workspace's CUDA toolchain and C++ toolchain: `<name>.bin OUT COMMIT`.",
 )

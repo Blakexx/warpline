@@ -7,7 +7,7 @@
  ],
  "places": [
   {
-   "place": "floor_examples::shared<true>(warpline::Entry*, unsigned int*)",
+   "place": "floor_tests::shared<true>(warpline::Entry*, unsigned int*)",
    "kernel": true,
    "figures": {
     "health": {

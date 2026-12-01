@@ -10,8 +10,10 @@ its runner read it as any other consumer does (`@warpline//:facts`, or the files
   compute capability's facts, whatever card has it; `sm_90a` names `sm_90` (a feature suffix is a build's, not hardware).
 - A CARD (`cards/<slug>.json`, `card`): `{"format", "card": <the device's name>, "architecture", "facts": {...}, "rates":
   {...}}`, a product's own facts (its SMs, its L2) and, where measured, its RATES: a `warpline-rates/1` table (`RATES_FORMAT`,
-  `load_rates`), the probes' output (probes/rates.cu), the one form a user's own measured table takes too. A table holds
-  ROWS (a stream's rate, `Rate`) and COSTS (one operation's measured cycles, `Cost`), every one the probe run's.
+  `load_rates`), the probes' output (an architecture's descriptor, probes/sm90a.cu), the one form a user's own measured table
+  takes too. A table holds ROWS (a stream's rate, `Rate`) and COSTS (one operation's measured cycles, `Cost`), every one the
+  probe run's; the probe's own `facts` beside them (the card's runtime attributes) are written into the card's facts, not
+  its rates (probes/record/record_card.py).
 - A FACT is `{"value": <int>, <provenance>: <text>}`, exactly one provenance of the schema's (`measured_by`, `validated_by`,
   `documented_by`, `declared_by`). A fact the schema does not name is refused, so is a required one absent.
 """

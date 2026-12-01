@@ -29,7 +29,7 @@
  ],
  "rates": {
   "format": "warpline-rates/1",
-  "about": "a card's measured rates: a row a stream, its `rate` the stream's work a cycle an SM, measured on `sms` SMs at `clock_ghz` (the table's by default), and a cost an operation, its `cycles` the operation's of the SM's clock; the probes write it (probes/rates.cu), a card file holds it as `rates`",
+  "about": "a card's measured rates: a row a stream, its `rate` the stream's work a cycle an SM, measured on `sms` SMs at `clock_ghz` (the table's by default), and a cost an operation, its `cycles` the operation's of the SM's clock; the probes write it (an architecture's probe program, probes/sm90a.cu), a card file holds it as `rates`",
   "sources": {"measured": ["card", "probe"], "spec": ["from"]},
   "streams": [
    {"name": "hbm.read", "covers": ["hbm.read"], "scope": "device", "unit": "bytes"},

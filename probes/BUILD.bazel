@@ -1,47 +1,58 @@
-"""THE RATE PROBES (docs/floor.md#the-probes): `rates.cu`, one program that measures each stream's rate and each cost on the
-card it runs on and writes the rates table a floor is priced at, every row and cost checked exactly. PUBLIC: `rates` is built
-by the CUDA toolchain the building workspace registers (`bazel/private/probe.bzl`), so any workspace that depends on warpline runs it on its own card
-(`bazel run @warpline//probes:rates -- rates.json COMMIT`). The SASS checks below are warpline's own (its pinned toolkit, a
-dev dependency): a consumer never builds them. Nothing here needs a GPU to build."""
+"""THE PROBES (docs/floor.md#the-probes): `common/` holds the measurement primitives (each a header of kernels and the host
+code that times and checks them, a primitive an architecture lacks guarded to the ones that have it), and each architecture's
+descriptor (`sm90a.cu`, `sm80.cu`) maps every fact of warpline's facts list to the primitives that measure it, with their
+parameters, or says why it is not measurable there; the program refuses to compile where a fact is left unanswered. A
+descriptor's program measures the card it runs on and writes the card's table, every row and cost checked exactly. PUBLIC: a
+program is built by the CUDA toolchain the building workspace registers (`bazel/private/probe.bzl`), so any workspace that
+depends on warpline runs it on its own card (`bazel run @warpline//probes:sm90a -- rates.json COMMIT`). The SASS checks below
+are warpline's own (its pinned toolkit, a dev dependency): a consumer never builds them. A card's recording into its facts
+file is `probes/record/` (dev only). Nothing here needs a GPU to build."""
 
 load("//:defs.bzl", "warpline_check", "warpline_rates_probe")
 load("//bazel/private:cuda.bzl", "kernel_outputs")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["rates.cu"])
-
-#: the CUDA toolchain the probe is built with: the building workspace's (`bazel/private/probe.bzl`'s `warpline_cuda_toolchain`)
+#: the CUDA toolchain the probes are built with: the building workspace's (`bazel/private/probe.bzl`'s `warpline_cuda_toolchain`)
 toolchain_type(name = "cuda_toolchain_type")
 
-#: the program: `bazel run //probes:rates -- rates.json COMMIT` on a card writes its table (`//:record_floor_fixtures` runs it)
-warpline_rates_probe(
-    name = "rates",
-    src = "rates.cu",
+#: the primitives and the facts list every descriptor includes
+filegroup(
+    name = "common",
+    srcs = glob(["common/*.cuh"]),
 )
 
-#: THE WORK A TRIP IS THE SASS'S: the probes' kernels compiled for each architecture the program carries, and their loops'
-#: class counts and instructions held exactly against the constants the program prices a trip at (`rates.declarations.json`,
-#: and sm_90a's own, `rates.sm_90a.declarations.json`)
-[kernel_outputs(
-    name = "rates_" + arch,
-    src = "rates.cu",
+#: THE DESCRIPTORS' PROGRAMS: `bazel run //probes:sm90a -- rates.json COMMIT` on a card of compute capability 9.0 (and
+#: `:sm80` on one of 8.x) writes its table; `//probes/record:h100` records the H100's into its facts file
+[warpline_rates_probe(
+    name = name,
+    src = name + ".cu",
     arch = arch,
-    hdrs = ["//:headers"],
+    hdrs = [":common"],
+) for name, arch in [("sm90a", "sm_90a"), ("sm80", "sm_80")]]
+
+#: THE WORK A TRIP IS THE SASS'S: each descriptor's program compiled for its architecture, and the primitives' loops' class
+#: counts and instructions held exactly against the constants each primitive prices a trip at (`common/declarations.json`,
+#: and sm_90a's own primitives', `common/sm_90a.declarations.json`)
+[kernel_outputs(
+    name = name + "_kernels",
+    src = name + ".cu",
+    arch = arch,
+    hdrs = ["//:headers", ":common"],
     includes = ["include"],
     lines = True,
     visibility = ["//toolchain:__pkg__"],
-) for arch in ["sm_80", "sm_90a"]]
+) for name, arch in [("sm90a", "sm_90a"), ("sm80", "sm_80")]]
 
 [warpline_check(
-    name = "rates_%s_check" % arch,
+    name = name + "_check",
     visibility = ["//toolchain:__pkg__"],
-    binary = ":rates_%s.cubin" % arch,
+    binary = ":%s_kernels.cubin" % name,
     declarations = declarations,
-    lines = ":rates_%s.lines" % arch,
+    lines = ":%s_kernels.lines" % name,
     toolkit = "@cuda_tools//:toolkit",
-) for arch, declarations in [
-    ("sm_80", ["rates.declarations.json"]),
-    #: the warpgroup MMA's probes and the two-wide reduction's are sm_90a's alone (on another architecture their kernels are empty)
-    ("sm_90a", ["rates.declarations.json", "rates.sm_90a.declarations.json"]),
+) for name, declarations in [
+    ("sm80", ["common/declarations.json"]),
+    #: the warpgroup MMA's primitives and the two-wide reduction's are sm_90a's alone
+    ("sm90a", ["common/declarations.json", "common/sm_90a.declarations.json"]),
 ]]
