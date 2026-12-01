@@ -1,13 +1,13 @@
 """THE RECORDING AS A DEVICE ACTION (docs/floor.md#the-fixtures): `record.py --out` on the card the router places it on by its
 needs, its directory the action's output -- the probes' table and the examples' runs, which `bazel run //:record_floor_fixtures
--- --from <it>` writes into the checkout's card and fixtures. Dev only, as the examples are."""
+-- --from <it>` writes into the checkout's card and fixtures. Dev only, as the examples are (`examples/floor/BUILD.bazel`)."""
 
 load("@fsla_devtools//bazel:defs.bzl", "DEVICE", "DEVICE_EXEC_GROUPS", "device_backend", "device_routing")
 
 def _card_recording_impl(ctx):
+    #: the probe's commit, the checkout's (`--define=probe_commit=...`): `record.py` refuses one given empty, and `--from`
+    #: holds it to the checkout's
     commit = ctx.var.get("probe_commit", "")
-    if not commit:
-        fail("%s: the probe's commit is the checkout's: `--define=probe_commit=$(git rev-parse HEAD)`" % ctx.label)
     out = ctx.actions.declare_directory(ctx.label.name)
     own = device_backend(ctx)
     args = ctx.actions.args()
@@ -34,9 +34,9 @@ _card_recording = rule(
     implementation = _card_recording_impl,
     exec_groups = DEVICE_EXEC_GROUPS,
     attrs = {
-        "_record": attr.label(default = ":record", executable = True, cfg = config.exec(DEVICE)),
+        "_record": attr.label(default = "//examples/floor:record", executable = True, cfg = config.exec(DEVICE)),
         "_rates": attr.label(default = "//probes:rates", executable = True, cfg = "target"),
-        "_examples": attr.label(default = ":floor_examples.bin", allow_single_file = True),
+        "_examples": attr.label(default = "//examples/floor:floor_examples.bin", allow_single_file = True),
         "_ncu": attr.label(default = "@nsight_compute//:ncu", allow_single_file = True, cfg = config.exec(DEVICE)),
         "_ncu_files": attr.label(default = "@nsight_compute//:profiler", cfg = config.exec(DEVICE)),
     },

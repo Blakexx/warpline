@@ -1,5 +1,5 @@
 {"python": "3.14"}
-{"pinned_at": "d9e57e914c70", "reviewed": true, "sha256": "671852459c57149f", "target": "docs/floor.md#the-fixtures"}
+{"pinned_at": "c359f28309fc", "reviewed": true, "sha256": "68691b004a5f6f51", "target": "docs/floor.md#the-fixtures"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-layer.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-manifest.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "6fabbb8ec20005b5", "target": "docs/run-manifest.md#one-launch"}
