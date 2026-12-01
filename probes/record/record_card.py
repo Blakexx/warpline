@@ -8,8 +8,9 @@ is refused: the hardware's peak is above it, so a kernel could beat a floor pric
 
 THE CLOCK'S POINTS (`merged`): the card's probe is recorded at several locked SM clocks (the H100's: 8, 900 to 1980 MHz,
 `//probes/record:h100`), and a clock-dependent fact is a LIST OF POINTS (docs/facts.md#the-rates): each row of the card
-holds one point a recording, the SM clock its taken launch actually ran at (`clock_ghz`: a card under load may throttle
-below its lock) and its rate there in the stream's native unit, with the lock asked (`locked_mhz`) and the recording's
+holds one point a recording, its count that did the most work in time at its lock (`_in_time`): the SM clock that
+count's launch actually ran at (`clock_ghz`: a card under load may throttle below its lock) and its rate there in the
+stream's native unit, with the lock asked (`locked_mhz`) and the recording's
 sweep as its evidence; a fact that does not move with the clock shows equal points. The card's costs and facts are the
 highest lock's recording's.
 
@@ -33,10 +34,14 @@ from pathlib import Path
 from warpline import facts
 
 
+#: THE PROBE'S OWN FILES: what measures (the primitives, the descriptors and their build), not this writer
+PROBE_FILES = ("probes/common", "probes/sm90a.cu", "probes/sm80.cu", "probes/BUILD.bazel")
+
+
 def probe_commit(checkout: Path) -> str:
-    """The probe's commit: the checkout's HEAD, `-dirty` where the probes' own files differ from it."""
+    """The probe's commit: the checkout's HEAD, `-dirty` where the probe's own files (`PROBE_FILES`) differ from it."""
     head = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
-    dirty = subprocess.run(["git", "-C", str(checkout), "status", "--porcelain", "--", "probes"], check=True,
+    dirty = subprocess.run(["git", "-C", str(checkout), "status", "--porcelain", "--", *PROBE_FILES], check=True,
                            capture_output=True, text=True)
     return head.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
 
@@ -57,6 +62,18 @@ def under_peak(table: dict) -> list[str]:
 
 def _ident(r: dict) -> tuple:
     return (r.get("stream"), r.get("footprint"), r.get("shape"), r.get("dtype"), r.get("sms"))
+
+
+def _in_time(r: dict) -> dict:
+    """A recording's row's count that did the most work IN TIME at its lock: an SM's own stream's rate a cycle x the clock
+    its launch ran at, a device's rate (a nanosecond's). An SM's cycle counter undercounts while its warps idle, so a count
+    that keeps too little in flight reads a clock below the lock the others ran at and a rate a cycle above theirs (the
+    H100's mma.sync with 2 accumulators: 0.84 a cycle at 0.56 x the lock, the slowest in time); its point would sit at a
+    clock no kernel at that lock runs at."""
+    stream = "issue" if r["stream"].startswith("issue.") else r["stream"]
+    own = facts.SCHEMA.streams[stream].scope == "sm"
+    counts = [p for p in r.get("sweep", []) if "clock_ghz" in p] or [_taken(r)]
+    return max(counts, key=lambda p: p["rate"] * (p["clock_ghz"] if own else 1.0))
 
 
 def _taken(r: dict) -> dict:
@@ -90,8 +107,10 @@ def merged(tables: list[dict]) -> dict:
             if o is None:
                 raise SystemExit(f"record_card: the recording at {t['locked_mhz']} MHz holds no row {_ident(r)}: the "
                                  f"recordings are one probe's")
-            points.append({"clock_ghz": _taken(o)["clock_ghz"], "rate": o["rate"], "locked_mhz": t["locked_mhz"],
-                           **{k: o[k] for k in ("in_flight", "plateau", "runs", "sweep") if k in o}})
+            best = _in_time(o)
+            points.append({"clock_ghz": best["clock_ghz"], "rate": best["rate"], "locked_mhz": t["locked_mhz"],
+                           "in_flight": best["in_flight"], "plateau": o.get("plateau"), "runs": best.get("runs", []),
+                           "sweep": o.get("sweep", [])})
         row = {k: v for k, v in r.items() if k not in ("rate", "runs", "in_flight", "plateau", "sweep")}
         row["points"] = sorted(points, key=lambda p: p["clock_ghz"])
         rows.append(row)

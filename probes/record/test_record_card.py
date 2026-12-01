@@ -69,9 +69,12 @@ class Written(unittest.TestCase):
 
 
 def swept(table, plateau=True):
-    """The table with every row swept at 2, 4 and 8 in flight, its rate taken at 4 (a plateau), or at 8 still rising."""
+    """The table with every row swept at 2, 4 and 8 in flight, its rate taken at 4 (a plateau), or at 8 still rising: one
+    recording's (a row of the card's points taken as its fastest point's rate)."""
     table = copy.deepcopy(table)
     for r in table["rows"]:
+        if "points" in r:
+            r["rate"] = max(p["rate"] for p in r.pop("points"))
         rates = [r["rate"] * 0.9, r["rate"], r["rate"]] if plateau else [r["rate"] * 0.8, r["rate"] * 0.9, r["rate"]]
         r.update(in_flight=4 if plateau else 8, plateau=plateau,
                  sweep=[{"in_flight": n, "rate": x, "runs": [x]} for n, x in zip((2, 4, 8), rates)])
@@ -89,7 +92,7 @@ class Plateau(unittest.TestCase):
         record_card.write_card(self.card, swept(self.table))
         written = json.loads(self.card.read_text())["rates"]
         self.assertTrue(all(r["plateau"] for r in written["rows"]))
-        self.assertEqual(facts.load_rates(json.dumps(written)).rows, facts.load_rates(json.dumps(self.table)).rows)
+        self.assertEqual(facts.load_rates(json.dumps(written)).rows, facts.load_rates(json.dumps(swept(self.table))).rows)
 
     def test_a_row_still_rising_is_refused_and_the_card_kept(self):
         before = self.card.read_text()
@@ -150,6 +153,18 @@ class Points(unittest.TestCase):
         #: the costs are the highest lock's recording's, and the lock is no table's but each point's
         self.assertEqual((rates.costs[0].cycles, "locked_mhz" in out), (0.29, False))
         self.assertEqual(record_card.merged(self.tables[:1]), self.tables[0])
+
+    def test_each_lock_takes_its_count_in_time(self):
+        """A count that keeps too little in flight reads a clock below the lock (its SM's cycle counter undercounts while its
+        warps idle) and a rate a cycle above the others': the point is the count that did the most work in time, at the
+        clock its launch ran at."""
+        row = clocked("tensor", 0.84, 1.02, shape="m16n8k16", dtype="f16.f32")
+        row["sweep"] = [{"in_flight": 2, "rate": 0.84, "clock_ghz": 1.02, "runs": [0.84]},
+                        {"in_flight": 16, "rate": 0.6645, "clock_ghz": 1.83, "runs": [0.66, 0.6645]}]
+        out = record_card.merged([recording(1980, row), recording(1200, clocked("tensor", 0.66, 1.2, shape="m16n8k16",
+                                                                                 dtype="f16.f32"))])
+        point = out["rows"][0]["points"][-1]
+        self.assertEqual((point["clock_ghz"], point["rate"], point["in_flight"], point["runs"]), (1.83, 0.6645, 16, [0.66, 0.6645]))
 
     def test_a_missing_row_and_a_lock_twice_are_refused(self):
         lacking = [*self.tables[:2], {**self.tables[2], "rows": self.tables[2]["rows"][1:]}]
