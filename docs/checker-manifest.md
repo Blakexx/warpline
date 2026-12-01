@@ -245,7 +245,9 @@ toolkit=, notices=, ledger=, notes=, lines=, runs=)` (Files, not labels), its at
 checker's command): the rule that links a library calls it on the library, once an architecture, so the library's own build
 fails on a refusal, and returns the manifest's and the comparison's files (`struct(manifest, report)`) as its outputs.
 
-A declarations file belongs to a build target, which is one architecture: a declaration carries none. `toolkit` is a label
+A declarations file belongs to a build target, which is one architecture: a declaration carries none. `declarations` may
+name several files, read as one (`compare --declare A --declare B`): the declarations every architecture shares beside one
+architecture's own (`probes/BUILD.bazel`'s checks: the warpgroup MMA's probes are sm_90a's alone). `toolkit` is a label
 whose files hold `bin/cuobjdump`, `bin/nvdisasm` and `bin/cu++filt` (the actions run them; without it they must be on PATH,
 which a sandboxed action does not have). `examples/checker/` has several: `steps_check`, `mma_check` and `collectives_check`,
 over the example kernels the graph compiles, and `//:graph_manifest_test` reads their manifests.

@@ -21,7 +21,8 @@ warpline_rates_probe(
 )
 
 #: THE WORK A TRIP IS THE SASS'S: the probes' kernels compiled for each architecture the program carries, and their loops'
-#: class counts and instructions held exactly against the constants the program prices a trip at (`rates.declarations.json`)
+#: class counts and instructions held exactly against the constants the program prices a trip at (`rates.declarations.json`,
+#: and sm_90a's own, `rates.sm_90a.declarations.json`)
 [kernel_outputs(
     name = "rates_" + arch,
     src = "rates.cu",
@@ -36,7 +37,11 @@ warpline_rates_probe(
     name = "rates_%s_check" % arch,
     visibility = ["//toolchain:__pkg__"],
     binary = ":rates_%s.cubin" % arch,
-    declarations = "rates.declarations.json",
+    declarations = declarations,
     lines = ":rates_%s.lines" % arch,
     toolkit = "@cuda_tools//:toolkit",
-) for arch in ["sm_80", "sm_90a"]]
+) for arch, declarations in [
+    ("sm_80", ["rates.declarations.json"]),
+    #: the warpgroup MMA's probes are sm_90a's alone (on another architecture their kernels are empty)
+    ("sm_90a", ["rates.declarations.json", "rates.sm_90a.declarations.json"]),
+]]

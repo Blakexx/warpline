@@ -66,7 +66,9 @@ case, `-` between words (`warpline.facts.slug`: `h100-80gb-hbm3`). Its facts are
 and its `rates`, where measured, are its RATES TABLE ([below](#the-rates)): the table's device must be the card's and its SMs
 the card's `sm_count`. A card's facts are written by hand with their provenance; the probes measure its rates
 (`bazel run //:record_floor_fixtures` writes them into the card's file, [the floor](floor.md#the-fixtures)). Shipped:
-`h100-80gb-hbm3`, its rates measured by the probes at their commit.
+`h100-80gb-hbm3`, its rates measured by the probes at their commit, and the rows and costs the probes gained since recorded
+from the stored records that measured them first (each naming its record as its own `source`) until the probes run on the
+card again.
 
 <a id="the-rates"></a>
 
@@ -79,6 +81,20 @@ schema's (the streams of `schema.json`'s rates), each with the quantities of wor
 L2, every SM's at once, timed at its row's own clock) or `sm` (shared memory, the tensor pipe, the issue: an SM's own, in
 cycles at the table's clock). What a row means and how the floor prices with it is [the floor's](floor.md#the-rates-warpline-rates1).
 
+A table also holds COSTS (`"costs"`, the schema's `costs`): one operation's measured cycles of the SM's clock, which a
+model of a kernel prices its parts with and the floor does not read. Each has its name and its key, each a text:
+
+| cost | key | the cycles |
+| --- | --- | --- |
+| `wgmma.step` | `shape`, `dtype` | one warpgroup's warpgroup MMA step in a chain into one accumulator, its group's round trip apart (a group of 8 steps less a group of 4, over 4), the warpgroup alone on its SM |
+| `shared.port` | `op` (`ld.global.cg`, `cp.async.cg`, `cp.async.ca`) | the shared-memory port's a 128 bytes a load hitting the L2 takes from it: what 8 warps of `ldmatrix` beside the load's 8 lose, over the bytes it moves |
+
+    "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0, "probe": "...", "check": "..."}]
+
+A ROW OR A COST'S OWN SOURCE: the table's `source` is the probe run that wrote it; a row or a cost another program measured
+(a stored record's, recorded until the probes measure it on the card) names its own, `"source": {"kind": "measured", "card":
+..., "probe": <the program, its commit and its record>}`, the same form.
+
 ## Reading them
 
 ```python
@@ -89,10 +105,12 @@ facts.architecture("sm_80").get("warpgroup_warps")  # None: an optional fact not
 h100 = facts.card("h100-80gb-hbm3")                 # by slug, or by the device's name
 h100["sm_count"], h100["warp_size"]                 # the card's own fact, its architecture's
 facts.rates_of("h100-80gb-hbm3")                    # a shipped card's rates; or a file: a rates table, or a card's file
+facts.rates_of("h100-80gb-hbm3").row("hbm.read").rate                         # a stream's row on the table's SMs
+facts.rates_of("h100-80gb-hbm3").cost("wgmma.step", "m64n8k16", "bf16.f32")   # a cost by its name and key
 facts.common("regs_per_thread")                     # 255: a fact every shipped architecture states alike
 ```
 
-`warpline.facts.SCHEMA` is the schema read (each kind's facts with unit and doc, the provenances, the streams); `load(text)`
+`warpline.facts.SCHEMA` is the schema read (each kind's facts with unit and doc, the provenances, the streams, the costs); `load(text)`
 reads an architecture's or a card's file, `load_rates(text)` a rates table, each validated, a refusal `FactsError` naming what
 is wrong. `architectures()` and `cards()` list the shipped files by name. The floor's `--rates` is `facts.rates_of`.
 

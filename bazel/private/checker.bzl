@@ -125,7 +125,9 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
       name: the outputs' stem in the rule's package: `<name>.manifest.json` (the manifest, docs/checker-manifest.md) and
         `<name>.check.txt` (the comparison's text).
       binary: the File of the compiled kernel (an executable, a library, a fatbin or a cubin).
-      declarations: the File of the declarations (JSON, docs/checker-declarations.md), for the one architecture read.
+      declarations: the File of the declarations (JSON, docs/checker-declarations.md), for the one architecture read, or a list
+        of Files read as one (`compare --declare A --declare B`): the declarations every architecture shares beside one
+        architecture's own.
       arch: the image to read from a fat binary (`sm_90a`).
       toolkit: the CUDA toolkit's Files, whose `bin/` holds `cuobjdump`, `nvdisasm` and `cu++filt` (none: the tools on PATH).
       notices: the Files of the build's saved messages, a file a compile.
@@ -138,6 +140,7 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
       struct(manifest = the manifest's File, report = the comparison's File).
     """
     cli = ctx.attr._warpline_cli[DefaultInfo].files_to_run
+    declared = declarations if type(declarations) == "list" else [declarations]
     manifest = ctx.actions.declare_file(name + ".manifest.json")
     report = ctx.actions.declare_file(name + ".check.txt")
 
@@ -169,14 +172,14 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
     compare.add("compare")
     compare.add(manifest)
     compare.add_all(runs)
-    compare.add("--declare", declarations)
+    compare.add_all(declared, before_each = "--declare")
     for flag, file in (("--ledger", ledger), ("--notes", notes)):
         if file:
             compare.add(flag, file)
     ctx.actions.run_shell(
         tools = [cli],
         arguments = [compare],
-        inputs = [manifest, declarations] + runs + [f for f in (ledger, notes) if f],
+        inputs = [manifest] + declared + runs + [f for f in (ledger, notes) if f],
         outputs = [report],
         command = '"%s" "$@" > "%s"; status=$?; if [ $status -ne 0 ]; then cat "%s"; fi; exit $status' % (
             cli.executable.path,
@@ -193,7 +196,7 @@ def _warpline_check_impl(ctx):
         ctx,
         name = ctx.label.name,
         binary = ctx.file.binary,
-        declarations = ctx.file.declarations,
+        declarations = ctx.files.declarations,
         arch = ctx.attr.arch,
         toolkit = ctx.files.toolkit,
         notices = ctx.files.notices,
@@ -211,7 +214,7 @@ _warpline_check = rule(
     implementation = _warpline_check_impl,
     attrs = WARPLINE_CHECK_ATTRS | {
         "binary": attr.label(allow_single_file = True, mandatory = True),
-        "declarations": attr.label(allow_single_file = True, mandatory = True),
+        "declarations": attr.label_list(allow_files = [".json"], mandatory = True),
         "arch": attr.string(),
         "toolkit": attr.label(allow_files = True),
         "notices": attr.label_list(allow_files = True),
@@ -234,7 +237,8 @@ def warpline_check(name, binary, declarations, **kwargs):
       name: the target's name; its default output is the comparison's text, `<name>.check.txt`.
       binary: a label whose single file is the compiled kernel (an executable, a library, a fatbin or a cubin).
       declarations: a label of the project's declarations file (JSON, docs/checker-declarations.md), for the binary's
-        build target: one target is one architecture, so a declaration carries none. It may hold the checkers over the
+        build target: one target is one architecture, so a declaration carries none; or a list of labels read as one, the
+        declarations every architecture shares beside one architecture's own. It may hold the checkers over the
         kernels' manifests (`bound`, `hash`, `waive`, `present`, `"coverage": true`, `"strict": true`,
         docs/checker-manifest.md): they run in the comparison.
       **kwargs: `arch` (the image to read from a fat binary), `toolkit` (a label of the CUDA toolkit's files, whose `bin/`
@@ -243,4 +247,5 @@ def warpline_check(name, binary, declarations, **kwargs):
         docs/run-manifest.md), `notes`, `lines` (a label of the disassembly with source-line marks, so a finding names source
         lines), and the rule's common attributes (`tags`, `visibility`).
     """
-    _warpline_check(name = name, binary = binary, declarations = declarations, **kwargs)
+    listed = declarations if type(declarations) == "list" else [declarations]
+    _warpline_check(name = name, binary = binary, declarations = listed, **kwargs)

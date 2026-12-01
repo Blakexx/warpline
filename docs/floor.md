@@ -251,8 +251,8 @@ stamped run of `sample::tile()` and a profiled one (`tests/floor/tile.counters.c
 
 ## The probes
 
-`probes/rates.cu` is one program that measures every row on the card it runs on and writes the table, its source the card
-and the commit given:
+`probes/rates.cu` is one program that measures every row and cost on the card it runs on and writes the table, its source
+the card and the commit given:
 
     bazel run @warpline//probes:rates -- rates.json COMMIT      # on a machine with a GPU; COMMIT, the warpline pin's
 
@@ -274,13 +274,20 @@ EXACTLY against the host (each thread's sum of the words it read, every word wri
 row whose check fails is not written. The rows: `hbm.read`, `hbm.write`, `hbm` (a copy), `l2.own` (a CTA its own slice past
 L1, every SM's slice in the L2), `l2.shared` at 128 KB, 1, 4 and 16 MB (every CTA one table past L1; a footprint the L2 does
 not hold is no row), `shared.read`, `shared.write` (conflict-free 16-byte accesses), `tensor` (`mma.sync` m16n8k16 f16 into
-f32), `issue` (FFMA and LOP3 chains on two pipes) and `issue.float`.
+f32; and, on a card of compute capability 9.0, `wgmma` m64n64k16 bf16 into f32, 4 warpgroups, A from registers), `issue`
+(FFMA and LOP3 chains on two pipes) and `issue.float`. The costs ([the facts](facts.md#the-rates)), each the least of five
+measurements: `wgmma.step` at m64n8k16, m64n16k16, m64n32k16 and m64n64k16 (compute capability 9.0: one warpgroup an SM,
+groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) and `shared.port` of `ld.global.cg`,
+`cp.async.cg` and `cp.async.ca` (16 warps a CTA: 8 of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds until
+the ldmatrix warps are done, and the ldmatrix warps alone; a card whose L2 or a CTA's shared memory is smaller has none).
 
 THE WORK A TRIP IS THE SASS'S: the program prices a trip at constants (`kGlobalTrip`, `kSharedTrip`, `kMmaTrip`, `kMixTrip`,
-`kFloatTrip`) and `//probes:rates_sm_80_check` and `rates_sm_90a_check` (warpline's own, on its pinned toolkit) hold each
-probe loop's class counts and instructions to them exactly (`probes/rates.declarations.json`), on every build. They found two
-things the assembler does: it folds a chain of adds of a constant into one add (so the integer chains are LOP3s each read by
-two later steps), and it hoists a plain `ld.shared` out of a loop (so the shared probes use `ld.volatile`).
+`kFloatTrip`, `kWgmmaTrip`, `kPortTrip`, `kPortBatch`) and `//probes:rates_sm_80_check` and `rates_sm_90a_check` (warpline's
+own, on its pinned toolkit) hold each probe loop's class counts and instructions to them exactly
+(`probes/rates.declarations.json`, and the warpgroup MMA's, sm_90a's alone, `probes/rates.sm_90a.declarations.json`), on every
+build. They found two things the assembler does: it folds a chain of adds of a constant into one add (so the integer chains
+are LOP3s each read by two later steps), and it hoists a plain `ld.shared` out of a loop (so the shared probes use
+`ld.volatile`).
 
 ## The examples
 

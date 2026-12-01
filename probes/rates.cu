@@ -1,7 +1,8 @@
 // probes/rates.cu -- THE RATES TABLE a floor is priced at (docs/floor.md): each stream's work a cycle an SM on the card
-// this runs on, measured, each row with its own exact check, written as `warpline-rates/1`.
+// this runs on, and the COSTS of single operations a model prices with, measured, each with its own exact check, written as
+// `warpline-rates/1`.
 //
-//   rates.bin rates.json COMMIT   # every row; a row whose check fails is not written and the program exits 1
+//   rates.bin rates.json COMMIT   # every row and cost; one whose check fails is not written and the program exits 1
 //
 // COMMIT is the probe's: the warpline commit this program was built from (a consumer's pin of warpline), written as the
 // table's `source` with the card's name (`{"kind": "measured", "card": ..., "probe": COMMIT}`, docs/floor.md#the-rates).
@@ -11,12 +12,18 @@
 // the CTAs' mean cycles over nanoseconds, and a row's RATE the launch's work over (SMs x span x clock). A row is the best of
 // kRepeats launches after a warm-up (the rate the stream reached: a floor priced at it is never above what the stream can
 // do), its other runs written beside it, with its launch's clock; the table's clock is the highest a row ran at (an SM
-// stream's floor in nanoseconds is taken at it). Every launch's result is checked exactly against the host (a sum of every word a
-// thread read, every word written, every accumulator), and a row whose check fails is not written.
+// stream's floor in nanoseconds is taken at it). A COST is in cycles of the SM's own counter, the least of kRepeats
+// measurements after a warm-up (what the operation takes at least): a warpgroup MMA's step (`wgmma.step`, one warpgroup
+// an SM, a group of 8 steps less a group of 4, over 4) and a load's cycles of the shared-memory port a 128 bytes
+// (`shared.port`, 8 warps of ldmatrix beside 8 warps of the load against the ldmatrix warps alone). Every launch's result is
+// checked exactly against the host (a sum of every word a thread read, every word written or landed, every accumulator),
+// and a row or a cost whose check fails is not written. The warpgroup MMA's row and costs are sm_90a's: measured on a card
+// of compute capability 9.0 alone.
 //
-// THE WORK A TRIP is a constant here (kGlobalTrip, kSharedTrip, kMmaTrip, kMixTrip, kFloatTrip), and the build holds each
-// against the compiled loop: `probes/BUILD.bazel`'s `rates_check` bounds the loop's class counts and instructions exactly
-// (`rates.declarations.json`), so the rate is the work the SASS does.
+// THE WORK A TRIP is a constant here (kGlobalTrip, kSharedTrip, kMmaTrip, kMixTrip, kFloatTrip, kWgmmaTrip, kPortTrip,
+// kPortBatch), and the build holds each against the compiled loop: `probes/BUILD.bazel`'s `rates_check` bounds the loop's
+// class counts and instructions exactly (`rates.declarations.json`, and sm_90a's own `rates.sm_90a.declarations.json`), so
+// the rate is the work the SASS does.
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -42,6 +49,14 @@ constexpr int kMmaTrip = 4;
 constexpr int kMixTrip = 131;
 //: a float trip: 128 FFMA over 16 chains
 constexpr int kFloatTrip = 128;
+//: a warpgroup MMA trip: 4 m64n64k16 steps a warpgroup (a warp instruction each of its 4 warps); a warpgroup's threads; the
+//: tiles of A (64 x 16) and of B (16 x 64), bf16, K-major, no swizzle (core matrices 128 bytes apart along K, 256 along M or N)
+constexpr int kWgmmaTrip = 4, kWarpgroup = 128, kWgmmaA = 2048, kWgmmaB = 2048;
+//: the port: each half's warps, an ldmatrix warp's trip (8 `ldmatrix.x4`) and its rows (8 positions of 512 bytes), a stream
+//: warp's batch (8 loads of 512 bytes a warp) and its ring (two batches), the table it streams, and the shared layout
+constexpr int kPortHalf = 8, kPortWarps = 16, kPortTrip = 8, kPortBatch = 8, kPortRow = 4096, kPortRing = 8192;
+constexpr uint32_t kPortTable = 4u << 20;
+constexpr int kPortRingsAt = kPortHalf * kPortRow, kPortDoneAt = kPortRingsAt + kPortHalf * kPortRing, kPortSmem = kPortDoneAt + 16;
 
 struct Span {
   unsigned long long t0, t1, c0, c1;
@@ -280,6 +295,230 @@ __global__ void __launch_bounds__(kThreads, 1) issue_float(int iters, float* out
   for (int j = 0; j < 16; ++j) outf[(blockIdx.x * kThreads + threadIdx.x) * 16 + j] = x[j];
 }
 
+
+// ---------------------------------------------------------------------------------------------- the warpgroup MMA (sm_90a)
+// A WARPGROUP MMA (wgmma) is sm_90a's: its probes' bodies compile on that architecture alone (the image of another is an
+// empty kernel), and the program runs them on a card of compute capability 9.0 alone: elsewhere they are no row and no cost.
+
+//: a GMMA operand descriptor of a shared tile, no swizzle: its address, its leading and its stride byte offsets (16-byte units)
+__device__ __forceinline__ uint64_t wgmma_desc(uint32_t at, uint32_t lead, uint32_t stride) {
+  return uint64_t((at >> 4) & 0x3fffu) | (uint64_t(lead & 0x3fffu) << 16) | (uint64_t(stride & 0x3fffu) << 32);
+}
+
+__device__ __forceinline__ void wgmma_fence() {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("wgmma.fence.sync.aligned;" ::: "memory");
+#endif
+}
+
+//: commit the warpgroup's MMAs as a group, and wait until none is in flight
+__device__ __forceinline__ void wgmma_commit_wait() {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("wgmma.commit_group.sync.aligned;\nwgmma.wait_group.sync.aligned 0;" ::: "memory");
+#endif
+}
+
+//: the generic proxy's stores into shared memory made visible to the async proxy's reads (a wgmma's operands)
+__device__ __forceinline__ void async_fence() {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
+#endif
+}
+
+//: a register an asynchronous MMA wrote, held behind the wait the compiler cannot see it depends on
+__device__ __forceinline__ void wgmma_hold(float& r) { asm volatile("" : "+f"(r) : : "memory"); }
+
+//: m64nNk16, bf16 into f32, both operands shared memory, K-major: `d` += A [64 x 16] B [16 x N]
+template <int N>
+__device__ void wgmma_ss(float (&d)[N / 2], uint64_t a, uint64_t b);
+
+template <>
+__device__ __forceinline__ void wgmma_ss<8>(float (&d)[4], uint64_t a, uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %6, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n8k16.f32.bf16.bf16 {%0, %1, %2, %3}, %4, %5, p, 1, 1, 0, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
+               : "l"(a), "l"(b), "r"(1));
+#endif
+}
+
+template <>
+__device__ __forceinline__ void wgmma_ss<16>(float (&d)[8], uint64_t a, uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %10, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n16k16.f32.bf16.bf16 {%0, %1, %2, %3, %4, %5, %6, %7}, %8, %9, p, 1, 1, 0, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3]), "+f"(d[4]), "+f"(d[5]), "+f"(d[6]), "+f"(d[7])
+               : "l"(a), "l"(b), "r"(1));
+#endif
+}
+
+template <>
+__device__ __forceinline__ void wgmma_ss<32>(float (&d)[16], uint64_t a, uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %18, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n32k16.f32.bf16.bf16 {%0, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15}, %16, %17, p, 1, 1, 0, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3]), "+f"(d[4]), "+f"(d[5]), "+f"(d[6]), "+f"(d[7]), "+f"(d[8]), "+f"(d[9]), "+f"(d[10]), "+f"(d[11]), "+f"(d[12]), "+f"(d[13]), "+f"(d[14]), "+f"(d[15])
+               : "l"(a), "l"(b), "r"(1));
+#endif
+}
+
+template <>
+__device__ __forceinline__ void wgmma_ss<64>(float (&d)[32], uint64_t a, uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %34, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n64k16.f32.bf16.bf16 {%0, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16, %17, %18, %19, %20, %21, %22, %23, %24, %25, %26, %27, %28, %29, %30, %31}, %32, %33, p, 1, 1, 0, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3]), "+f"(d[4]), "+f"(d[5]), "+f"(d[6]), "+f"(d[7]), "+f"(d[8]), "+f"(d[9]), "+f"(d[10]), "+f"(d[11]), "+f"(d[12]), "+f"(d[13]), "+f"(d[14]), "+f"(d[15]), "+f"(d[16]), "+f"(d[17]), "+f"(d[18]), "+f"(d[19]), "+f"(d[20]), "+f"(d[21]), "+f"(d[22]), "+f"(d[23]), "+f"(d[24]), "+f"(d[25]), "+f"(d[26]), "+f"(d[27]), "+f"(d[28]), "+f"(d[29]), "+f"(d[30]), "+f"(d[31])
+               : "l"(a), "l"(b), "r"(1));
+#endif
+}
+
+__device__ __forceinline__ void wgmma_rs(float (&d)[32], const uint32_t (&a)[4], uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %37, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n64k16.f32.bf16.bf16 {%0, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16, %17, %18, %19, %20, %21, %22, %23, %24, %25, %26, %27, %28, %29, %30, %31}, {%32, %33, %34, %35}, %36, p, 1, 1, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3]), "+f"(d[4]), "+f"(d[5]), "+f"(d[6]), "+f"(d[7]), "+f"(d[8]), "+f"(d[9]), "+f"(d[10]), "+f"(d[11]), "+f"(d[12]), "+f"(d[13]), "+f"(d[14]), "+f"(d[15]), "+f"(d[16]), "+f"(d[17]), "+f"(d[18]), "+f"(d[19]), "+f"(d[20]), "+f"(d[21]), "+f"(d[22]), "+f"(d[23]), "+f"(d[24]), "+f"(d[25]), "+f"(d[26]), "+f"(d[27]), "+f"(d[28]), "+f"(d[29]), "+f"(d[30]), "+f"(d[31])
+               : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "l"(b), "r"(1));
+#endif
+}
+
+//: a shared tile's bf16 elements, every one `v`, written by the CTA's threads
+__device__ __forceinline__ void fill_bf16(uint16_t* tile, int count, uint16_t v) {
+  for (int i = threadIdx.x; i < count; i += blockDim.x) tile[i] = v;
+}
+
+constexpr uint16_t kBf16One = 0x3F80, kBf16Eighth = 0x3B80;  // 1.0 and 2^-8
+
+//: TENSOR, A WARPGROUP'S MMA: 4 warpgroups a CTA, each a trip kWgmmaTrip m64n64k16 steps alternately into 2 accumulators,
+//: A from registers (every element 1.0), B from shared memory (every element 2^-8), the trip one commit group waited for:
+//: each step adds 16 x 2^-8 = 1/16 to every accumulator, exactly
+__global__ void __launch_bounds__(kThreads, 1) wgmma_rate(int iters, float* out, Span* s) {
+  __shared__ alignas(128) uint16_t tile[kWgmmaB / 2];
+  fill_bf16(tile, kWgmmaB / 2, kBf16Eighth);
+  async_fence();
+  const uint64_t b = warpline::held(wgmma_desc(shared_address(tile), 8, 16));
+  const uint32_t one = warpline::held(static_cast<uint32_t>(kBf16One) * 0x10001u);
+  const uint32_t a[4] = {one, one, one, one};
+  float c[2][32] = {};
+  span_begin(s);
+#pragma unroll 1
+  for (int it = 0; it < iters; ++it) {
+    wgmma_fence();
+#pragma unroll
+    for (int m = 0; m < kWgmmaTrip; ++m) wgmma_rs(c[m & 1], a, b);
+    wgmma_commit_wait();
+  }
+#pragma unroll
+  for (int k = 0; k < 2; ++k)
+#pragma unroll
+    for (int j = 0; j < 32; ++j) wgmma_hold(c[k][j]);
+  span_end(s);
+  float* o = out + (blockIdx.x * kThreads + threadIdx.x) * 64;
+#pragma unroll
+  for (int k = 0; k < 2; ++k)
+#pragma unroll
+    for (int j = 0; j < 32; ++j) o[k * 32 + j] = c[k][j];
+}
+
+//: WGMMA STEP: one warpgroup a CTA, a trip STEPS m64nNk16 steps into ONE accumulator in one commit group waited for, both
+//: operands shared tiles of 1.0 (A 64 x 16 at 0, B 16 x N after it): each step adds 16 to every accumulator, exactly
+template <int N, int STEPS>
+__global__ void __launch_bounds__(kWarpgroup, 1) wgmma_chain(int iters, float* out, Span* s) {
+  __shared__ alignas(128) uint16_t tile[(kWgmmaA + N / 8 * 256) / 2];
+  fill_bf16(tile, (kWgmmaA + N / 8 * 256) / 2, kBf16One);
+  async_fence();
+  const uint32_t at = shared_address(tile);
+  const uint64_t a = warpline::held(wgmma_desc(at, 8, 16)), b = warpline::held(wgmma_desc(at + kWgmmaA, 8, 16));
+  float d[N / 2] = {};
+  span_begin(s);
+#pragma unroll 1
+  for (int it = 0; it < iters; ++it) {
+    wgmma_fence();
+#pragma unroll
+    for (int k = 0; k < STEPS; ++k) wgmma_ss<N>(d, a, b);
+    wgmma_commit_wait();
+  }
+#pragma unroll
+  for (int j = 0; j < N / 2; ++j) wgmma_hold(d[j]);
+  span_end(s);
+#pragma unroll
+  for (int j = 0; j < N / 2; ++j) out[(blockIdx.x * kWarpgroup + threadIdx.x) * (N / 2) + j] = d[j];
+}
+
+// ---------------------------------------------------------------------------------------------- the shared-memory port
+//: THE PORT: 16 warps; 0-7 issue `ldmatrix.x4` over their own 4 KB (a warp's 4 matrices' rows consecutive: 4 wavefronts,
+//: no conflict), kPortTrip a trip; with `stream`, 8-15 load 16 bytes a lane in form OP (0 `ld.global.cg.v4`, 1
+//: `cp.async.cg` into the warp's ring of two batches, 2 `cp.async.ca`) from a table of kPortTable bytes the L2 holds, a
+//: batch kPortBatch loads of 512 bytes a warp, until every ldmatrix warp is done (a count in shared memory, read a batch).
+//: Each warp's clock at its start and end; the stream warps' batches; the ldmatrix sums and a load's sums to the sink; a
+//: copy's last two batches out, from its own ring
+template <int OP>
+__global__ void __launch_bounds__(kThreads, 1) port(int iters, int stream, const uint4* table, uint32_t* sums, int* batches,
+                                                    uint4* landed, long long* clocks) {
+  extern __shared__ __align__(128) uint8_t port_smem[];
+  const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+  uint32_t* rows = reinterpret_cast<uint32_t*>(port_smem);
+  for (int i = threadIdx.x; i < kPortHalf * kPortRow / 4; i += kThreads) rows[i] = word_of(i);
+  volatile int* done = reinterpret_cast<volatile int*>(port_smem + kPortDoneAt);
+  if (threadIdx.x == 0) *done = 0;
+  __syncthreads();
+  uint32_t sum = 0;
+  const long long c0 = clock64();
+  if (warp < kPortHalf) {
+    const uint32_t row = shared_address(port_smem + kPortRow * warp) + 16u * lane;
+#pragma unroll 1
+    for (int it = 0; it < iters; ++it) {
+#pragma unroll
+      for (int u = 0; u < kPortTrip; ++u) {
+        uint32_t r0, r1, r2, r3;
+        asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];"
+                     : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
+                     : "r"(row + 512u * ((it + u) & 7)));
+        sum += r0 + r1 + r2 + r3;
+      }
+    }
+    if (lane == 0) atomicAdd(const_cast<int*>(done), 1);
+  } else if (stream) {
+    const uint32_t g = warp - kPortHalf, ring = shared_address(port_smem + kPortRingsAt + g * kPortRing) + 16u * lane;
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(table) + 16u * lane;
+    uint32_t at = ((blockIdx.x * kPortHalf + g) * 64u * 512u) & (kPortTable - 1);
+    int n = 0;
+#pragma unroll 1
+    while (*done < kPortHalf) {
+#pragma unroll
+      for (int u = 0; u < kPortBatch; ++u) {
+        const uint8_t* src = bytes + ((at + 512u * u) & (kPortTable - 1));
+        const uint32_t dst = ring + 4096u * (n & 1) + 512u * u;
+        if constexpr (OP == 0) {
+          uint32_t x, y, z, w;
+          asm volatile("ld.global.cg.v4.u32 {%0, %1, %2, %3}, [%4];" : "=r"(x), "=r"(y), "=r"(z), "=r"(w) : "l"(src));
+          sum += x + y + z + w;
+        } else if constexpr (OP == 1) {
+          asm volatile("cp.async.cg.shared.global [%0], [%1], 16;" ::"r"(dst), "l"(src) : "memory");
+        } else {
+          asm volatile("cp.async.ca.shared.global [%0], [%1], 16;" ::"r"(dst), "l"(src) : "memory");
+        }
+      }
+      if constexpr (OP != 0) asm volatile("cp.async.commit_group;\ncp.async.wait_group 1;" ::: "memory");
+      at = (at + 512u * kPortBatch) & (kPortTable - 1);
+      ++n;
+    }
+    if constexpr (OP != 0) {
+      asm volatile("cp.async.wait_group 0;" ::: "memory");
+      uint4* mine = landed + (blockIdx.x * kPortHalf + g) * (kPortRing / 16) + lane;
+      const uint8_t* own = port_smem + kPortRingsAt + g * kPortRing + 16 * lane;
+#pragma unroll
+      for (int k = 0; k < kPortRing / 512; ++k) mine[32 * k] = *reinterpret_cast<const uint4*>(own + 512 * k);
+    }
+    if (lane == 0) batches[blockIdx.x * kPortHalf + g] = n;
+  }
+  const long long c1 = clock64();
+  if (lane == 0) {
+    clocks[2 * (blockIdx.x * kPortWarps + warp)] = c0;
+    clocks[2 * (blockIdx.x * kPortWarps + warp) + 1] = c1;
+  }
+  warpline::sink(sums, sum);
+}
+
 }  // namespace probes
 
 namespace {
@@ -299,6 +538,15 @@ struct Row {
   std::string stream, extra, probe, check;
   int sms = 0;
   double rate = 0, clock = 0;
+  std::vector<double> runs;
+  bool ok = false;
+};
+
+//: a cost: one operation's cycles, the least of kRepeats measurements (what the operation takes at least), every one's
+//: beside it, its check
+struct Cost {
+  std::string name, extra, probe, check;
+  double cycles = 0;
   std::vector<double> runs;
   bool ok = false;
 };
@@ -382,7 +630,7 @@ int main(int argc, char** argv) {
   CK(cudaMalloc(&src, kUnits * 16));
   CK(cudaMalloc(&dst, kUnits * 16));
   CK(cudaMalloc(&sums, S * kThreads * 4));
-  CK(cudaMalloc(&outf, S * kThreads * 16 * 4));
+  CK(cudaMalloc(&outf, S * kThreads * 64 * 4));
   CK(cudaMalloc(&outi, S * kThreads * 8 * 4));
   probes::fill<<<S * 4, 256>>>(src, kUnits);
   CK(cudaDeviceSynchronize());
@@ -549,7 +797,190 @@ int main(int argc, char** argv) {
                            return counted(wrong, static_cast<long long>(f.size()), "chains");
                          }));
 
+  //: TENSOR, A WARPGROUP'S MMA, and WGMMA STEPS: sm_90a's, on a card of compute capability 9.0 alone
+  const bool hopper = prop.major == 9 && prop.minor == 0;
+  std::vector<Cost> costs;
+  const auto finish = [](Cost c, std::string check) {
+    c.check = std::move(check);
+    c.ok = c.check.rfind("exact", 0) == 0;
+    if (!c.ok) std::fprintf(stderr, "%s%s: %s\n", c.name.c_str(), c.extra.c_str(), c.check.c_str());
+    return c;
+  };
+  if (hopper) {
+    constexpr int kWgmmaIters = 1 << 16;
+    rows.push_back(measure(d, S, static_cast<double>(kWgmmaTrip) * kWgmmaIters * (kThreads / 32) * S,
+                           {"tensor", ", \"shape\": \"m64n64k16\", \"dtype\": \"bf16.f32\"",
+                            "wgmma m64n64k16 bf16 into f32, A from registers, B from shared memory: 4 warpgroups a CTA, 4 a "
+                            "trip each into 2 accumulators (a warp instruction each of its 4 warps)",
+                            ""},
+                           [&] { wgmma_rate<<<S, kThreads>>>(kWgmmaIters, outf, d.spans); },
+                           [&] {
+                             std::vector<float> got(S * kThreads * 64);
+                             CK(cudaMemcpy(got.data(), outf, got.size() * 4, cudaMemcpyDeviceToHost));
+                             long long wrong = 0;
+                             for (float v : got) wrong += v != kWgmmaIters * (kWgmmaTrip / 2) / 16.0f;
+                             return counted(wrong, static_cast<long long>(got.size()), "accumulators");
+                           }));
+    //: a step's own cycles: a group of 8 less a group of 4, over 4, each group's cycles the CTAs' mean over its iterations
+    constexpr int kChainIters = 4096;
+    const auto group = [&](auto kernel, int width) {
+      kernel<<<S, kWarpgroup>>>(kChainIters, outf, d.spans);
+      CK(cudaDeviceSynchronize());
+      CK(cudaGetLastError());
+      std::vector<Span> sp(S);
+      CK(cudaMemcpy(sp.data(), d.spans, S * sizeof(Span), cudaMemcpyDeviceToHost));
+      double cycles = 0;
+      for (const Span& x : sp) cycles += static_cast<double>(x.c1 - x.c0) / kChainIters / S;
+      std::vector<float> got(S * kWarpgroup * (width / 2));
+      CK(cudaMemcpy(got.data(), outf, got.size() * 4, cudaMemcpyDeviceToHost));
+      return std::make_pair(cycles, got);
+    };
+    const auto step = [&](auto four, auto eight, int width) {
+      Cost c{"wgmma.step",
+             ", \"shape\": \"m64n" + std::to_string(width) + "k16\", \"dtype\": \"bf16.f32\"",
+             "one warpgroup an SM: groups of 8 and of 4 wgmma m64n" + std::to_string(width) +
+                 "k16 steps into one accumulator, a group's cycles less, over 4",
+             ""};
+      group(four, width), group(eight, width);
+      long long wrong = 0, checked = 0;
+      for (int i = 0; i < kRepeats; ++i) {
+        const auto [c4, got4] = group(four, width);
+        const auto [c8, got8] = group(eight, width);
+        c.runs.push_back((c8 - c4) / 4);
+        for (float v : got4) wrong += v != 16.0f * 4 * kChainIters;
+        for (float v : got8) wrong += v != 16.0f * 8 * kChainIters;
+        checked += static_cast<long long>(got4.size() + got8.size());
+      }
+      c.cycles = *std::min_element(c.runs.begin(), c.runs.end());
+      return finish(c, counted(wrong, checked, "accumulators"));
+    };
+    costs.push_back(step(wgmma_chain<8, 4>, wgmma_chain<8, 8>, 8));
+    costs.push_back(step(wgmma_chain<16, 4>, wgmma_chain<16, 8>, 16));
+    costs.push_back(step(wgmma_chain<32, 4>, wgmma_chain<32, 8>, 32));
+    costs.push_back(step(wgmma_chain<64, 4>, wgmma_chain<64, 8>, 64));
+  }
+  //: THE SHARED-MEMORY PORT: a load's cycles of the port a 128 bytes, where the L2 holds the table and a CTA holds the
+  //: port's shared memory
+  if (kPortTable <= static_cast<uint64_t>(l2) && prop.sharedMemPerBlockOptin >= static_cast<size_t>(kPortSmem)) {
+    constexpr int kPortIters = 2000;
+    int* batches = nullptr;
+    uint4* landed = nullptr;
+    long long* clocks = nullptr;
+    CK(cudaMalloc(&batches, S * kPortHalf * sizeof(int)));
+    CK(cudaMalloc(&landed, static_cast<size_t>(S) * kPortHalf * kPortRing));
+    CK(cudaMalloc(&clocks, S * kPortWarps * 2 * sizeof(long long)));
+    for (auto k : {port<0>, port<1>, port<2>})
+      CK(cudaFuncSetAttribute(k, cudaFuncAttributeMaxDynamicSharedMemorySize, kPortSmem));
+    //: an ldmatrix lane's sum of one iteration (each of its warp's 8 row positions once: warp `w`'s rows are the CTA's words
+    //: from 1024 w), and a stream lane's sum of a batch at each of the table's positions (`at`, 4096 bytes apart)
+    std::vector<uint32_t> ld_trip(kPortHalf * 32, 0);
+    for (int w = 0; w < kPortHalf; ++w)
+      for (int lane = 0; lane < 32; ++lane)
+        for (int pos = 0; pos < 8; ++pos)
+          for (int j = 0; j < 4; ++j)
+            ld_trip[w * 32 + lane] += word_of(1024 * w + 128 * pos + 4 * (8 * j + lane / 4) + lane % 4);
+    constexpr int kPositions = kPortTable / (512 * kPortBatch);
+    std::vector<uint32_t> batch_sum(kPositions * 32, 0);
+    for (int p = 0; p < kPositions; ++p)
+      for (int lane = 0; lane < 32; ++lane)
+        for (int u = 0; u < kPortBatch; ++u)
+          batch_sum[p * 32 + lane] += fold((((p * 4096u + 512u * u) & (kPortTable - 1)) + 16u * lane) / 16);
+    //: a stream warp's first position
+    const auto first_at = [&](int sm, int g) { return (sm * kPortHalf + g) * 64 * 512 % kPortTable / 4096; };
+    struct Launch {
+      double wavefront = 0, rate = 0;
+      long long wrong = 0, checked = 0;
+    };
+    //: one launch: the ldmatrix warps' cycles a wavefront and the stream's bytes a cycle, each the mean over SMs of its own
+    //: warps' span; checked: every lane's sum, and a copy's last two batches in its ring
+    const auto launch = [&](auto kernel, int op, int stream) {
+      kernel<<<S, kThreads, kPortSmem>>>(kPortIters, stream, src, sums, batches, landed, clocks);
+      CK(cudaDeviceSynchronize());
+      CK(cudaGetLastError());
+      std::vector<long long> c(S * kPortWarps * 2);
+      std::vector<int> n(S * kPortHalf);
+      std::vector<uint32_t> got(S * kThreads);
+      CK(cudaMemcpy(c.data(), clocks, c.size() * sizeof(long long), cudaMemcpyDeviceToHost));
+      CK(cudaMemcpy(n.data(), batches, n.size() * sizeof(int), cudaMemcpyDeviceToHost));
+      CK(cudaMemcpy(got.data(), sums, got.size() * 4, cudaMemcpyDeviceToHost));
+      std::vector<uint4> copied(stream && op ? static_cast<size_t>(S) * kPortHalf * kPortRing / 16 : 0);
+      if (!copied.empty()) CK(cudaMemcpy(copied.data(), landed, copied.size() * 16, cudaMemcpyDeviceToHost));
+      const auto span = [&](int sm, int first) {
+        long long lo = c[2 * (sm * kPortWarps + first)], hi = c[2 * (sm * kPortWarps + first) + 1];
+        for (int w = first + 1; w < first + kPortHalf; ++w) {
+          lo = std::min(lo, c[2 * (sm * kPortWarps + w)]);
+          hi = std::max(hi, c[2 * (sm * kPortWarps + w) + 1]);
+        }
+        return static_cast<double>(hi - lo);
+      };
+      Launch out;
+      for (int sm = 0; sm < S; ++sm) {
+        out.wavefront += span(sm, 0) / (static_cast<double>(kPortHalf) * kPortIters * kPortTrip * 4) / S;
+        double moved = 0;
+        for (int g = 0; g < kPortHalf; ++g) moved += static_cast<double>(n[sm * kPortHalf + g]) * kPortBatch * 512;
+        if (stream) out.rate += moved / span(sm, kPortHalf) / S;
+        for (int w = 0; w < kPortWarps; ++w)
+          for (int lane = 0; lane < 32; ++lane, ++out.checked) {
+            const int g = w - kPortHalf;
+            uint32_t want = 0;
+            if (w < kPortHalf) want = ld_trip[w * 32 + lane] * static_cast<uint32_t>(kPortIters);
+            else if (stream && op == 0)
+              for (int k = 0; k < n[sm * kPortHalf + g]; ++k) want += batch_sum[(first_at(sm, g) + k) % kPositions * 32 + lane];
+            out.wrong += got[sm * kThreads + 32 * w + lane] != want;
+          }
+        for (int g = 0; g < kPortHalf && !copied.empty(); ++g) {
+          //: the ring's half `h` holds batch n - 1 or n - 2, whichever has h's parity
+          const int last = n[sm * kPortHalf + g];
+          for (int h = 0; h < 2; ++h) {
+            const int k = (last - 1) % 2 == h ? last - 1 : last - 2;
+            for (int u = 0; u < kPortBatch && k >= 0; ++u)
+              for (int lane = 0; lane < 32; ++lane, ++out.checked) {
+                const uint64_t e = ((((first_at(sm, g) + k) % kPositions) * 4096u + 512u * u) & (kPortTable - 1)) / 16 + lane;
+                const uint4 v = copied[(static_cast<size_t>(sm) * kPortHalf + g) * (kPortRing / 16) + 32 * (8 * h + u) + lane];
+                out.wrong += v.x != word_of(4 * e) || v.y != word_of(4 * e + 1) || v.z != word_of(4 * e + 2) ||
+                             v.w != word_of(4 * e + 3);
+              }
+          }
+        }
+      }
+      return out;
+    };
+    //: THE LDMATRIX WARPS ALONE: their least cycles a wavefront of kRepeats launches after a warm-up
+    launch(port<0>, 0, 0);
+    double alone = 0;
+    long long alone_wrong = 0, alone_checked = 0;
+    for (int i = 0; i < kRepeats; ++i) {
+      const Launch x = launch(port<0>, 0, 0);
+      alone = i ? std::min(alone, x.wavefront) : x.wavefront;
+      alone_wrong += x.wrong;
+      alone_checked += x.checked;
+    }
+    //: A LOAD'S COST: `1 - alone / beside` of the ldmatrix warps' cycles over the load's 128-byte units a cycle, the least of
+    //: kRepeats launches after a warm-up; checked over the alone launches and its own
+    const auto port_cost = [&](auto kernel, int op, const char* name) {
+      Cost c{"shared.port", std::string(", \"op\": \"") + name + "\"",
+             std::string("8 warps of ldmatrix.x4 (rows consecutive) beside 8 warps of ") + name +
+                 " 16 bytes a lane from a table the L2 holds, and the ldmatrix warps alone: the cycles they lose, over the "
+                 "bytes the load moves, a 128",
+             ""};
+      launch(kernel, op, 1);
+      long long wrong = alone_wrong, checked = alone_checked;
+      for (int i = 0; i < kRepeats; ++i) {
+        const Launch x = launch(kernel, op, 1);
+        c.runs.push_back((1.0 - alone / x.wavefront) / (x.rate / 128.0));
+        wrong += x.wrong;
+        checked += x.checked;
+      }
+      c.cycles = *std::min_element(c.runs.begin(), c.runs.end());
+      return finish(c, counted(wrong, checked, "lanes' sums and units landed"));
+    };
+    costs.push_back(port_cost(port<0>, 0, "ld.global.cg"));
+    costs.push_back(port_cost(port<1>, 1, "cp.async.cg"));
+    costs.push_back(port_cost(port<2>, 2, "cp.async.ca"));
+  }
+
   bool all = true;
+  for (const Cost& c : costs) all = all && c.ok;
   std::vector<double> clocks;
   for (const Row& r : rows) {
     all = all && r.ok;
@@ -575,8 +1006,19 @@ int main(int argc, char** argv) {
                  json_text(r.probe).c_str(), json_text(r.check).c_str());
     first = false;
   }
-  std::fprintf(f, "]}\n");
+  std::fprintf(f, "]");
+  first = true;
+  for (const Cost& c : costs) {
+    if (!c.ok) continue;
+    std::string runs;
+    for (double x : c.runs) runs += (runs.empty() ? "" : ", ") + std::to_string(x);
+    std::fprintf(f, "%s\n  {\"cost\": \"%s\"%s, \"cycles\": %.6g, \"runs\": [%s],\n   \"probe\": %s, \"check\": %s}",
+                 first ? ",\n \"costs\": [" : ",", c.name.c_str(), c.extra.c_str(), c.cycles, runs.c_str(),
+                 json_text(c.probe).c_str(), json_text(c.check).c_str());
+    first = false;
+  }
+  std::fprintf(f, "%s}\n", first ? "" : "]");
   std::fclose(f);
-  std::printf("wrote %s: %zu rows\n", path, rows.size());
+  std::printf("wrote %s: %zu rows, %zu costs\n", path, rows.size(), costs.size());
   return all ? 0 : 1;
 }
