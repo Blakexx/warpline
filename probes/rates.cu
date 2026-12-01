@@ -22,9 +22,9 @@
 // sm_90a's: measured on a card of compute capability 9.0 alone.
 //
 // THE WORK A TRIP is a constant here (kGlobalTrip, kSharedTrip, kMmaTrip, kMixTrip, kFloatTrip, kWgmmaTrip, kPortTrip,
-// kPortBatch, kReduceTrip), and the build holds each against the compiled loop: `probes/BUILD.bazel`'s `rates_check` bounds the loop's
-// class counts and instructions exactly (`rates.declarations.json`, and sm_90a's own `rates.sm_90a.declarations.json`), so
-// the rate is the work the SASS does.
+// kPortBatch, kReduceTrip), and the build holds each against the compiled loop: `probes/BUILD.bazel`'s `rates_sm_80_check`
+// and `rates_sm_90a_check` bound the loops' class counts and instructions exactly (`rates.declarations.json`, and sm_90a's
+// own `rates.sm_90a.declarations.json`), so the rate is the work the SASS does.
 #include <cuda_runtime.h>
 
 #include <algorithm>

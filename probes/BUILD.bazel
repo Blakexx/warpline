@@ -1,6 +1,6 @@
-"""THE RATE PROBES (docs/floor.md#the-probes): `rates.cu`, one program that measures each stream's rate on the card it runs on and
-writes the rates table a floor is priced at, every row checked exactly. PUBLIC: `rates` is built by the CUDA toolchain the
-building workspace registers (`bazel/private/probe.bzl`), so any workspace that depends on warpline runs it on its own card
+"""THE RATE PROBES (docs/floor.md#the-probes): `rates.cu`, one program that measures each stream's rate and each cost on the
+card it runs on and writes the rates table a floor is priced at, every row and cost checked exactly. PUBLIC: `rates` is built
+by the CUDA toolchain the building workspace registers (`bazel/private/probe.bzl`), so any workspace that depends on warpline runs it on its own card
 (`bazel run @warpline//probes:rates -- rates.json COMMIT`). The SASS checks below are warpline's own (its pinned toolkit, a
 dev dependency): a consumer never builds them. Nothing here needs a GPU to build."""
 
