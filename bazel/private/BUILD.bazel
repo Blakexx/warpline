@@ -1,6 +1,6 @@
-"""THE BUILD RULES, one family a file (the checker, the floor, the rate probe, the example kernels' compiles), which the root
-`defs.bzl` re-exports, and the floor fixtures' recording on a rented card (`recording.bzl`), dev only: `examples/floor`
-loads it."""
+"""THE BUILD RULES, one family a file: the checker, the floor and the rate probe, which the root `defs.bzl` re-exports; and,
+loaded where they are used, the example kernels' compiles (`cuda.bzl`) and the floor fixtures' recording on a rented card
+(`recording.bzl`, dev only: `examples/floor` loads it)."""
 
 #: this package's Starlark, part of the tree's (`//bazel:starlark`)
 filegroup(
