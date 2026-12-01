@@ -1,36 +1,411 @@
-{"format": "warpline-facts/1", "card": "NVIDIA H100 80GB HBM3", "architecture": "sm_90",
+{
+ "format": "warpline-facts/1",
+ "card": "NVIDIA H100 80GB HBM3",
+ "architecture": "sm_90",
  "facts": {
-  "sm_count": {"value": 132, "measured_by": "probes/rates.cu at f219fd8212a2d31340c645da0ab8ef3fd087e800: cudaDevAttrMultiProcessorCount on the card its rates are measured on"},
-  "l2_bytes": {"value": 52428800, "documented_by": "NVIDIA H100 Tensor Core GPU Architecture (the whitepaper): a 50 MB L2 cache on the H100 SXM5"}
+  "sm_count": {
+   "value": 132,
+   "measured_by": "probes/rates.cu at f219fd8212a2d31340c645da0ab8ef3fd087e800: cudaDevAttrMultiProcessorCount on the card its rates are measured on"
+  },
+  "l2_bytes": {
+   "value": 52428800,
+   "documented_by": "NVIDIA H100 Tensor Core GPU Architecture (the whitepaper): a 50 MB L2 cache on the H100 SXM5"
+  }
  },
- "rates":
- {"format": "warpline-rates/1", "device": "NVIDIA H100 80GB HBM3", "sms": 132, "clock_ghz": 2.0400,
-  "source": {"kind": "measured", "card": "NVIDIA H100 80GB HBM3", "probe": "f219fd8212a2d31340c645da0ab8ef3fd087e800"},
+ "rates": {
+  "format": "warpline-rates/1",
+  "device": "NVIDIA H100 80GB HBM3",
+  "sms": 132,
+  "clock_ghz": 1.995,
+  "source": {
+   "kind": "measured",
+   "card": "NVIDIA H100 80GB HBM3",
+   "probe": "affc536af4f99b265615ac3cd08f9bfb749cc0f9"
+  },
   "about": "probes/rates.cu: a row's rate is the best of 5 launches, a CTA an SM, at its own clock; clock_ghz the highest clock a row ran at",
   "rows": [
-   {"stream": "hbm.read", "rate": 12.4152, "sms": 132, "clock_ghz": 1.9634, "runs": [12.396464, 12.366824, 12.415194, 12.390500, 12.411619],
-    "probe": "a CTA its own slice of a 1 GiB table once, 16-byte loads, 8 a thread in flight", "check": "exact: 67584 threads' sums of the words read"},
-   {"stream": "hbm.write", "rate": 12.4698, "sms": 132, "clock_ghz": 1.9782, "runs": [12.378773, 12.469818, 12.339653, 12.452945, 12.427271],
-    "probe": "a CTA its own slice of a 1 GiB table once, 16-byte stores", "check": "exact: 67043328 units written"},
-   {"stream": "hbm", "rate": 11.097, "sms": 132, "clock_ghz": 1.9791, "runs": [11.096969, 11.060822, 11.084388, 11.040960, 11.042573],
-    "probe": "a copy: a CTA its own slice of 512 MB into 512 MB (the bytes read and written)", "check": "exact: 33521664 units written"},
-   {"stream": "l2.own", "rate": 30.0795, "sms": 132, "clock_ghz": 1.9646, "runs": [30.056421, 30.041393, 30.079458, 30.063519, 30.051937],
-    "probe": "past L1 (ld.global.cg): a CTA its own 128 KB slice 64 times (every SM's slice in an L2 of 50 MB)", "check": "exact: 67584 threads' sums of the words read"},
-   {"stream": "l2.shared", "footprint": 131072, "rate": 62.2725, "sms": 132, "clock_ghz": 1.9065, "runs": [62.272482, 61.856025, 61.004985, 61.554804, 61.880983],
-    "probe": "past L1 (ld.global.cg): every CTA one 131072-byte table 64 times from its own offset", "check": "exact: 67584 threads' sums of the words read"},
-   {"stream": "l2.shared", "footprint": 1048576, "rate": 48.2683, "sms": 132, "clock_ghz": 1.9452, "runs": [46.693862, 46.510981, 47.058602, 48.268344, 45.781173],
-    "probe": "past L1 (ld.global.cg): every CTA one 1048576-byte table 8 times from its own offset", "check": "exact: 67584 threads' sums of the words read"},
-   {"stream": "l2.shared", "footprint": 4194304, "rate": 44.5585, "sms": 132, "clock_ghz": 1.9487, "runs": [42.847311, 43.758922, 44.558499, 44.456057, 42.813484],
-    "probe": "past L1 (ld.global.cg): every CTA one 4194304-byte table 2 times from its own offset", "check": "exact: 67584 threads' sums of the words read"},
-   {"stream": "l2.shared", "footprint": 16777216, "rate": 50.536, "sms": 132, "clock_ghz": 1.9545, "runs": [48.894977, 47.828389, 49.982105, 48.588657, 50.536014],
-    "probe": "past L1 (ld.global.cg): every CTA one 16777216-byte table 1 times from its own offset", "check": "exact: 67584 threads' sums of the words read"},
-   {"stream": "shared.read", "rate": 127.894, "sms": 132, "clock_ghz": 1.9798, "runs": [127.893806, 127.882460, 127.681341, 127.893764, 127.883935],
-    "probe": "16-byte loads, a warp's 512 bytes contiguous (4 wavefronts, no conflict), 48 KB a CTA", "check": "exact: 67584 threads' sums of the words read"},
-   {"stream": "shared.write", "rate": 127.986, "sms": 132, "clock_ghz": 1.9798, "runs": [127.926662, 127.962098, 127.933588, 127.972482, 127.986158],
-    "probe": "16-byte stores at the same addresses", "check": "exact: 405504 units written"},
-   {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "rate": 0.53333, "sms": 132, "clock_ghz": 1.8150, "runs": [0.533328, 0.533329, 0.533329, 0.533329, 0.533330],
-    "probe": "mma.sync m16n8k16 f16 into f32: 4 independent accumulators a warp, 16 warps a CTA", "check": "exact: 1081344 accumulators"},
-   {"stream": "issue", "rate": 3.18056, "sms": 132, "clock_ghz": 2.0400, "runs": [3.179213, 3.179155, 3.180558, 3.179848, 3.176124],
-    "probe": "8 FFMA and 8 integer-add chains interleaved, 131 warp instructions a trip (the loop's 3 counted)", "check": "exact: 1081344 chains"},
-   {"stream": "issue.float", "rate": 3.90816, "sms": 132, "clock_ghz": 1.9949, "runs": [3.907047, 3.908133, 3.908128, 3.908165, 3.908135],
-    "probe": "16 FFMA chains, 128 FFMA a trip", "check": "exact: 1081344 chains"}]}}
+   {
+    "stream": "hbm.read",
+    "rate": 12.1537,
+    "sms": 132,
+    "clock_ghz": 1.9609,
+    "runs": [
+     12.112075,
+     12.139357,
+     12.153699,
+     12.092138,
+     12.145091
+    ],
+    "probe": "a CTA its own slice of a 1 GiB table once, 16-byte loads, 8 a thread in flight",
+    "check": "exact: 67584 threads' sums of the words read"
+   },
+   {
+    "stream": "hbm.write",
+    "rate": 12.4604,
+    "sms": 132,
+    "clock_ghz": 1.9783,
+    "runs": [
+     12.460442,
+     12.45875,
+     12.375932,
+     12.268488,
+     12.333326
+    ],
+    "probe": "a CTA its own slice of a 1 GiB table once, 16-byte stores",
+    "check": "exact: 67043328 units written"
+   },
+   {
+    "stream": "hbm",
+    "rate": 10.8977,
+    "sms": 132,
+    "clock_ghz": 1.9789,
+    "runs": [
+     10.897746,
+     10.846746,
+     10.824291,
+     10.820649,
+     10.814757
+    ],
+    "probe": "a copy: a CTA its own slice of 512 MB into 512 MB (the bytes read and written)",
+    "check": "exact: 33521664 units written"
+   },
+   {
+    "stream": "l2.own",
+    "rate": 30.062,
+    "sms": 132,
+    "clock_ghz": 1.9684,
+    "runs": [
+     30.038214,
+     29.983037,
+     30.061969,
+     30.05318,
+     30.052334
+    ],
+    "probe": "past L1 (ld.global.cg): a CTA its own 128 KB slice 64 times (every SM's slice in an L2 of 50 MB)",
+    "check": "exact: 67584 threads' sums of the words read"
+   },
+   {
+    "stream": "l2.shared",
+    "footprint": 131072,
+    "rate": 62.0473,
+    "sms": 132,
+    "clock_ghz": 1.9126,
+    "runs": [
+     62.047317,
+     61.360139,
+     61.709154,
+     61.707859,
+     61.545332
+    ],
+    "probe": "past L1 (ld.global.cg): every CTA one 131072-byte table 64 times from its own offset",
+    "check": "exact: 67584 threads' sums of the words read"
+   },
+   {
+    "stream": "l2.shared",
+    "footprint": 1048576,
+    "rate": 47.8934,
+    "sms": 132,
+    "clock_ghz": 1.9416,
+    "runs": [
+     46.467712,
+     46.513748,
+     46.257911,
+     46.709744,
+     47.893382
+    ],
+    "probe": "past L1 (ld.global.cg): every CTA one 1048576-byte table 8 times from its own offset",
+    "check": "exact: 67584 threads' sums of the words read"
+   },
+   {
+    "stream": "l2.shared",
+    "footprint": 4194304,
+    "rate": 45.3311,
+    "sms": 132,
+    "clock_ghz": 1.9557,
+    "runs": [
+     43.384045,
+     44.093103,
+     45.331086,
+     42.640793,
+     43.113373
+    ],
+    "probe": "past L1 (ld.global.cg): every CTA one 4194304-byte table 2 times from its own offset",
+    "check": "exact: 67584 threads' sums of the words read"
+   },
+   {
+    "stream": "l2.shared",
+    "footprint": 16777216,
+    "rate": 48.708,
+    "sms": 132,
+    "clock_ghz": 1.9542,
+    "runs": [
+     48.256979,
+     48.349722,
+     47.511285,
+     48.70799,
+     48.341982
+    ],
+    "probe": "past L1 (ld.global.cg): every CTA one 16777216-byte table 1 times from its own offset",
+    "check": "exact: 67584 threads' sums of the words read"
+   },
+   {
+    "stream": "shared.read",
+    "rate": 127.925,
+    "sms": 132,
+    "clock_ghz": 1.9793,
+    "runs": [
+     127.897236,
+     127.68251,
+     127.875364,
+     127.924906,
+     127.874028
+    ],
+    "probe": "16-byte loads, a warp's 512 bytes contiguous (4 wavefronts, no conflict), 48 KB a CTA",
+    "check": "exact: 67584 threads' sums of the words read"
+   },
+   {
+    "stream": "shared.write",
+    "rate": 127.995,
+    "sms": 132,
+    "clock_ghz": 1.9799,
+    "runs": [
+     127.992621,
+     127.993656,
+     127.993861,
+     127.994525,
+     127.993139
+    ],
+    "probe": "16-byte stores at the same addresses",
+    "check": "exact: 405504 units written"
+   },
+   {
+    "stream": "tensor",
+    "shape": "m16n8k16",
+    "dtype": "f16.f32",
+    "rate": 0.533329,
+    "sms": 132,
+    "clock_ghz": 1.8,
+    "runs": [
+     0.533329,
+     0.533328,
+     0.533328,
+     0.533196,
+     0.533149
+    ],
+    "probe": "mma.sync m16n8k16 f16 into f32: 4 independent accumulators a warp, 16 warps a CTA",
+    "check": "exact: 1081344 accumulators"
+   },
+   {
+    "stream": "issue",
+    "rate": 3.18056,
+    "sms": 132,
+    "clock_ghz": 1.995,
+    "runs": [
+     3.180423,
+     3.180557,
+     3.180557,
+     3.180407,
+     3.180559
+    ],
+    "probe": "8 FFMA and 8 integer-add chains interleaved, 131 warp instructions a trip (the loop's 3 counted)",
+    "check": "exact: 1081344 chains"
+   },
+   {
+    "stream": "issue.float",
+    "rate": 3.90821,
+    "sms": 132,
+    "clock_ghz": 1.9799,
+    "runs": [
+     3.908194,
+     3.908193,
+     3.908197,
+     3.908192,
+     3.908205
+    ],
+    "probe": "16 FFMA chains, 128 FFMA a trip",
+    "check": "exact: 1081344 chains"
+   },
+   {
+    "stream": "tensor",
+    "shape": "m64n64k16",
+    "dtype": "bf16.f32",
+    "rate": 0.124998,
+    "sms": 132,
+    "clock_ghz": 1.83,
+    "runs": [
+     0.124984,
+     0.124997,
+     0.124997,
+     0.124989,
+     0.124998
+    ],
+    "probe": "wgmma m64n64k16 bf16 into f32, A from registers, B from shared memory: 4 warpgroups a CTA, 4 a trip each into 2 accumulators (a warp instruction each of its 4 warps)",
+    "check": "exact: 4325376 accumulators"
+   }
+  ],
+  "costs": [
+   {
+    "cost": "wgmma.step",
+    "shape": "m64n8k16",
+    "dtype": "bf16.f32",
+    "cycles": 18,
+    "runs": [
+     18.0,
+     18.0,
+     18.0,
+     18.0,
+     18.0
+    ],
+    "probe": "one warpgroup an SM: groups of 8 and of 4 wgmma m64n8k16 steps into one accumulator, a group's cycles less, over 4",
+    "check": "exact: 675840 accumulators"
+   },
+   {
+    "cost": "wgmma.step",
+    "shape": "m64n16k16",
+    "dtype": "bf16.f32",
+    "cycles": 20,
+    "runs": [
+     20.0,
+     20.0,
+     20.0,
+     20.0,
+     20.0
+    ],
+    "probe": "one warpgroup an SM: groups of 8 and of 4 wgmma m64n16k16 steps into one accumulator, a group's cycles less, over 4",
+    "check": "exact: 1351680 accumulators"
+   },
+   {
+    "cost": "wgmma.step",
+    "shape": "m64n32k16",
+    "dtype": "bf16.f32",
+    "cycles": 23.9996,
+    "runs": [
+     23.999634,
+     24.0,
+     24.0,
+     24.0,
+     24.0
+    ],
+    "probe": "one warpgroup an SM: groups of 8 and of 4 wgmma m64n32k16 steps into one accumulator, a group's cycles less, over 4",
+    "check": "exact: 2703360 accumulators"
+   },
+   {
+    "cost": "wgmma.step",
+    "shape": "m64n64k16",
+    "dtype": "bf16.f32",
+    "cycles": 31.9996,
+    "runs": [
+     31.999634,
+     32.0,
+     32.0,
+     32.0,
+     32.0
+    ],
+    "probe": "one warpgroup an SM: groups of 8 and of 4 wgmma m64n64k16 steps into one accumulator, a group's cycles less, over 4",
+    "check": "exact: 5406720 accumulators"
+   },
+   {
+    "cost": "shared.port",
+    "op": "ld.global.cg",
+    "cycles": 1.19355,
+    "runs": [
+     1.195194,
+     1.194101,
+     1.194329,
+     1.193631,
+     1.193546
+    ],
+    "probe": "8 warps of ldmatrix.x4 (rows consecutive) beside 8 warps of ld.global.cg 16 bytes a lane from a table the L2 holds, and the ldmatrix warps alone: the cycles they lose, over the bytes the load moves, a 128",
+    "check": "exact: 675840 lanes' sums and units landed"
+   },
+   {
+    "cost": "shared.port",
+    "op": "cp.async.cg",
+    "cycles": 0.289461,
+    "runs": [
+     0.289784,
+     0.290171,
+     0.289461,
+     0.290003,
+     0.289824
+    ],
+    "probe": "8 warps of ldmatrix.x4 (rows consecutive) beside 8 warps of cp.async.cg 16 bytes a lane from a table the L2 holds, and the ldmatrix warps alone: the cycles they lose, over the bytes the load moves, a 128",
+    "check": "exact: 3379200 lanes' sums and units landed"
+   },
+   {
+    "cost": "shared.port",
+    "op": "cp.async.ca",
+    "cycles": 1.32557,
+    "runs": [
+     1.32557,
+     1.326919,
+     1.327791,
+     1.326537,
+     1.326124
+    ],
+    "probe": "8 warps of ldmatrix.x4 (rows consecutive) beside 8 warps of cp.async.ca 16 bytes a lane from a table the L2 holds, and the ldmatrix warps alone: the cycles they lose, over the bytes the load moves, a 128",
+    "check": "exact: 3379200 lanes' sums and units landed"
+   },
+   {
+    "cost": "global.reduce",
+    "op": "red.global.add.f32",
+    "rows": "own",
+    "cycles": 11.9407,
+    "runs": [
+     12.060224,
+     11.962044,
+     12.029762,
+     11.942961,
+     11.940671
+    ],
+    "probe": "16 warps a CTA, each 8 red.global.add.f32 a trip of a 128-byte line of 1.0s, into 64 lines of the CTA's own: an SM's cycles a 128 bytes",
+    "check": "exact: 270336 floats reduced"
+   },
+   {
+    "cost": "global.reduce",
+    "op": "red.global.add.f32",
+    "rows": "spread",
+    "cycles": 12.2932,
+    "runs": [
+     12.316191,
+     12.293202,
+     12.345696,
+     12.336402,
+     12.320933
+    ],
+    "probe": "16 warps a CTA, each 8 red.global.add.f32 a trip of a 128-byte line of 1.0s, into 1024 lines every CTA shares: an SM's cycles a 128 bytes",
+    "check": "exact: 32768 floats reduced"
+   },
+   {
+    "cost": "global.reduce",
+    "op": "red.global.add.v2.f32",
+    "rows": "own",
+    "cycles": 11.4108,
+    "runs": [
+     11.410764,
+     11.452616,
+     11.566138,
+     11.48118,
+     11.418085
+    ],
+    "probe": "16 warps a CTA, each 8 red.global.add.v2.f32 a trip of a 256-byte line of 1.0s, into 64 lines of the CTA's own: an SM's cycles a 128 bytes",
+    "check": "exact: 540672 floats reduced"
+   },
+   {
+    "cost": "global.reduce",
+    "op": "red.global.add.v2.f32",
+    "rows": "spread",
+    "cycles": 12.3444,
+    "runs": [
+     12.374845,
+     12.344361,
+     12.408459,
+     12.357447,
+     12.349713
+    ],
+    "probe": "16 warps a CTA, each 8 red.global.add.v2.f32 a trip of a 256-byte line of 1.0s, into 1024 lines every CTA shares: an SM's cycles a 128 bytes",
+    "check": "exact: 65536 floats reduced"
+   }
+  ]
+ }
+}
