@@ -6,6 +6,9 @@ checkout. `//:floor_fixtures_<device>` then holds the floor and the counters aga
 
     bazel run //:record_floor_fixtures                 # on a machine with a GPU, the profiler's counters granted
     bazel run //:record_floor_fixtures -- --out DIR    # elsewhere than the checkout's fixtures
+    bazel build //examples/floor:h100_recording --define=probe_commit=$(git rev-parse HEAD)   # on an H100 the router
+                                                       # places it on: the same recording, a device action's directory
+    bazel run //:record_floor_fixtures -- --from DIR   # that directory into the checkout's card and fixtures, no GPU
 
 It runs `probes/rates.bin` once, then each example twice, both by the run layer (`warpline run`): stamped (`--stamps`: its
 run manifest, `launch/ns` and the phases) and profiled (`--profile` with every metric the counters' check reads,
@@ -60,6 +63,21 @@ def write_card_rates(card: Path, table: Path) -> None:
     card.write_text(text)
 
 
+def written_from(recorded: Path, checkout: Path) -> int:
+    """A recording's directory (`--out`'s: `rates.json` and an example's directory each) into the checkout: the table as its
+    card's rates, the examples' runs as its fixtures."""
+    table = recorded / "rates.json"
+    device = facts.slug(facts.load_rates(table.read_text()).device)
+    write_card_rates(checkout / "warpline" / "facts" / "cards" / f"{device}.json", table)
+    fixtures = checkout / "tests" / "floor" / "fixtures" / device
+    for name in EXAMPLES:
+        (fixtures / name).mkdir(parents=True, exist_ok=True)
+        for f in ("run.manifest.json", "counters.csv", "parameters.json"):
+            shutil.copy(recorded / name / f, fixtures / name / f)
+    print(f"wrote the card {device} and {fixtures} from {recorded}")
+    return 0
+
+
 def warpline(*argv: str) -> None:
     code = command.main(list(argv))
     if code:
@@ -72,14 +90,22 @@ def main(argv=None) -> int:
     ap.add_argument("--examples-bin", required=True, help="the examples' program (the target's own argument)")
     ap.add_argument("--ncu", required=True, help="the pinned Nsight Compute's `ncu` (the target's own argument)")
     ap.add_argument("--out", help="a directory for the table and the runs (default: the checkout's descriptor and fixtures)")
+    ap.add_argument("--commit", help="the probe's commit (default: the checkout's, `probe_commit`)")
+    ap.add_argument("--clock-control", choices=("base", "none"), default="base",
+                    help="the profiler's: `none` where the card's clocks are not the profiler's to set (a rented card's)")
+    ap.add_argument("--from", dest="recorded", help="a recording's directory (`--out`'s): written into the checkout's card and fixtures")
     a = ap.parse_args(argv)
-    rates_bin, examples_bin, ncu = (str(Path(p).resolve()) for p in (a.rates_bin, a.examples_bin, a.ncu))
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    if a.recorded:
+        if not checkout:
+            raise SystemExit("record_floor_fixtures: --from writes the checkout's card and fixtures: run it with `bazel run`")
+        return written_from(Path(a.recorded), Path(checkout))
+    rates_bin, examples_bin, ncu = (str(Path(p).resolve()) for p in (a.rates_bin, a.examples_bin, a.ncu))
     if not a.out and not checkout:
         raise SystemExit("record_floor_fixtures: give --out, or run it with `bazel run`")
     with tempfile.TemporaryDirectory() as tmp:
         table = Path(tmp) / "rates.json"
-        subprocess.run([rates_bin, str(table), probe_commit(Path(checkout or "."))], check=True)
+        subprocess.run([rates_bin, str(table), a.commit or probe_commit(Path(checkout or "."))], check=True)
         rates = facts.load_rates(table.read_text())
         device = facts.slug(rates.device)
         out = Path(a.out) if a.out else Path(checkout) / "tests" / "floor" / "fixtures" / device
@@ -96,7 +122,8 @@ def main(argv=None) -> int:
             here.mkdir(exist_ok=True)
             stamped, profiled = Path(tmp) / f"{name}.stamps", Path(tmp) / f"{name}.profile"
             warpline("run", "--stamps", "--place", place, "-o", str(stamped), "--", examples_bin, name)
-            warpline("run", "--profile", ",".join([SECTION, *metrics]), "--place", place, "-o", str(profiled), "--",
+            warpline("run", "--profile", ",".join([SECTION, *metrics, f"clock-control={a.clock_control}"]), "--place", place,
+                     "-o", str(profiled), "--",
                      examples_bin, name)
             shutil.copy(stamped / "run.manifest.json", here / "run.manifest.json")
             shutil.copy(profiled / "details.csv", here / "counters.csv")

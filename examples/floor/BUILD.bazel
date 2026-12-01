@@ -4,6 +4,7 @@
 
 load("@rules_python//python:defs.bzl", "py_binary")
 load("//bazel/private:cuda.bzl", "host_and_device_binary")
+load(":recording.bzl", "card_recording")
 
 #: the hermetic check (`//toolchain:hermetic`) reads the examples' compiles
 package(default_visibility = ["//toolchain:__pkg__"])
@@ -41,4 +42,19 @@ py_binary(
     main = "record.py",
     visibility = ["//visibility:public"],
     deps = ["//:warpline"],
+)
+
+#: THE RECORDING ON AN H100, a device action the router places on a card that serves its needs (the profiler's counters, the card to
+#: itself; the clocks the card's own), the probe's commit the checkout's HEAD:
+#: `bazel build //examples/floor:h100_recording --define=probe_commit=$(git rev-parse HEAD)`,
+#: then `bazel run //:record_floor_fixtures -- --from bazel-bin/examples/floor/h100_recording`
+card_recording(
+    name = "h100_recording",
+    needs = [
+        "sm_90a",
+        "gpu_exclusive",
+        "gpu_counters",
+    ],
+    tags = ["manual"],
+    timeout_s = 900,
 )
