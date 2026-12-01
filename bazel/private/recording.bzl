@@ -52,10 +52,13 @@ def _floor_recording_impl(ctx):
     args.add("--ncu", ctx.file._ncu)
     args.add("--out", out.path)
     args.add("--clock-control", "none")
+    for f in ctx.files.work:
+        #: a kernel's work declaration, `<kernel>.work.json`: the recording keeps it with the kernel's run
+        args.add("--work=%s=%s" % (f.basename[:-len(".work.json")], f.path))
     ctx.actions.run(
         executable = ctx.executable._record,
         arguments = [args],
-        inputs = depset([ctx.file._kernels, ctx.file._ncu] + ctx.files._ncu_files + own.inputs),
+        inputs = depset([ctx.file._kernels, ctx.file._ncu] + ctx.files._ncu_files + ctx.files.work + own.inputs),
         outputs = [out],
         env = own.env,
         exec_group = DEVICE,
@@ -68,6 +71,7 @@ _floor_recording = rule(
     implementation = _floor_recording_impl,
     exec_groups = DEVICE_EXEC_GROUPS,
     attrs = {
+        "work": attr.label_list(allow_files = [".work.json"], mandatory = True, doc = "every kernel's work declaration"),
         "_record": attr.label(default = "//tests/floor:record", executable = True, cfg = config.exec(DEVICE)),
         "_kernels": attr.label(default = "//tests/floor:floor_kernels.bin", allow_single_file = True),
         "_ncu": attr.label(default = "@nsight_compute//:ncu", allow_single_file = True, cfg = config.exec(DEVICE)),
@@ -75,7 +79,7 @@ _floor_recording = rule(
     },
 )
 
-def floor_recording(name, needs, timeout_s, **kwargs):
+def floor_recording(name, needs, timeout_s, work, **kwargs):
     """The floor's test kernels' runs (stamped and profiled) on a card its `needs` route it to (the profiler's counters
-    among them), its stated timeout seconds."""
-    _floor_recording(name = name, **(device_routing(name, needs, timeout_s) | kwargs))
+    among them), its stated timeout seconds, and each kernel's `work` declaration."""
+    _floor_recording(name = name, work = work, **(device_routing(name, needs, timeout_s) | kwargs))
