@@ -11,7 +11,9 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
       {"kernel": "^void k<1>\\\\(", "check": "present", "exactly": 1, "reason": "the build carries this instance"},
       {"kernel": "^k\\\\(", "check": "idle", "stream": "hbm", "busy": ["producer/load", "consumer/mma"],
        "serial": {"consumer/epilogue": "..."}, "reason": "..."},
-      {"kernel": "^k\\\\(", "check": "twin", "tolerance": 0.05, "reason": "..."}],
+      {"kernel": "^k\\\\(", "check": "twin", "tolerance": 0.05, "reason": "..."},
+      {"kernel": "^k\\\\(", "check": "floor", "figure": "launch/grid_ns", "cycles": 7.9e6, "ns": 3.5e5, "at_most": 1.1,
+       "reason": "..."}],
      "coverage": true, "strict": true}
 
 - `violations` is `declare.judge`: the rule counts against `allow`, else the rule's default. An entry with a `rule` and no
@@ -44,6 +46,11 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
   a stamped run that much slower (or faster) than its plain twin is another kernel, and its figures judge nothing. A
   stamped run with no twin is refused (unchecked is never passing), and so is a kernel with no stamped run manifest. It
   covers the twin's fields. The floor writes it (`floor.declarations`, docs/floor.md).
+- `floor`: a kernel's launch FIGURE (`launch/grid_ns`, `launch/ns` or `launch/cycles`) against a floor that is a function
+  of the SM clock (warpline.floor, docs/floor.md), evaluated at each run's own effective clock (`manifest.clock_of`: its
+  `launch/clock_ghz`): the SMs' chain's `cycles` and the device's `ns`, the floor max(cycles / clock, ns) in nanoseconds
+  (max(cycles, ns x clock) in cycles), the figure `at_most` or `at_least` that factor times it (`at_most` 1.1, the target;
+  `at_least` 1, the floor). A kernel with no figure or no clock measured is refused. It covers the figure and the clock.
 - `strict` (true, a top-level key; absent is off): a `violations` declaration that allows findings (`allow` above 0, of a rule
   that is no bound rule) where no place it names has one is refused: the declarations say only what is so.
 - `coverage` (true, a top-level key; absent is off): every numeric field of a kernel's manifest, the rule counts included, must
@@ -65,7 +72,9 @@ from dataclasses import dataclass
 
 from . import manifest as manifest_mod
 
-KINDS = ("violations", "bound", "sum", "hash", "waive", "present", "idle", "twin")
+KINDS = ("violations", "bound", "sum", "hash", "waive", "present", "idle", "twin", "floor")
+#: the figures a floor check is on: every scope's launch at once and the first scope's, in nanoseconds, and its cycles
+FLOOR_FIGURES = ("launch/grid_ns", "launch/ns", "launch/cycles")
 #: a run manifest's phase field: `roles/<role>/phases/<phase>/cycles` (a phase a window holds twice is `<phase>#2`)
 _PHASE = re.compile(r"^roles/([^/]+)/phases/([^/]+?)(?:#\d+)?/cycles$")
 #: a run manifest's twin field (`manifest.twins`), what a twin check covers
@@ -141,6 +150,25 @@ class Twin:
 
 
 @dataclass(frozen=True)
+class FloorBound:
+    """A launch figure against a floor of the SM clock, at the run's own clock: the chain's `cycles`, the device's `ns`,
+    the comparison and its factor."""
+    kernel: re.Pattern
+    figure: str
+    cycles: float
+    ns: float
+    comparison: str
+    factor: float
+    reason: str
+
+    def at(self, clock_ghz: float) -> float:
+        """The floor on the figure at the SM clock `clock_ghz`: in cycles for `launch/cycles`, else in nanoseconds."""
+        if self.figure == "launch/cycles":
+            return max(self.cycles, self.ns * clock_ghz)
+        return max(self.cycles / clock_ghz, self.ns)
+
+
+@dataclass(frozen=True)
 class Checks:
     """The checkers a declarations file names besides `violations`, and whether coverage and strictness are on."""
     bounds: tuple[Bound, ...] = ()
@@ -152,6 +180,7 @@ class Checks:
     idles: tuple[Idle, ...] = ()
     twins: tuple[Twin, ...] = ()
     sums: tuple[Sum, ...] = ()
+    floors: tuple[FloorBound, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -198,7 +227,7 @@ def _comparison(entry: dict, i: int, kind: str, count: bool) -> tuple[str, int |
 
 
 def load(text: str) -> Checks:
-    """The checkers of a declarations text: its `bound`, `sum`, `hash`, `waive`, `present`, `idle` and `twin` entries and its `coverage` and
+    """The checkers of a declarations text: its `bound`, `sum`, `hash`, `waive`, `present`, `idle`, `twin` and `floor` entries and its `coverage` and
     `strict` flags. The entries of `violations` (`declare.load_declarations`) are not read here. An unknown `check`, a missing argument
     or reason, a bound, a sum or a presence with none or two comparisons, a value that is not a number 0 or more (a count for `exactly`
     and for a presence), or a regex that does not compile is an error."""
@@ -212,7 +241,7 @@ def load(text: str) -> Checks:
         raise CheckerError('"coverage" must be true or false')
     if not isinstance(strict, bool):
         raise CheckerError('"strict" must be true or false')
-    bounds, hashes, waivers, presences, idles, twins, sums = [], [], [], [], [], [], []
+    bounds, hashes, waivers, presences, idles, twins, sums, floors = [], [], [], [], [], [], [], []
     for i, entry in enumerate(entries):
         kind = entry.get("check", "violations") if isinstance(entry, dict) else None
         if kind not in KINDS:
@@ -243,10 +272,30 @@ def load(text: str) -> Checks:
             if not _value_ok("at_most", tolerance) or tolerance >= 1:
                 raise CheckerError(f"declaration {i}: a twin check's tolerance is a share of the plain twin's time, 0 to below 1")
             twins.append(Twin(kernel, float(tolerance), reason))
+        elif kind == "floor":
+            floors.append(_floor_bound(entry, i, kernel, reason))
         else:
             waivers.append(Waiver(kernel, _pattern(entry, "fields", i), reason))
     return Checks(tuple(bounds), tuple(hashes), tuple(waivers), coverage, tuple(presences), strict, tuple(idles), tuple(twins),
-                  tuple(sums))
+                  tuple(sums), tuple(floors))
+
+
+def _floor_bound(entry: dict, i: int, kernel: re.Pattern, reason: str) -> FloorBound:
+    """A `floor` entry: its figure (`FLOOR_FIGURES`), the chain's cycles and the device's nanoseconds (numbers, 0 or more,
+    not both 0), and one of `at_most` (a factor, 1 or more) or `at_least` (a factor above 0)."""
+    figure = entry.get("figure")
+    if figure not in FLOOR_FIGURES:
+        raise CheckerError(f"declaration {i}: a floor check's figure is one of {', '.join(FLOOR_FIGURES)}, not {figure!r}")
+    cycles, ns = entry.get("cycles"), entry.get("ns")
+    if not (_value_ok("at_most", cycles) and _value_ok("at_most", ns)) or not (cycles or ns):
+        raise CheckerError(f"declaration {i}: a floor check states the chain's cycles and the device's ns, numbers 0 or "
+                           f"more, not both 0")
+    given = [k for k in ("at_most", "at_least") if k in entry]
+    factor = entry[given[0]] if len(given) == 1 else None
+    if factor is None or not _value_ok("at_most", factor) or factor == 0 or (given[0] == "at_most" and factor < 1):
+        raise CheckerError(f"declaration {i}: a floor check needs one of at_most (a factor, 1 or more: the target) or "
+                           f"at_least (a factor above 0: 1, the floor)")
+    return FloorBound(kernel, figure, float(cycles), float(ns), given[0], float(factor), reason)
 
 
 def _idle(entry: dict, i: int, kernel: re.Pattern, reason: str) -> Idle:
@@ -333,6 +382,28 @@ def judge_bounds(manifests, bounds: tuple[Bound, ...]) -> list[Refused]:
     return out
 
 
+def judge_floors(manifests, floors: tuple[FloorBound, ...]) -> list[Refused]:
+    """Each kernel a floor check names whose figure, at the run's own clock (`manifest.clock_of`), its comparison refuses
+    against the factor times the floor there; a kernel with no such figure or no clock measured."""
+    out = []
+    for c in floors:
+        ok, words = _COMPARISONS[c.comparison]
+        for kernel, found in _kernels(manifests, c.kernel):
+            clock = manifest_mod.clock_of(found)
+            if c.figure not in found or clock is None:
+                out.append(Refused(kernel, "floor", f"the kernel has no {c.figure if c.figure not in found else 'clock'} "
+                                                    f"measured: a floor is judged at the run's own clock ({c.reason})"))
+                continue
+            floor_at = c.at(clock)
+            value = found[c.figure]
+            if not ok(value, c.factor * floor_at):
+                unit = "cycles" if c.figure == "launch/cycles" else "ns"
+                out.append(Refused(kernel, "floor", f"{c.figure} is {value:.6g}, {words} {c.factor:g} x the floor "
+                                                    f"{floor_at:.6g} {unit} at the run's {clock:.4g} GHz ({c.reason})",
+                                   (f"the floor at a clock f: max({c.cycles:.6g} cycles / f, {c.ns:.6g} ns)",)))
+    return out
+
+
 def judge_sums(manifests, sums: tuple[Sum, ...]) -> list[Refused]:
     """Each kernel a sum names whose fields the sum's figure matches add to a total its comparison refuses (none is 0)."""
     out = []
@@ -374,7 +445,9 @@ def uncovered(manifests, checks: Checks, declarations) -> list[Refused]:
                   *(c.figure for c in checks.sums if c.kernel.search(name)),
                   *(h.fields for h in checks.hashes if h.kernel.search(name)),
                   *(w.fields for w in checks.waivers if w.kernel.search(name)),
-                  *(_TWIN for c in checks.twins if c.kernel.search(name))]
+                  *(_TWIN for c in checks.twins if c.kernel.search(name)),
+                  *(re.compile(f"{re.escape(c.figure)}|{re.escape(manifest_mod.CLOCK)}")
+                    for c in checks.floors if c.kernel.search(name))]
         missing = [p for p in bare if not any(c.fullmatch(p) for c in covers)]
         for place in places:
             for rule, r in place.rules.items():
@@ -482,14 +555,15 @@ def stale(checks: Checks, places: Iterable[str]) -> list[str]:
     places = list(places)
     return [f"note: the {kind} declaration for {d.kernel.pattern!r} names no kernel"
             for kind, group in (("bound", checks.bounds), ("sum", checks.sums), ("hash", checks.hashes), ("waive", checks.waivers),
-                                ("idle", checks.idles), ("twin", checks.twins)) for d in group
+                                ("idle", checks.idles), ("twin", checks.twins), ("floor", checks.floors)) for d in group
             if not any(d.kernel.search(p) for p in places)]
 
 
 def judge(manifests, checks: Checks, declarations) -> list[Refused]:
-    """The refusals of the bounds, then the sums, then the hashes, then the presences, then the idle checks, then the twin checks, then
+    """The refusals of the bounds, then the floors, then the sums, then the hashes, then the presences, then the idle checks, then the twin checks, then
     (where on) coverage and strictness, over one manifest or several judged as one."""
-    return [*judge_bounds(manifests, checks.bounds), *judge_sums(manifests, checks.sums), *judge_hashes(manifests, checks.hashes),
+    return [*judge_bounds(manifests, checks.bounds), *judge_floors(manifests, checks.floors),
+            *judge_sums(manifests, checks.sums), *judge_hashes(manifests, checks.hashes),
             *judge_presences(manifests, checks.presences), *judge_idles(manifests, checks.idles),
             *judge_twins(manifests, checks.twins),
             *(uncovered(manifests, checks, declarations) if checks.coverage else []),

@@ -1,6 +1,7 @@
 """THE FLOOR ON A CARD'S RUNS (docs/floor.md#the-floors-tests): for each kernel of `tests/floor/floor_kernels.cu`, its floor
-at the card's shipped facts is never above its measured launch (`launch/grid_ns`) but where the runs refute a row
-(`REFUTED`), and the launch is close to it (at most `CLOSE` times it); the stream it names is the one its counters show (its
+at the card's shipped facts, at the run's own SM clock (its stamped run manifest's `launch/clock_ghz`), is never above its
+measured launch (`launch/grid_ns`) but where the runs refute a row (`REFUTED`), and the launch is close to it (at most
+`CLOSE` times it); the stream it names is the one its counters show (its
 family leads the counters' shares of the rows' rates), every counter its work expects holds in its band on the profiled run,
 a deliberately wrong work is refused by the counters naming the stream, and the idle check passes it as declared (the
 `serial` kernel refused without its declaration).
@@ -27,10 +28,10 @@ WORKS = {Path(p).name.split(".")[0]: Path(p) for p in ARGS[2:]}
 sys.argv = sys.argv[:1]
 #: the stream each kernel's design binds
 BINDS = {"stream": "hbm.read", "shared": "shared.read", "mma": "tensor m16n8k16 f16.f32", "serial": "hbm.read"}
-#: THE FLOORS THE RECORDING REFUTES, each a run under its floor (`launch/grid_ns` below its `at_least`), held exactly by name
-#: and run: `mma` takes 6.91M cycles at 1.80 GHz where the floor's `tensor m16n8k16 f16.f32` row (0.533329 an SM a cycle)
-#: prices 7.86M, so the probe's MMA loop reaches less than the pipe does; `stream` runs 0.3% under its `hbm.read` row. A
-#: fresh recording's (`--fresh`) are held by name: its runs are its own
+#: THE FLOORS THE RECORDING REFUTES, each a run under its floor at its own clock (`launch/grid_ns` below its `at_least`),
+#: held exactly by name and run: `mma` takes 6.91M cycles (at its 1.80 GHz) where the floor's `tensor m16n8k16 f16.f32`
+#: row (0.533329 an SM a cycle) prices 7.86M, so the probe's MMA loop reached less than the pipe does; `stream` runs 0.3%
+#: under its `hbm.read` row. A fresh recording's (`--fresh`) are held by name: its runs are its own
 REFUTED = {"stream": 350976, "mma": 3857888}
 #: HOW CLOSE a launch is to its floor: at most this times it. A kernel whose one stream binds runs within a tenth of it;
 #: `serial`'s floor is its load's alone, and its math phase, declared serial, adds about half the load's time
@@ -38,14 +39,18 @@ CLOSE = {"stream": 1.1, "shared": 1.1, "mma": 1.1, "serial": 1.5}
 
 
 def recorded(name, work=None):
-    """A kernel's work, its floor, its stamped run manifest, its profiled run manifest (written from the details page, as
+    """A kernel's work, its floor at its stamped run's clock, its stamped run manifest, its profiled run manifest (written
+    from the details page, as
     `warpline run --profile` writes it) and its counters (the one launch's metrics)."""
     here = DIRECTORY / name
     rates = facts.rates_of(str(DESCRIPTOR))
     work = floor.load_work(json.dumps(work) if work else WORKS[name].read_text())
-    result = floor.floor(work, rates, json.loads((here / "parameters.json").read_text()))
     stamped = manifest.loads((here / "run.manifest.json").read_text())
     place = stamped.places[0].place
+    clock = manifest.clock_of(manifest.fields(stamped.places[0]))
+    if clock is None:
+        raise AssertionError(f"{name}: the stamped run measures no clock: its floor is asked at the run's own")
+    result = floor.floor(work, rates, json.loads((here / "parameters.json").read_text()), clock)
     profiled = manifest.loads(manifest.dumps(manifest.run_manifest(
         place, [checker_cli.give_rules([str(here / "counters.csv")], place)])))
     results = ncu.details_metrics((here / "counters.csv").read_text())
@@ -62,9 +67,10 @@ def refusals(decl, *manifests):
 
 def held(result, kernel, name):
     """The floor's declarations, its target (`at_most` on the launch) at `CLOSE` times the floor, and the floor's own bound
-    (`at_least` on the launch) left out of a kernel whose run refutes it (`REFUTED`, held by its own test)."""
+    (`at_least` on the launch) left out of a kernel whose run refutes it (`REFUTED`, held by its own test); each at the
+    run's own clock (the `floor` check)."""
     return {"declarations": [d for d in floor.declarations(result, kernel, CLOSE[name])["declarations"]
-                             if not (d.get("figure", "").startswith("launch/") and "at_least" in d and name in REFUTED)]}
+                             if not (d["check"] == "floor" and "at_least" in d and name in REFUTED)]}
 
 
 class Fixtures(unittest.TestCase):
@@ -91,14 +97,14 @@ class Fixtures(unittest.TestCase):
             with self.subTest(kernel=name):
                 work, result, stamped, profiled, _ = recorded(name)
                 floor_bound = {"declarations": [d for d in floor.declarations(result, work.kernel, 1.0)["declarations"]
-                                                if d.get("figure", "").startswith("launch/") and "at_least" in d]}
-                lines = refusals(floor_bound, stamped, profiled)
+                                                if d["check"] == "floor" and "at_least" in d]}
+                lines = [line for line in refusals(floor_bound, stamped, profiled) if not line.startswith("  ")]
                 if name in REFUTED and FRESH:
                     self.assertLessEqual(len(lines), 1, lines)
                     self.assertTrue(all("launch/grid_ns is " in line for line in lines), lines)
                 elif name in REFUTED:
                     self.assertEqual(len(lines), 1, lines)
-                    self.assertIn(f"launch/grid_ns is {REFUTED[name]}, at least", lines[0])
+                    self.assertIn(f"launch/grid_ns is {REFUTED[name]:.6g}, at least", lines[0])
                 else:
                     self.assertEqual(lines, [])
 
@@ -151,7 +157,7 @@ class Fixtures(unittest.TestCase):
     def test_a_serial_phase_undeclared_is_refused(self):
         work, result, stamped, _, _ = recorded("serial")
         bare = floor.floor(floor.load_work(json.dumps({**json.loads(WORKS["serial"].read_text()), "serial": {}})),
-                           result.rates, json.loads((DIRECTORY / "serial" / "parameters.json").read_text()))
+                           result.rates, json.loads((DIRECTORY / "serial" / "parameters.json").read_text()), result.clock_ghz)
         idle = {"declarations": [d for d in floor.declarations(bare, work.kernel, 1.0)["declarations"] if d["check"] == "idle"]}
         self.assertIn("phase worker/phase.math", "\n".join(refusals(idle, stamped)))
 

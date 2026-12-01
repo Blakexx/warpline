@@ -9,7 +9,7 @@ from pathlib import Path
 
 from warpline import facts
 
-RATES = {"format": "warpline-rates/1", "device": "test card", "sms": 4, "clock_ghz": 2.0,
+RATES = {"format": "warpline-rates/2", "device": "test card", "sms": 4,
          "source": {"kind": "spec", "from": "the tests' card"}, "rows": [{"stream": "hbm.read", "rate": 16}]}
 CARD = {"format": "warpline-facts/1", "card": "test card", "architecture": "sm_90",
         "facts": {"sm_count": {"value": 4, "declared_by": "the tests' card"}}, "rates": RATES}
@@ -90,7 +90,11 @@ class Rates(unittest.TestCase):
         self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "sms": 9}]}, "1 to 4")
         self.refused({**RATES, "rows": [{"stream": "issue.Float", "rate": 1}]}, "not a class")
         self.refused({**RATES, "rows": [{"stream": "tensor", "rate": 1}]}, "shape and dtype")
-        self.refused({**RATES, "clock_ghz": None}, "clock_ghz")
+        self.refused({**RATES, "clock_ghz": 2.0}, "a table states no clock")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "clock_ghz": 2.0}]}, "states a clock")
+        self.refused({**RATES, "rows": [{"stream": "hbm", "rate": 1, "scope": "sm"}]}, "whose scope is measured")
+        self.refused({**RATES, "rows": [{"stream": "l2.own", "rate": 1, "scope": "both"}]}, "not 'both'")
+        self.refused({**RATES, "format": "warpline-rates/1"}, "clock_ghz")
         self.refused({k: v for k, v in RATES.items() if k != "source"}, "source is")
         self.refused({**RATES, "source": {"kind": "measured", "card": "x"}}, "names card, probe")
         self.refused({**RATES, "source": {"kind": "spec", "from": "x", "probe": "y"}}, "probe is not one")
@@ -103,6 +107,29 @@ class Rates(unittest.TestCase):
         self.assertEqual([(r.stream, r.key, r.label, r.scope) for r in rows],
                          [("issue", ("float",), "issue.float", "sm"), ("l2.shared", (64,), "l2.shared@64", "device"),
                           ("tensor", ("m16n8k16", "f16.f32"), "tensor m16n8k16 f16.f32", "sm")])
+
+    def test_a_rate_in_its_canonical_unit_at_a_clock(self):
+        """An SM's own stream's rate is a cycle an SM, a device's a nanosecond (its SMs at once); at an SM clock each is
+        both, and the L2's scope is the schema's until a card's rows state the one their recording measured."""
+        rows = facts.load_rates(json.dumps({**RATES, "rows": [
+            {"stream": "shared.read", "rate": 128}, {"stream": "hbm.read", "rate": 3200},
+            {"stream": "l2.own", "rate": 8000}, {"stream": "l2.shared", "footprint": 64, "rate": 60, "scope": "sm"}]})).rows
+        shared, hbm, own, l2 = rows
+        self.assertEqual((shared.per_cycle_an_sm(2.0), shared.per_ns_an_sm(2.0)), (128, 256))
+        self.assertEqual((hbm.per_ns_an_sm(2.0), hbm.per_cycle_an_sm(2.0)), (800, 400))
+        self.assertEqual((own.scope, l2.scope), ("device", "sm"))
+        self.assertEqual(l2.per_ns_an_sm(1.5), 90)
+        self.assertEqual([n for n, x in facts.SCHEMA.streams.items() if x.measured], ["l2.own", "l2.shared"])
+
+    def test_a_first_format_table_reads_as_its_canonical_equal(self):
+        """A `/1` table's rates are a cycle an SM at a clock: an SM's own stream's is kept, a device's is its rate x its
+        clock (its row's, else the table's) x its SMs, a nanosecond's."""
+        v1 = {**RATES, "format": "warpline-rates/1", "clock_ghz": 2.0, "rows": [
+            {"stream": "hbm.read", "rate": 16, "runs": [15, 16]}, {"stream": "hbm.write", "rate": 10, "clock_ghz": 1.5, "sms": 2},
+            {"stream": "issue", "rate": 3.5}]}
+        rows = facts.load_rates(json.dumps(v1)).rows
+        self.assertEqual([(r.stream, r.rate) for r in rows], [("hbm.read", 128.0), ("hbm.write", 30.0), ("issue", 3.5)])
+        self.assertEqual(facts._from_v1(v1)["rows"][0]["runs"], [120.0, 128.0])
 
     def test_costs_and_their_accessors(self):
         rates = facts.load_rates(json.dumps({**RATES, "costs": [

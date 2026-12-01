@@ -5,16 +5,18 @@
 //
 // METHOD. A CTA an SM, 512 threads (16 warps). Each launch records, a CTA, the nanosecond timer and the SM's cycle counter at
 // its start and end (after a barrier): the launch's SPAN is the last end less the first start on the timer, its CLOCK the
-// CTAs' mean cycles over nanoseconds, and a launch's RATE its work over (SMs x span x clock). THE TIMED LAUNCH (`measure`)
-// is kRepeats launches after a warm-up, its rate the best of them, its other runs written beside it, with its launch's clock.
+// CTAs' mean cycles over nanoseconds, and a launch's RATE its work over (SMs x span x clock), a cycle an SM; a row's rate is
+// in its stream's CANONICAL UNIT (`device_scope`): an SM's own stream's a cycle an SM, the device's a nanosecond (that rate x
+// the clock x the SMs), and the table states no clock (the floor reconciles the units at the SM clock it is asked at). THE
+// TIMED LAUNCH (`measure`) is kRepeats launches after a warm-up, its rate the best of them, its other runs written beside
+// it; the clock each count's taken launch ran at is written in the sweep, its evidence.
 // THE SWEEP (`sweep`): a throughput row's primitive is compiled at each of several counts of the work a thread or a warp
 // keeps in flight (its loads a trip, its accumulators, its chains: each count a kernel the SASS check holds), each count the
 // timed launch; the row is the best count's (`in_flight`, every count's best rate and runs written beside it as `sweep`).
 // It reached its PLATEAU (`plateau`) where the best count is below the sweep's largest, or the largest's worst run is
 // within kPlateau of the best run of the count before it; a card's recording refuses a row that did not (the hardware's
 // peak is above it). A row is so the most the hardware did over the work in flight and the repeats: a kernel that reaches
-// more refutes it. The table's clock is the highest a row ran at (an SM stream's floor in nanoseconds is taken at it). A
-// COST is in cycles of the SM's own counter, the least of kRepeats measurements after a warm-up (what the operation takes at
+// more refutes it. A COST is in cycles of the SM's own counter, the least of kRepeats measurements after a warm-up (what the operation takes at
 // least); a cost of a rate (`global.reduce`) is swept as a row is, its least count taken. Every launch's result is checked
 // exactly against the host, and a row or a cost any of whose launches' checks fails is not written.
 #pragma once
@@ -95,15 +97,23 @@ __global__ void fill(uint4* table, uint64_t count) {
     table[i] = make_uint4(word_of(4 * i), word_of(4 * i + 1), word_of(4 * i + 2), word_of(4 * i + 3));
 }
 
-//: a count of the work in flight a sweep measured at: its value (a rate, or a cost's cycles), its launch's clock, every run's
+//: a count of the work in flight a sweep measured at: its value (a rate in its canonical unit, or a cost's cycles), its
+//: launch's clock, the SMs it ran on, every run's
 struct Point {
   int in_flight = 0;
   double value = 0, clock = 0;
   std::vector<double> runs;
+  int sms = 0;
 };
 
-//: a row: a stream's rate (its `extra` the key it is priced by), every run's, its launch's clock, its check; a swept row's
-//: count taken (`in_flight`), its sweep's every count, and whether the sweep reached its plateau
+//: whether a stream is the DEVICE's (HBM's, and the L2's until its card's recording measures its scope at two SM clocks): its
+//: rate a nanosecond, every SM at once; else an SM's own, its rate a cycle an SM (the facts' schema's scopes)
+inline bool device_scope(const std::string& stream) { return stream.rfind("hbm", 0) == 0 || stream.rfind("l2", 0) == 0; }
+
+//: a row: a stream's rate in its scope's canonical unit (`device_scope`: work a nanosecond, every SM at once; else work a
+//: cycle an SM) (its `extra` the key it is priced by), every run's, the clock its taken launch ran at (the measurement's,
+//: written in its sweep, never as the row's), its check; a swept row's count taken (`in_flight`), its sweep's every count,
+//: and whether the sweep reached its plateau
 struct Row {
   std::string stream, extra, probe, check;
   int sms = 0;
@@ -114,6 +124,7 @@ struct Row {
   bool plateau = false;
   std::vector<Point> sweep;
   double clock_of() const { return clock; }
+  int sms_of() const { return sms; }
 };
 
 //: a cost: one operation's cycles, the least of kRepeats measurements (what the operation takes at least), every one's
@@ -128,6 +139,7 @@ struct Cost {
   std::vector<Point> sweep;
   //: a cost's cycles are its SM's own: no clock is written beside it
   double clock_of() const { return 0; }
+  int sms_of() const { return 0; }
 };
 
 //: a fact the card states of itself (a runtime attribute): its value and what read it
@@ -166,17 +178,20 @@ inline std::pair<double, double> rate_of(const Device& d, int ctas, double work)
   return {work / (ctas * static_cast<double>(t1 - t0) * clock), clock};
 }
 
-//: THE TIMED LAUNCH: kRepeats launches after a warm-up: the best rate, every run's, the clock of the best; `check()` after
-//: the last
+//: THE TIMED LAUNCH: kRepeats launches after a warm-up: the best rate in the stream's canonical unit (a device's stream's
+//: work a nanosecond, the launch's CTAs at once: its rate a cycle an SM x its clock x its CTAs), every run's, the clock of
+//: the best; `check()` after the last
 template <class Launch, class Check>
 Row measure(const Device& d, int ctas, double work, Row row, Launch launch, Check check) {
+  const bool device = device_scope(row.stream);
   launch();
   CK(cudaDeviceSynchronize());
   for (int i = 0; i < kRepeats; ++i) {
     launch();
     CK(cudaDeviceSynchronize());
     CK(cudaGetLastError());
-    auto [rate, clock] = rate_of(d, ctas, work);
+    auto [per_cycle, clock] = rate_of(d, ctas, work);
+    const double rate = device ? per_cycle * clock * ctas : per_cycle;
     row.runs.push_back(rate);
     if (rate > row.rate) {
       row.rate = rate;
@@ -214,7 +229,7 @@ void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool h
   const R* failed = nullptr;
   for (const auto& r : each) {
     if (!r) continue;
-    points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs});
+    points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs, r->sms_of()});
     if (!r->ok && !failed) failed = &*r;
     if (!best || (higher ? (*r).*value > (*best).*value : (*r).*value < (*best).*value)) best = &*r;
   }

@@ -13,73 +13,68 @@
   }
  },
  "rates": {
-  "format": "warpline-rates/1",
+  "format": "warpline-rates/2",
   "device": "NVIDIA H100 80GB HBM3",
   "sms": 132,
-  "clock_ghz": 1.995,
   "source": {
    "kind": "measured",
    "card": "NVIDIA H100 80GB HBM3",
    "probe": "affc536af4f99b265615ac3cd08f9bfb749cc0f9"
   },
-  "about": "probes/rates.cu: a row's rate is the best of 5 launches, a CTA an SM, at its own clock; clock_ghz the highest clock a row ran at",
+  "about": "probes/rates.cu: a row's rate is the best of 5 launches, a CTA an SM, at its own clock; clock_ghz the highest clock a row ran at; written as warpline-rates/2: an SM's own stream's rate (and runs) a cycle an SM as measured, a device's stream's its rate (and runs) x its row's clock x its SMs, the work a nanosecond; the clocks dropped",
   "rows": [
    {
     "stream": "hbm.read",
-    "rate": 12.1537,
+    "rate": 3145.84912356,
     "sms": 132,
-    "clock_ghz": 1.9609,
     "runs": [
-     12.112075,
-     12.139357,
-     12.153699,
-     12.092138,
-     12.145091
+     3135.07495851,
+     3142.1365986516,
+     3145.8488647212,
+     3129.9144893544,
+     3143.6207803308002
     ],
     "probe": "a CTA its own slice of a 1 GiB table once, 16-byte loads, 8 a thread in flight",
     "check": "exact: 67584 threads' sums of the words read"
    },
    {
     "stream": "hbm.write",
-    "rate": 12.4604,
+    "rate": 3253.85403024,
     "sms": 132,
-    "clock_ghz": 1.9783,
     "runs": [
-     12.460442,
-     12.45875,
-     12.375932,
-     12.268488,
-     12.333326
+     3253.8649979352003,
+     3253.4231565,
+     3231.7964283792003,
+     3203.7389749728,
+     3220.6704850056
     ],
     "probe": "a CTA its own slice of a 1 GiB table once, 16-byte stores",
     "check": "exact: 67043328 units written"
    },
    {
     "stream": "hbm",
-    "rate": 10.8977,
+    "rate": 2846.6405259600006,
     "sms": 132,
-    "clock_ghz": 1.9789,
     "runs": [
-     10.897746,
-     10.846746,
-     10.824291,
-     10.820649,
-     10.814757
+     2846.6525418408,
+     2833.3305870408003,
+     2827.4650087068003,
+     2826.5136644052,
+     2824.9745868036002
     ],
     "probe": "a copy: a CTA its own slice of 512 MB into 512 MB (the bytes read and written)",
     "check": "exact: 33521664 units written"
    },
    {
     "stream": "l2.own",
-    "rate": 30.062,
+    "rate": 7810.9733856,
     "sms": 132,
-    "clock_ghz": 1.9684,
     "runs": [
-     30.038214,
-     29.983037,
-     30.061969,
-     30.05318,
-     30.052334
+     7804.7930977632,
+     7790.4565240656,
+     7810.9653309072,
+     7808.681695584,
+     7808.4618804192
     ],
     "probe": "past L1 (ld.global.cg): a CTA its own 128 KB slice 64 times (every SM's slice in an L2 of 50 MB)",
     "check": "exact: 67584 threads' sums of the words read"
@@ -87,15 +82,14 @@
    {
     "stream": "l2.shared",
     "footprint": 131072,
-    "rate": 62.0473,
+    "rate": 15664.65990936,
     "sms": 132,
-    "clock_ghz": 1.9126,
     "runs": [
-     62.047317,
-     61.360139,
-     61.709154,
-     61.707859,
-     61.545332
+     15664.6642012344,
+     15491.1770443848,
+     15579.2904881328,
+     15578.9635482888,
+     15537.9314617824
     ],
     "probe": "past L1 (ld.global.cg): every CTA one 131072-byte table 64 times from its own offset",
     "check": "exact: 67584 threads' sums of the words read"
@@ -103,15 +97,14 @@
    {
     "stream": "l2.shared",
     "footprint": 1048576,
-    "rate": 47.8934,
+    "rate": 12274.65695808,
     "sms": 132,
-    "clock_ghz": 1.9416,
     "runs": [
-     46.467712,
-     46.513748,
-     46.257911,
-     46.709744,
-     47.893382
+     11909.2656697344,
+     11921.0642914176,
+     11855.4955196832,
+     11971.2963414528,
+     12274.652344838401
     ],
     "probe": "past L1 (ld.global.cg): every CTA one 1048576-byte table 8 times from its own offset",
     "check": "exact: 67584 threads' sums of the words read"
@@ -119,15 +112,14 @@
    {
     "stream": "l2.shared",
     "footprint": 4194304,
-    "rate": 45.3311,
+    "rate": 11702.33225964,
     "sms": 132,
-    "clock_ghz": 1.9557,
     "runs": [
-     43.384045,
-     44.093103,
-     45.331086,
-     42.640793,
-     43.113373
+     11199.695338458,
+     11382.7403628972,
+     11702.328645506399,
+     11007.8230508532,
+     11129.8207120452
     ],
     "probe": "past L1 (ld.global.cg): every CTA one 4194304-byte table 2 times from its own offset",
     "check": "exact: 67584 threads' sums of the words read"
@@ -135,15 +127,14 @@
    {
     "stream": "l2.shared",
     "footprint": 16777216,
-    "rate": 48.708,
+    "rate": 12564.442915199998,
     "sms": 132,
-    "clock_ghz": 1.9542,
     "runs": [
-     48.256979,
-     48.349722,
-     47.511285,
-     48.70799,
-     48.341982
+     12448.100063757598,
+     12472.023528676798,
+     12255.745015403998,
+     12564.440335656,
+     12470.026961620799
     ],
     "probe": "past L1 (ld.global.cg): every CTA one 16777216-byte table 1 times from its own offset",
     "check": "exact: 67584 threads' sums of the words read"
@@ -152,7 +143,6 @@
     "stream": "shared.read",
     "rate": 127.925,
     "sms": 132,
-    "clock_ghz": 1.9793,
     "runs": [
      127.897236,
      127.68251,
@@ -167,7 +157,6 @@
     "stream": "shared.write",
     "rate": 127.995,
     "sms": 132,
-    "clock_ghz": 1.9799,
     "runs": [
      127.992621,
      127.993656,
@@ -184,7 +173,6 @@
     "dtype": "f16.f32",
     "rate": 0.533329,
     "sms": 132,
-    "clock_ghz": 1.8,
     "runs": [
      0.533329,
      0.533328,
@@ -199,7 +187,6 @@
     "stream": "issue",
     "rate": 3.18056,
     "sms": 132,
-    "clock_ghz": 1.995,
     "runs": [
      3.180423,
      3.180557,
@@ -214,7 +201,6 @@
     "stream": "issue.float",
     "rate": 3.90821,
     "sms": 132,
-    "clock_ghz": 1.9799,
     "runs": [
      3.908194,
      3.908193,
@@ -231,7 +217,6 @@
     "dtype": "bf16.f32",
     "rate": 0.124998,
     "sms": 132,
-    "clock_ghz": 1.83,
     "runs": [
      0.124984,
      0.124997,

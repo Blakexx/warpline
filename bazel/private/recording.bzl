@@ -39,9 +39,10 @@ _probe_recording = rule(
     },
 )
 
-def probe_recording(name, probe, needs, timeout_s, **kwargs):
-    """A card's facts recorded by its architecture's `probe` on a card its `needs` route it to, its stated timeout seconds."""
-    _probe_recording(name = name, probe = probe, **(device_routing(name, needs, timeout_s) | kwargs))
+def probe_recording(name, probe, needs, timeout_s, clock_mhz = None, **kwargs):
+    """A card's facts recorded by its architecture's `probe` on a card its `needs` route it to, its stated timeout seconds,
+    and, where it locks the SM clock (`gpu_clock_lock` among its needs), the level it locks it at (`clock_mhz`)."""
+    _probe_recording(name = name, probe = probe, **(device_routing(name, needs, timeout_s, clock_mhz) | kwargs))
 
 def _floor_recording_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)

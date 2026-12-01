@@ -216,6 +216,20 @@ def twins(place: Place) -> dict[str, tuple[float, float]]:
     return _pairs((place.figures or {}).get("twin")) or {}
 
 
+#: A STAMPED RUN'S EFFECTIVE SM CLOCK, GHz: its first scope's launch cycles over its nanoseconds (`launch/clock_ghz`, which
+#: the recorder writes beside them: docs/run-manifest.md), what a floor is judged at (warpline.floor)
+CLOCK = "launch/clock_ghz"
+
+
+def clock_of(found: dict[str, int | float]) -> float | None:
+    """A kernel's effective SM clock, GHz, from its fields (`fields`): its `launch/clock_ghz`, or, where a manifest written
+    before it was carries none, its first scope's `launch/cycles` over its `launch/ns`; None where neither is measured."""
+    if found.get(CLOCK):
+        return float(found[CLOCK])
+    cycles, ns = found.get("launch/cycles"), found.get("launch/ns")
+    return cycles / ns if cycles and ns else None
+
+
 def fields(place: Place) -> dict[str, int | float]:
     """Every numeric field of a place's figures and every rule's count, by path (`kernel/registers`, `loops/<key>/live`,
     `window/period`, `rules/<rule>`): in the figures' own order, then the rules'. Text (a loop's `at`, the window's `anchor`)

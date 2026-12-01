@@ -15,6 +15,7 @@ def _floor_bound_impl(ctx):
     args.add("floor")
     args.add(ctx.file.work if ctx.file.work else ctx.attr.work_function)
     args.add("--rates", ctx.file.rates)
+    args.add("--clock", ctx.attr.clock_ghz)
     if ctx.file.parameters:
         args.add("--parameters", ctx.file.parameters)
     for name, value in sorted(ctx.attr.params.items()):
@@ -45,8 +46,11 @@ _floor_bound = rule(
         "work": attr.label(allow_single_file = [".json"], doc = "the kernel's work declaration (`warpline-work/1`)"),
         "work_function": attr.string(doc = "the kernel's work function, `module.path:function`, called with the cell"),
         "rates": attr.label(mandatory = True, allow_single_file = [".json"],
-                            doc = "the card's rates (`warpline-rates/1`: the probes' table, or a card's facts with its " +
+                            doc = "the card's rates (`warpline-rates/2`: the probes' table, or a card's facts with its " +
                                   "rates, `@warpline//:warpline/facts/cards/<device>.json`)"),
+        "clock_ghz": attr.string(mandatory = True, doc = "the SM clock the floor is asked at, GHz (`1.98`): the bound " +
+                                                         "judges each run at its own clock, and this one prices the " +
+                                                         "counters' bands"),
         "parameters": attr.label(allow_single_file = [".json"], doc = "the cell, a JSON object (`params` after it)"),
         "params": attr.string_dict(doc = "fields of the cell: a name to a number's text (or a text)"),
         "factor": attr.string(mandatory = True, doc = "the bound's factor over the floor, the project's (`1.15`)"),
@@ -70,7 +74,8 @@ def warpline_floor_bound(name, work = None, work_function = None, deps = [], **k
       work_function: the work function, `module.path:function`, imported from `deps` and called with the cell (`parameters`
         and `params`): its object is the work.
       deps: the py_library targets the work function's module is in.
-      **kwargs: `rates` (mandatory), `parameters`, `params`, `factor` (mandatory), `tolerance`, `twin_tolerance`, `figure`,
+      **kwargs: `rates` (mandatory), `clock_ghz` (mandatory), `parameters`, `params`, `factor` (mandatory), `tolerance`,
+        `twin_tolerance`, `figure`,
         `kernel`, `reason`, and the common attributes.
     """
     cli = None

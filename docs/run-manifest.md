@@ -41,7 +41,7 @@ only the checker, of its profile rules.
       {"place": "sample::tile()", "kernel": true,
        "figures": {
         "health": {"lanes": 2, "roles": 2, "stamps": 248, "dropped": 0, "findings": {}, "open_at_end": {"lanes": 0, "regions": 0}},
-        "launch": {"cycles": 12150, "ns": 12150, "grid_ns": 12400, "scopes": 2},
+        "launch": {"cycles": 12150, "ns": 12150, "clock_ghz": 1.0, "grid_ns": 12400, "scopes": 2},
         "window": {"anchor": "tick.begin", "period": 1000.0, "period_std": 0.0, "period_se": 0.0, "windows": 10},
         "roles": {
          "producer": {"period": 1000.0, "work": 710.0, "work_share": 0.71,
@@ -67,7 +67,10 @@ given); a place a profile names that is not it has `rules` and no `figures`. A r
   no saved `summary --json` in between. The parts, in the file's order:
   - `health`: `lanes`, `roles` (how many), `stamps`, `dropped`, `findings` (a count by kind, the record's own checks, `verify`),
     `open_at_end` (`lanes`, `regions`: closed at a lane's last stamp).
-  - `launch`: `cycles`, `ns` (the first scope's two edges with ties); `grid_ns` and `scopes`, THE GRID'S SPAN: the earliest
+  - `launch`: `cycles`, `ns` (the first scope's two edges with ties); `clock_ghz`, THE RUN'S EFFECTIVE SM CLOCK, its cycles
+    over its nanoseconds (GHz), the clock a floor is judged at (the `floor` check, [the floor](floor.md#the-bound-and-the-idle-check);
+    a manifest written before it carries none, and the check takes its cycles over its nanoseconds); `grid_ns` and `scopes`,
+    THE GRID'S SPAN: the earliest
     tied `launch.begin` to the latest tied `launch.end` over every scope that stamps both, on the record's one nanosecond axis
     (the ties are joined across scopes, the cycle counters never: `warpline.recorder.launch.grid_span`), and how many scopes it is over (a line
     of `said` where some scope stamps no tied edges). A floor's bound is on `grid_ns` ([the floor](floor.md)): the work a
@@ -163,6 +166,7 @@ them and no counters.
 | `sum` | the run figures a pattern matches, added, with `at_most` or `at_least`; `exactly` as for a bound, refused at load unless every field it adds is structural |
 | `idle` | the run's role phases against the phases a binding stream is busy in ([the floor](floor.md#the-bound-and-the-idle-check)) |
 | `twin` | each stamped run manifest's twin, recorded/plain within `tolerance` of 1 ([the floor](floor.md#the-twin-check)) |
+| `floor` | a launch figure against the floor at the run's own clock, `launch/clock_ghz` ([the floor](floor.md#the-bound-and-the-idle-check)) |
 | `hash` | refused at load (exit 2): a hash holds values that do not move, and a run's do |
 | coverage, `waive` | as for the static manifest: every field covered or waived |
 

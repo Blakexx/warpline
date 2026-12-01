@@ -9,8 +9,8 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/commands.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/facts.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/floor.md"}
-{"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "d0cc33b0f9564ab8", "target": "docs/floor.md#the-floors-tests"}
-{"pinned_at": "a112145586b0", "reviewed": true, "sha256": "b17aabaf86598bfb", "target": "docs/floor.md#the-probes"}
+{"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "7dba5c64db141a1c", "target": "docs/floor.md#the-floors-tests"}
+{"pinned_at": "ebfdc37311a6", "reviewed": true, "sha256": "1b819ab850c9fb08", "target": "docs/floor.md#the-probes"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/format.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guide.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/modules.md"}

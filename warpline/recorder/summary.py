@@ -323,7 +323,8 @@ def run_figures(d: dict) -> RunPart:
     bound can address, and the lines on what was not measured. Where the digest has null (no launch edges with ties, no
     window, a role's waits not stamped, a standard error several records do not give) the figure is absent and a line says
     why: never 0 in place of not measured. The records' names are not written; a record is named by its place among them.
-    The launch's figures are the first scope's (`cycles`, `ns`) and, from the ties of every scope that stamps both edges,
+    The launch's figures are the first scope's (`cycles`, `ns`, and the SM clock they give, `clock_ghz`, GHz) and, from the
+    ties of every scope that stamps both edges,
     the grid's (`grid_ns`, the earliest begin to the latest end, and `scopes`, how many of them)."""
     said = []
     h = d["health"]
@@ -336,7 +337,9 @@ def run_figures(d: dict) -> RunPart:
     if lc is None:
         said.append(f"note: the launch is not measured: {d['launch_note']}")
     else:
-        out["launch"] = {"cycles": lc["cycles"], **({"ns": lc["ns"]} if lc["ns"] is not None else {})}
+        #: the run's EFFECTIVE SM CLOCK, GHz: the first scope's cycles over its nanoseconds (what a floor is judged at)
+        out["launch"] = {"cycles": lc["cycles"], **({"ns": lc["ns"]} if lc["ns"] is not None else {}),
+                         **({"clock_ghz": lc["cycles"] / lc["ns"]} if lc["ns"] else {})}
         if lc["ns"] is None:
             said.append("note: the launch's time is not measured: its edges have no ties")
         grid = d.get("grid")

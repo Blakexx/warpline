@@ -10,14 +10,16 @@ from pathlib import Path
 
 from warpline import checkers, command, declare, facts, floor, manifest
 
-RATES = {"format": "warpline-rates/1", "device": "test card", "sms": 4, "clock_ghz": 2.0,
+#: the tests' card: an SM's own streams a cycle an SM, the device's a nanosecond on the row's SMs (HBM's read 128 bytes a
+#: nanosecond on 4 SMs: 16 a cycle an SM at 2 GHz, where the tests ask the floor)
+RATES = {"format": "warpline-rates/2", "device": "test card", "sms": 4,
          "source": {"kind": "spec", "from": "the tests' card"}, "rows": [
-    {"stream": "hbm.read", "rate": 16}, {"stream": "hbm.write", "rate": 16}, {"stream": "hbm", "rate": 24},
-    {"stream": "l2.own", "rate": 32}, {"stream": "l2.shared", "footprint": 131072, "rate": 64},
-    {"stream": "l2.shared", "footprint": 4194304, "rate": 48},
+    {"stream": "hbm.read", "rate": 128}, {"stream": "hbm.write", "rate": 128}, {"stream": "hbm", "rate": 192},
+    {"stream": "l2.own", "rate": 256}, {"stream": "l2.shared", "footprint": 131072, "rate": 512},
+    {"stream": "l2.shared", "footprint": 4194304, "rate": 384},
     {"stream": "shared", "rate": 128}, {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "rate": 0.5},
     {"stream": "issue", "rate": 4}, {"stream": "issue.float", "rate": 2},
-    {"stream": "hbm.read", "rate": 24, "sms": 2}]}
+    {"stream": "hbm.read", "rate": 96, "sms": 2}]}
 WORK = {"format": "warpline-work/1", "kernel": "^k\\(", "parameters": ["n"], "phases": [
     {"role": "producer", "phase": "load", "work": {"hbm": {"read": "n * 1024"}}},
     {"role": "consumer", "phase": "mma", "work": {"tensor": [{"shape": "m16n8k16", "dtype": "f16.f32", "count": "n * 4"}],
@@ -26,9 +28,9 @@ WORK = {"format": "warpline-work/1", "kernel": "^k\\(", "parameters": ["n"], "ph
     "overlap": [["producer/load", "consumer/mma"]]}
 
 
-def result(work=None, rates=None, **given):
+def result(work=None, rates=None, clock=2.0, **given):
     return floor.floor(floor.load_work(json.dumps(work or WORK)), facts.load_rates(json.dumps(rates or RATES)),
-                       given or {"n": 1000})
+                       given or {"n": 1000}, clock)
 
 
 def counted(r=None, **change) -> dict:
@@ -40,12 +42,12 @@ def counted(r=None, **change) -> dict:
     return out
 
 
-def run_manifest(ns, phases=None, counters=None, twin=(1000.0, 1010.0)):
-    """A run manifest of `k()` whose launch took `ns`, whose roles measured `phases` ({`role/phase`: cycles}), whose plain
-    twin and stamped run took `twin` (plain, recorded; None: no twin) and whose profiled launch counted `counters` (the
-    default floor's expected counts: `counted`)."""
+def run_manifest(ns, phases=None, counters=None, twin=(1000.0, 1010.0), clock=2.0):
+    """A run manifest of `k()` whose launch took `ns` at the SM clock `clock` (its first scope's cycles over nanoseconds),
+    whose roles measured `phases` ({`role/phase`: cycles}), whose plain twin and stamped run took `twin` (plain, recorded;
+    None: no twin) and whose profiled launch counted `counters` (the default floor's expected counts: `counted`)."""
     figures = {"health": {"lanes": 2, "roles": 2, "stamps": 10, "dropped": 0, "findings": {}, "open_at_end": {"lanes": 0, "regions": 0}},
-               "launch": {"cycles": ns * 2, "ns": ns * 0.98, "grid_ns": ns, "scopes": 4}}
+               "launch": {"cycles": ns * 0.98 * clock, "ns": ns * 0.98, "clock_ghz": clock, "grid_ns": ns, "scopes": 4}}
     if phases is not None:
         roles: dict = {}
         for key, cycles in phases.items():
@@ -99,8 +101,8 @@ class WorkFunction(unittest.TestCase):
     def test_a_work_function_is_its_files_work(self):
         tile = Path(__file__).parent / "floor" / "tile.work.json"
         rates = facts.load_rates((Path(__file__).parent / "floor" / "tile.rates.json").read_text())
-        made = floor.floor(floor.work_of("tile_work:work", {"n": 10}), rates, {"n": 10})
-        declared = floor.floor(floor.work_of(str(tile), {"n": 10}), rates, {"n": 10})
+        made = floor.floor(floor.work_of("tile_work:work", {"n": 10}), rates, {"n": 10}, 1.0)
+        declared = floor.floor(floor.work_of(str(tile), {"n": 10}), rates, {"n": 10}, 1.0)
         self.assertEqual(floor.declarations(made, "^t\\(", 1.15), floor.declarations(declared, "^t\\(", 1.15))
 
     def test_refusals(self):
@@ -136,12 +138,22 @@ class Floors(unittest.TestCase):
         self.assertEqual(r.device.cycles, 9600 / 96)            # the launch's 9600 HBM bytes at the copy's 24 a cycle an SM
         self.assertEqual((r.cycles, r.binding.label), (300.0, "issue.float"))
 
-    def test_a_device_rows_nanoseconds_are_at_its_own_clock(self):
-        rates = {**RATES, "rows": [{**r, "clock_ghz": 1.0} if r["stream"] in ("hbm.read", "issue.float") else r
-                                   for r in RATES["rows"]]}
-        r = result(None, rates)
-        self.assertEqual((r.device.ns, r.device.cycles), (16000.0, 16000.0))         # HBM's 16000 cycles at its 1 GHz
-        self.assertEqual(r.phases[2].ns, 500.0)                 # an SM's own stream at the table's 2 GHz, whatever its row ran at
+    def test_the_floor_is_a_function_of_the_sm_clock(self):
+        """The chain's cycles and the device's nanoseconds are the clock's alone; the launch's floor at f is max(C / f, N),
+        and below the crossover C / N an SM's own stream binds."""
+        at2, at1, slow = result(), result(clock=1.0), result(clock=0.3)
+        self.assertEqual((at1.chain_cycles, at1.device_ns), (at2.chain_cycles, at2.device_ns))
+        self.assertEqual((at2.chain_cycles, at2.device_ns), (3000.0, 8000.0))
+        self.assertEqual((at1.ns, at1.cycles, at1.binding.label), (8000.0, 8000.0, "hbm.read"))  # HBM's 8000 ns, 8000 cycles at 1 GHz
+        self.assertEqual(at1.phases[2].ns, 1000.0)              # the epilogue's 1000 float cycles at 1 GHz
+        self.assertEqual(at2.crossover_ghz, 0.375)
+        self.assertEqual((slow.ns, slow.binding.label), (10000.0, "tensor m16n8k16 f16.f32"))
+        self.assertEqual((at2.at(0.3), at2.at(1.0)), (10000.0, 8000.0))
+        self.assertIsNone(result({**WORK, "phases": WORK["phases"][1:], "overlap": []}).crossover_ghz)
+        for bad in (None, 0, -1.0, True, float("nan")):
+            with self.assertRaises(floor.FloorError) as e:
+                result(clock=bad)
+            self.assertIn("a function of the SM clock", str(e.exception))
 
     def test_a_row_of_two_streams_prices_at_the_best_of_it_and_its_parts(self):
         rates = {**RATES, "rows": [{**r, "rate": 8} if r["stream"] == "hbm" else r for r in RATES["rows"]]}
@@ -188,10 +200,13 @@ class Bound(unittest.TestCase):
 
     def test_the_declarations(self):
         d = self.decl()["declarations"]
-        self.assertEqual([e["check"] for e in d[:5]], ["present", "bound", "bound", "idle", "twin"])
+        self.assertEqual([e["check"] for e in d[:5]], ["present", "floor", "floor", "idle", "twin"])
         self.assertTrue(all(e["check"] == "bound" and e["figure"].startswith("counters/") for e in d[5:]))
         self.assertEqual(d[4]["tolerance"], floor.TWIN)
-        self.assertEqual((d[1]["at_most"], d[2]["at_least"]), (9200.0, 8000.0))
+        self.assertEqual([(e["cycles"], e["ns"], e.get("at_most"), e.get("at_least")) for e in d[1:3]],
+                         [(3000.0, 8000.0, 1.15, None), (3000.0, 8000.0, None, 1)])
+        self.assertIn("max(3000 cycles / clock (tensor m16n8k16 f16.f32), 8000 ns (hbm.read)); they cross at 0.375 GHz",
+                      d[1]["reason"])
         self.assertEqual(d[3]["busy"], ["producer/load", "consumer/mma"])
         checkers.load(json.dumps(self.decl()))                 # the checkers read what the floor writes
 
@@ -202,9 +217,24 @@ class Bound(unittest.TestCase):
         self.assertEqual(judged(decl, run_manifest(9000.0, {**phases, "consumer/epilogue": 20.0})), [])
 
     def test_above_the_line_and_below_the_floor(self):
-        self.assertIn("launch/grid_ns is 9300.0, at most 9200.0", "\n".join(judged(self.decl(), run_manifest(9300.0, {}))))
+        self.assertIn("floor: launch/grid_ns is 9300, at most 1.15 x the floor 8000 ns at the run's 2 GHz",
+                      "\n".join(judged(self.decl(), run_manifest(9300.0, {}))))
         self.assertNotIn("counters/", "\n".join(judged(self.decl(), run_manifest(9300.0, {}))))
-        self.assertIn("launch/grid_ns is 7900.0, at least 8000.0", "\n".join(judged(self.decl(), run_manifest(7900.0, {}))))
+        self.assertIn("launch/grid_ns is 7900, at least 1 x the floor 8000 ns", "\n".join(judged(self.decl(), run_manifest(7900.0, {}))))
+
+    def test_a_run_is_judged_at_its_own_clock(self):
+        """At 0.3 GHz the chain's 3000 cycles take 10000 ns: a 9000 ns launch there is under its floor, though at 2 GHz it is
+        within the line; a run with no clock measured is refused, never judged at another's."""
+        lines = "\n".join(judged(self.decl(), run_manifest(9000.0, {}, clock=0.3)))
+        self.assertIn("launch/grid_ns is 9000, at least 1 x the floor 10000 ns at the run's 0.3 GHz", lines)
+        self.assertIn("the floor at a clock f: max(3000 cycles / f, 8000 ns)", lines)
+        doc = json.loads(manifest.dumps(run_manifest(9000.0, {})))
+        for drop in ("clock_ghz", "cycles"):
+            del doc["places"][0]["figures"]["launch"][drop]
+        self.assertIn("the kernel has no clock measured", "\n".join(judged(self.decl(), manifest.loads(json.dumps(doc)))))
+        old = json.loads(manifest.dumps(run_manifest(9000.0, {}, clock=0.3)))
+        del old["places"][0]["figures"]["launch"]["clock_ghz"]          # a manifest written before the clock was: cycles / ns
+        self.assertIn("at the run's 0.3 GHz", "\n".join(judged(self.decl(), manifest.loads(json.dumps(old)))))
 
     def test_a_phase_that_idles_the_binding_stream(self):
         lines = "\n".join(judged(self.decl(), run_manifest(9000.0, {"producer/load": 50.0, "consumer/mma": 30.0,
@@ -226,8 +256,29 @@ class Bound(unittest.TestCase):
         decl = floor.declarations(result(), "^other\\(", 1.15)
         self.assertIn("present: names 0 kernel(s)", "\n".join(judged(decl, run_manifest(9000.0, {}))))
 
+    def test_a_floor_check_is_its_figure_c_n_and_a_factor(self):
+        good = {"kernel": "^k\\(", "check": "floor", "figure": "launch/grid_ns", "cycles": 3000, "ns": 8000, "at_most": 1.1,
+                "reason": "r"}
+        checkers.load(json.dumps({"declarations": [good]}))
+        for change, needle in (({"figure": "window/period"}, "figure is one of"), ({"cycles": 0, "ns": 0}, "not both 0"),
+                               ({"ns": -1}, "numbers 0 or more"), ({"at_most": 0.9}, "1 or more"),
+                               ({"at_least": 1}, "one of at_most")):
+            with self.assertRaises(checkers.CheckerError) as e:
+                checkers.load(json.dumps({"declarations": [{**good, **change}]}))
+            self.assertIn(needle, str(e.exception))
+        #: it covers its figure and the clock it is judged at
+        decl = {"coverage": True, "declarations": [good, {"kernel": "^k\\(", "check": "waive",
+                                                          "fields": "(health|window|roles|twin|counters)/.*|launch/(cycles|ns|scopes)",
+                                                          "reason": "r"}]}
+        out = checkers.judge([run_manifest(8500.0, {})], checkers.load(json.dumps(decl)), [])
+        self.assertEqual([line for r in out for line in r.lines()], [])
+
     def test_the_figure_and_factor(self):
-        self.assertEqual(floor.declarations(result(), "^k\\(", 1.0, "launch/cycles")["declarations"][1]["at_most"], 16000.0)
+        cycles = floor.declarations(result(), "^k\\(", 1.0, "launch/cycles")
+        self.assertEqual(cycles["declarations"][1]["figure"], "launch/cycles")
+        #: in cycles at the run's 2 GHz: max(3000, 8000 ns x 2) = 16000, and a run of 16500 cycles is over a factor of 1
+        lines = "\n".join(judged(cycles, run_manifest(16500.0 / 0.98 / 2.0, {})))
+        self.assertIn("launch/cycles is 16500, at most 1 x the floor 16000 cycles", lines)
         self.assertEqual(floor.declarations(result(), "^k\\(", 1.0, "launch/ns")["declarations"][1]["figure"], "launch/ns")
         for bad in ((0.9, "launch/grid_ns"), (1.15, "window/period")):
             with self.assertRaises(floor.FloorError):
@@ -375,28 +426,33 @@ class Verb(unittest.TestCase):
             work.write_text(json.dumps(WORK))
             rates.write_text(json.dumps(RATES))
             cell.write_text(json.dumps({"n": 1000, "name": "a cell", "nested": {"n": 5}}))
-            code, out, _ = self.call("floor", str(work), "--rates", str(rates), "--param", "n=1000")
+            code, out, _ = self.call("floor", str(work), "--rates", str(rates), "--clock", "2.0", "--param", "n=1000")
             self.assertEqual(code, 0)
             self.assertIn("launch: 8000 ns, 16000 cycles, hbm.read binds", out)
             self.assertIn("IDLE in consumer/epilogue", out)
-            code, out, _ = self.call("floor", str(work), "--rates", str(rates), "--parameters", str(cell), "--json")
+            code, out, _ = self.call("floor", str(work), "--rates", str(rates), "--clock", "2.0", "--parameters", str(cell), "--json")
             self.assertEqual((code, json.loads(out)["cycles"]), (0, 16000.0))
-            code, _, err = self.call("floor", str(work), "--rates", str(rates), "--param", "n=1000", "--bound", str(bound))
+            code, _, err = self.call("floor", str(work), "--rates", str(rates), "--clock", "2.0", "--param", "n=1000", "--bound", str(bound))
             self.assertEqual(code, 2)
             self.assertIn("--bound needs --factor", err)
-            code, _, _ = self.call("floor", str(work), "--rates", str(rates), "--param", "n=1000", "--bound", str(bound),
+            code, _, _ = self.call("floor", str(work), "--rates", str(rates), "--clock", "2.0", "--param", "n=1000", "--bound", str(bound),
                                    "--factor", "1.15")
             self.assertEqual((code, json.loads(bound.read_text()), ), (0, floor.declarations(result(), "^k\\(", 1.15)))
-            code, _, _ = self.call("floor", str(work), "--rates", str(rates), "--param", "n=1000", "--bound", str(bound),
+            code, _, _ = self.call("floor", str(work), "--rates", str(rates), "--clock", "2.0", "--param", "n=1000", "--bound", str(bound),
                                    "--factor", "1.15", "--twin-tolerance", "0.1")
             self.assertEqual((code, json.loads(bound.read_text())), (0, floor.declarations(result(), "^k\\(", 1.15, twin=0.1)))
-            code, _, err = self.call("floor", str(work), "--rates", str(rates), "--param", "n=lots")
+            code, _, err = self.call("floor", str(work), "--rates", str(rates), "--clock", "2.0", "--param", "n=lots")
             self.assertEqual(code, 2)
             self.assertIn("parameter 'n' is not given as a number", err)
-            code, out, _ = self.call("floor", "tile_work:work", "--rates", "h100-80gb-hbm3", "--param", "n=10")
+            code, out, _ = self.call("floor", "tile_work:work", "--rates", "h100-80gb-hbm3", "--clock", "1.98",
+                                   "--param", "n=10")
             self.assertEqual(code, 0)
             self.assertIn("the rates measured on NVIDIA H100 80GB HBM3 by the probe at", out)
             self.assertIn("profile with: --profile ", out)
+            self.assertIn("at any SM clock f: max(", out)
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+                command.main(["floor", str(work), "--rates", str(rates), "--param", "n=1000"], [])
+            self.assertIn("--clock", err.getvalue())             # the floor is asked at a clock: none given is refused
 
 
 if __name__ == "__main__":
