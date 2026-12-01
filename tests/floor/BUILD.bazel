@@ -4,7 +4,7 @@ floor at the card's facts (`test_floor_fixtures.py`): on the card itself by the 
 the runs kept as test data (`fixtures/<device>/`, `fixtures_<device>`). The floor's own tests on synthetic inputs (`tile.*`)
 are the root package's (`//:test_floor`). Dev only: a workspace that depends on warpline never loads it."""
 
-load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//bazel/private:cuda.bzl", "host_and_device_binary")
 load("//bazel/private:recording.bzl", "floor_recording")
 
@@ -32,6 +32,12 @@ _KERNELS = ["stream", "shared", "mma", "serial"]
 
 #: THE RECORDING: each kernel's stamped run manifest and profiled counters, into the checkout's `fixtures/<device>/` on a
 #: machine with a GPU (`bazel run //tests/floor:record`), or `--from` a device recording's directory
+py_library(
+    name = "record_lib",
+    srcs = ["record.py"],
+    deps = ["//:warpline"],
+)
+
 py_binary(
     name = "record",
     srcs = ["record.py"],
@@ -62,6 +68,19 @@ floor_recording(
     ],
     tags = ["manual"],
     timeout_s = 900,
+    work = ["%s.work.json" % kernel for kernel in _KERNELS],
+)
+
+#: THE RECORDING'S ARGUMENTS COVER EVERY KERNEL: `record` refuses a run whose work declarations miss one, before it touches the
+#: card, and this test holds that refusal and the declarations' names against `record.KERNELS`
+py_test(
+    name = "test_record_args",
+    size = "small",
+    srcs = ["test_record_args.py"],
+    args = ["$(rootpath :%s.work.json)" % kernel for kernel in _KERNELS],
+    data = ["%s.work.json" % kernel for kernel in _KERNELS],
+    main = "test_record_args.py",
+    deps = [":record_lib"],
 )
 
 #: THE DEVICE TEST: the H100 recording's runs judged at the H100's facts as the build has them (`--fresh`: a refuted floor

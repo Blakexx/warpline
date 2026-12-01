@@ -65,6 +65,9 @@ def warpline(*argv: str) -> None:
 
 def record(a, out: Path, tmp: Path) -> None:
     """The card's name and SMs (`device.json`) and each kernel's runs (a kernel's directory of `FILES`), into `out`."""
+    missing = sorted(set(KERNELS) - set(a.work))
+    if missing:
+        raise SystemExit(f"record: no --work KERNEL=FILE for {', '.join(missing)}")
     kernels_bin, ncu = (str(Path(p).resolve()) for p in (a.kernels_bin, a.ncu))
     out.mkdir(parents=True, exist_ok=True)
     device = json.loads(subprocess.run([kernels_bin, "device"], check=True, capture_output=True, text=True).stdout)
