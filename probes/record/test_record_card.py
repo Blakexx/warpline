@@ -165,6 +165,18 @@ class Refused(unittest.TestCase):
         self.assertIn("states invalid: tensor m16n8k16 f16.f32", str(e.exception))
         self.assertFalse((git / "warpline").exists())
 
+    def test_report_names_what_the_writer_would_refuse_and_writes_nothing(self):
+        out = Path(tempfile.mkdtemp())
+        subprocess.run([str(WRITER), str(out / "rates.json")], capture_output=True, text=True)
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(record_card.report([out]), 0)
+        self.assertIn("invalid", buf.getvalue())
+        self.assertIn("tensor m16n8k16 f16.f32", buf.getvalue())
+        self.assertIn("clock evidence:", buf.getvalue())
+
 
 def clocked(stream, rate, clock, nvml=None, **key):
     """A probe's row of a recording: `rate` in the stream's native unit, its one count's evidence the clock its launch ran

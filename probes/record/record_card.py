@@ -350,6 +350,24 @@ def write_card(card: Path, table: dict) -> None:
     card.write_text(text)
 
 
+def report(recorded: list[Path]) -> int:
+    """WHAT `--from` WOULD REFUSE, written nothing: each recording's invalid rows and costs and measures, each named with its
+    reason, per lock, and the card's own clock beside the probe's (`clock_evidence`) where the two disagree. Always exits 0."""
+    tables = [json.loads((w / "rates.json").read_text()) for w in recorded]
+    for t in sorted(tables, key=lambda t: t.get("locked_mhz") or 0):
+        bad = invalid(t)
+        print(f"{t.get('locked_mhz')} MHz: {len(bad)} invalid")
+        for b in bad:
+            print(f"  {b}")
+    evidence = clock_evidence(tables)
+    print(f"clock evidence: {len(evidence)} counts, {sum(not e['agree'] for e in evidence)} disagree")
+    for e in evidence:
+        if not e["agree"]:
+            print(f"  {e['locked_mhz']} MHz {e['stream']} {e.get('shape', '')} {e.get('dtype', '')} in_flight={e.get('in_flight')}: "
+                  f"probe {e['probe_ghz']} GHz, card {e['nvml_ghz']} GHz, ratio {e['ratio']}, taken={e['taken']}")
+    return 0
+
+
 def written_from(recorded: list[Path], checkout: Path, old: bool = False) -> int:
     """Recordings' directories (`--out`'s: `rates.json`) into the checkout's card, several at their locked clocks as one
     table of points (`merged`). Refused where a table's probe commit is not the checkout's (`probe_commit`: a recording
@@ -402,6 +420,8 @@ def main(argv=None) -> int:
                                      "holds it to the checkout's")
     ap.add_argument("--from", dest="recorded", nargs="+", help="recordings' directories (`--out`'s), one a locked clock: "
                                                                "written into the checkout's card as its points (`merged`)")
+    ap.add_argument("--report", action="store_true", help="with --from: print what the writer would refuse (invalid rows per lock, "
+                                                          "clock disagreements) and write nothing")
     ap.add_argument("--legacy", action="store_true", help="the recordings are of a probe before situations (`LEGACY`): read "
                                                           "as it ran them (`legacy`), their probe commit kept")
     ap.add_argument("--ncu", help="Nsight Compute's `ncu` (with --probe-bin): the probe run again under it with "
@@ -414,6 +434,8 @@ def main(argv=None) -> int:
     if a.recorded:
         if not checkout:
             raise SystemExit("record_card: --from writes the checkout's card: run it with `bazel run`")
+        if a.report:
+            return report([here / r for r in a.recorded])
         return written_from([here / r for r in a.recorded], Path(checkout), a.legacy)
     if not a.probe_bin:
         raise SystemExit("record_card: give --from a recording, or --probe-bin the card's probe program")
