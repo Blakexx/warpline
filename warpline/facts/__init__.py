@@ -17,9 +17,10 @@ its runner read it as any other consumer does (`@warpline//:facts`, or the files
   a device's stream's work a nanosecond (every SM of its row at once); a floor reconciles them at the SM clock it is asked
   at (warpline.floor). A FACT THAT DEPENDS ON ITS SITUATION IS A LIST OF POINTS (`Point`): a row holds `points`, each its
   rate in a situation, the SM clock its launches ran at (a card's recording at several locked SM clocks) and the stream's
-  situation keys (the schema's `situations`: a tensor row's warpgroups issuing at once and whether its steps form a chain),
-  and its rate at a declared situation is, of each situation that matches it, the faster of its two points nearest the
-  clock, and the fastest of those (`Rate.rate_at`); a fact that does not move with the clock shows equal points. A
+  situation keys (the schema's `situations`: a tensor row's warpgroups issuing at once, whether its steps form a chain and
+  whether its A operand comes from registers), and its rate at a declared situation is read by the pricing primitive
+  (`warpline.pricing.rate_at`, the one implementation: this module holds the data); a fact that does not move with the clock
+  shows equal points. A
   `warpline-rates/1` table (rates a cycle an SM at a clock) is read as its `/2` equal (`_from_v1`).
 - A FACT is `{"value": <int>, <provenance>: <text>}`, exactly one provenance of the schema's (`measured_by`, `validated_by`,
   `documented_by`, `declared_by`). A fact the schema does not name is refused, so is a required one absent.
@@ -208,22 +209,16 @@ class Point:
     clock_ghz: float | None = None
     situation: tuple[tuple[str, object], ...] = ()
 
-    def matches(self, declared: dict) -> bool:
-        """Whether the point holds in the DECLARED situation (a key to its value): every key it states is the declared one's,
-        where declared."""
-        mine = dict(self.situation)
-        return all(mine[k] == v for k, v in declared.items() if k in mine)
-
 
 @dataclass(frozen=True)
 class Rate:
     """A row of a rates table: the stream it prices, the SMs it was measured on, its key (an L2 footprint, a tensor shape and
     dtype, an issue class) and its POINTS (`Point`), each a rate in the stream's native unit (an SM's own stream's work a
     cycle an SM; a device's stream's work a nanosecond, the row's SMs all at once) in a SITUATION: the SM clock its launches
-    ran at and the stream's other keys (the schema's `situations`). A SITUATION-DEPENDENT RATE IS A LIST OF POINTS
-    (`rate_at`): at a declared situation, each of its situations the declared one matches gives the faster of its two
-    points nearest the clock (one rate of no clock holds at every clock), and the row the fastest of those, so the floor
-    stays a lower bound; `rate` is its fastest point's. A row of one rate is one point of no situation."""
+    ran at and the stream's other keys (the schema's `situations`). A SITUATION-DEPENDENT RATE IS A LIST OF POINTS: it holds
+    the data only. Its rate at a clock and a declared situation is read by the pricing primitive (`warpline.pricing.rate_at`,
+    include/warpline/pricing.hpp: the one implementation of the selection); `rate` is its fastest point's. A row of one rate
+    is one point of no situation."""
     stream: str
     rate: float
     sms: int
@@ -259,32 +254,6 @@ class Rate:
         """Its points' situations past the clock, each once, in the order of its points."""
         return tuple(dict.fromkeys(p.situation for p in self._points()))
 
-    def _groups(self, situation: dict | None) -> list[tuple[Point, ...]]:
-        declared = dict(situation or {})
-        unknown = sorted(set(declared) - set(SCHEMA.streams[self.stream].situated_by))
-        _need(not unknown, f"rates: {self.label}: {', '.join(unknown)} is no situation of {self.stream} (its: "
-                           f"{', '.join(SCHEMA.streams[self.stream].situated_by) or 'the clock alone'})")
-        groups = [tuple(p for p in self._points() if p.situation == s) for s in self.situations()]
-        found = [g for g in groups if g[0].matches(declared)]
-        _need(bool(found), f"rates: {self.label} holds no point at {_said(declared)} (its situations: "
-                           f"{'; '.join(_said(dict(s)) for s in self.situations())}): a situation no probe measured is a "
-                           f"gap, never another's rate")
-        return found
-
-    def nearest(self, clock_ghz: float, situation: dict | None = None) -> tuple[Point, ...]:
-        """The points a rate at the SM clock `clock_ghz` and the declared situation is read from: of each situation the
-        declared one matches, its two points nearest the clock (its one, of a situation of one point; its rate of no clock)."""
-        out = []
-        for g in self._groups(situation):
-            out += sorted(g, key=lambda p: (0.0, 0.0) if p.clock_ghz is None else (abs(p.clock_ghz - clock_ghz), p.clock_ghz))[:2]
-        return tuple(out)
-
-    def rate_at(self, clock_ghz: float, situation: dict | None = None) -> float:
-        """Its rate, in its native unit, at the SM clock `clock_ghz` in the DECLARED situation (a key of the stream's
-        `situated_by` to its value; a key not declared, any value): the fastest of its points nearest that clock in each
-        situation the declared one matches (`nearest`), so the floor stays a lower bound."""
-        return max(p.rate for p in self.nearest(clock_ghz, situation))
-
     def boundaries(self) -> tuple[float, ...]:
         """The SM clocks at which some situation's two nearest points change: with a situation's clocks sorted, between
         points i and i + 2 (where i + 2 comes nearer than i), so its rate is one value between two neighbouring boundaries."""
@@ -293,16 +262,6 @@ class Rate:
             clocks = sorted(p.clock_ghz for p in self._points() if p.situation == s and p.clock_ghz is not None)
             out |= {(clocks[i] + clocks[i + 2]) / 2 for i in range(len(clocks) - 2)}
         return tuple(sorted(out))
-
-    def per_ns_an_sm(self, clock_ghz: float, situation: dict | None = None) -> float:
-        """Its work a nanosecond an SM at the SM clock `clock_ghz` (an SM's own stream's scales with it; a device's does not)."""
-        rate = self.rate_at(clock_ghz, situation)
-        return rate * clock_ghz if self.scope == "sm" else rate / self.sms
-
-    def per_cycle_an_sm(self, clock_ghz: float, situation: dict | None = None) -> float:
-        """Its work a cycle an SM at the SM clock `clock_ghz`."""
-        rate = self.rate_at(clock_ghz, situation)
-        return rate if self.scope == "sm" else rate / self.sms / clock_ghz
 
 
 def _said(situation: dict) -> str:

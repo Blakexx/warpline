@@ -118,7 +118,8 @@ std::optional<Row> mma_situated(Device& d, std::string_view fact, const Fragment
   const bool chain = ACC == 1;
   return measure(d, S, static_cast<double>(ACC) * iters * (threads / 32) * S,
                  {std::string(fact), ", \"shape\": \"m16n8k16\", \"dtype\": \"f16.f32\", \"warpgroups\": " +
-                                         std::to_string(W) + ", \"chain\": " + (chain ? "true" : "false"),
+                                         std::to_string(W) + ", \"chain\": " + (chain ? "true" : "false") +
+                                         ", \"a_registers\": true",
                   "mma.sync m16n8k16 f16 into f32: " +
                       (chain ? std::string("one accumulator a warp, each MMA into the one before it")
                              : std::to_string(ACC) + " independent accumulators a warp") +

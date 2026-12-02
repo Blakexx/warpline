@@ -199,15 +199,23 @@ A RATE THAT DEPENDS ON THE SITUATION IS A LIST OF (SITUATION, PRICE) POINTS, as 
 2026-12-02): a row's `points` each hold a rate and the situation it was measured in, the SM clock its launches ran at and
 the stream's situation keys (the facts' schema's `situations`, a stream's `situated_by`, [the rates](../facts/hardware-facts.md#the-rates)).
 The `tensor` rows are keyed by the instruction's shape (the row's key) and situated by the warpgroups of an SM issuing it
-at once (`warpgroups`, a warpgroup 4 warps) and whether its steps form a dependent chain (`chain`): the probe keeps its
-whole sweep of situations, every point, not only its best (a step of m64n8k16 is 18 cycles in one warpgroup's chain, its
-4 warp instructions 0.222 a cycle; four warpgroups' independent accumulators reach the pipe's peak). THE FLOOR PRICES A
-STEP AT THE POINT MATCHING WHAT THE KERNEL DECLARES: a work's `tensor` quantity states the situation the design runs it in
-(`{"shape": "m64n8k16", "dtype": "bf16.f32", "count": ..., "warpgroups": 1, "chain": true}`), and its row's rate there is,
-of each situation that matches it (a key the quantity does not declare matches any; a key a point does not state, any
-declared), the faster of its two points nearest the clock, and the fastest of those (`Rate.rate_at`, `speeds`). A
-quantity that declares none is priced at the fastest situation's, the pipe's peak: a lower bound for any; a situation no
-point matches is refused (`holds no point at warpgroups 2`: a gap, never another situation's rate).
+at once (`warpgroups`, a warpgroup 4 warps), whether its steps form a dependent chain (`chain`) and WHERE ITS A OPERAND COMES
+FROM (`a_registers`: true, from registers, a warp-level MMA's fragments or a warpgroup MMA's register-A form; false, from a
+shared tile, a warpgroup MMA's descriptor): the probe keeps its whole sweep of situations, every point, not only its best
+(a step of m64n8k16 is 18 cycles in one warpgroup's chain, its 4 warp instructions 0.222 a cycle; four warpgroups'
+independent accumulators reach the pipe's peak). THE OPERAND SOURCE IS A SITUATION KEY OF THE TENSOR ROWS (Blake, 2026-12-02,
+"t266 1 ok"): the probes cover both forms of the warpgroup MMA, so a kernel that folds with A in registers (the carry's)
+prices at its own points, never at the shared-A form's; the warp-level MMA's fragments are registers, its rows `a_registers`
+true. THE IN-FLIGHT COUNT IS NOT A SITUATION (Blake, 2026-12-02, "2 ok"): the count of independent accumulators or loads a
+probe keeps in flight is its own way of reaching the peak WITHIN a situation (the best count kept, the whole sweep in the
+recordings, [the probes](#the-probes)), never a key a kernel declares or a row states (`in_flight` is no key of the schema's
+`situations`). THE FLOOR PRICES A STEP AT THE POINT MATCHING WHAT THE KERNEL DECLARES: a work's `tensor` quantity states the
+situation the design runs it in (`{"shape": "m64n8k16", "dtype": "bf16.f32", "count": ..., "warpgroups": 1, "chain": true,
+"a_registers": true}`), and its row's rate there is, of each situation that matches it (a key the quantity does not declare
+matches any; a key a point does not state, any declared), the faster of its two points nearest the clock, and the fastest of
+those (`warpline.pricing.rate_at`, `speeds`). A quantity that declares none is priced at the fastest situation's, the pipe's
+peak: a lower bound for any; a situation no point matches is refused (`holds no point at warpgroups 2`: a gap, never another
+situation's rate).
 
 ### The floor
 
@@ -252,18 +260,20 @@ card's facts as `constexpr int`s and its rows and points as one `constexpr` valu
     #include "warpline/cards/h100_80gb_hbm3.hpp"
     namespace h100 = warpline::cards::h100_80gb_hbm3;
     constexpr h100::Facts k = h100::card();
-    const warpline::pricing::Usage use[] = {{warpline::pricing::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1}, steps * 4}};
+    const warpline::pricing::Usage use[] = {{warpline::pricing::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1, 0}, steps * 4}};  // warpgroups 1, a chain, A from a shared tile
     const warpline::pricing::Price p = warpline::pricing::price(k.view(), use, 1, h100::sm_count, 1, 1.8);  // one CTA's, at 1.8 GHz
 
 The primitive is THE ONE IMPLEMENTATION: which rows price a usage (`prices`: every row whose stream covers its kind at its
 key, a shared L2 usage the row of the largest footprint at most its own), a row's rate at a clock and a situation
 (`rate_at`, [points by situation](#points-by-situation)), its speed (`speed`: a row of two streams at the best of it and its
-parts), and the cost. WARPLINE'S PYTHON FLOOR BINDS THE SAME C++ (`warpline/pricing.py`, by ctypes over
+parts), and the cost. READERS OF RATES GO THROUGH IT (Blake, 2026-12-02, "5 ok"): the facts hold the data and select nothing
+(`Rate` has no `rate_at`), and a reader's rate at a clock and a situation is the binding's (`warpline.pricing.rate_at`,
+`warpline.pricing.speed`), one implementation. WARPLINE'S PYTHON FLOOR BINDS THE SAME C++ (`warpline/pricing.py`, by ctypes over
 `//:warpline/_pricing.so`, built from `warpline/pricing.cc`; `WARPLINE_PRICING_LIB` names another): `floor`'s phases, groups,
 the device's term, the counters' bands and the streams the counters show are priced through it, and `//tests/pricing:test_pricing`
 holds the H100's generated header, priced at compile time (a `static_assert`) and at run time, to the binding's prices over
-the card's facts file, the header's streams, scopes and covers to the facts' schema, and the facts reader's
-`Rate.rate_at` to the primitive's; `//tests/pricing:device` compiles the header and the primitive as device code (sm_90a).
+the card's facts file, the header's streams, scopes and covers to the facts' schema and the binding's rate at a clock and a
+situation to the facts' points; `//tests/pricing:device` compiles the header and the primitive as device code (sm_90a).
 
 ### The counters
 
@@ -412,8 +422,8 @@ primitives:
 | `global_stream(read \| write \| copy)` | `stream.cuh` | the `hbm.read`, `hbm.write`, `hbm` rows: a CTA its own slice of a 1 GiB table once, swept over 2, 4, 8, 16 loads (stores) a thread a trip |
 | `l2_stream(own)`, `l2_stream(shared, F)` | `stream.cuh` | `l2.own` (a CTA its own slice past L1, every SM's slice in the L2) and `l2.shared` at footprint F (every CTA one table past L1; a footprint the L2 does not hold is no row), swept over 2, 4, 8, 16, 24 loads a thread a trip (24, the most a thread's registers hold: at 16 the 128 KB footprint's rate still rose), a trip longer than the footprint reading it again |
 | `shared_stream(read \| write)` | `shared.cuh` | `shared.read`, `shared.write`: conflict-free 16-byte accesses, swept over 1, 2, 3, 6 a thread a trip (8 KB a CTA each) |
-| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`) at each situation, 4, 8, 12 and 16 warps a CTA (`warpgroups` 1 to 4), each `chain` false (swept over 2, 4, 8, 16, 24 independent accumulators a warp, 24 the most 16 warps' registers hold) and `chain` true (one accumulator a warp, each MMA into the one before it: one count, `in_flight` 1, its own plateau); fragments read once before the loop; the pipe's peak is 2/3 MMA a cycle an SM, 1.5 cycles each, which no NVIDIA documentation states: it is the floor test's own loop's 0.9998 x 2/3, and the probe's rate must reach it), `issue` (FFMA and LOP3 chains on two pipes, swept over 2, 4, 8 chains a pipe), `issue.float` (512 FFMA a trip, swept over 4, 8, 16, 32 chains) |
-| `wgmma_rate(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64nNk16 bf16.f32, N 8, 16, 32, 64, both operands shared tiles of ones, at each situation, 1 to 4 warpgroups a CTA (`warpgroups`): `chain` false (each warpgroup's steps alternately into 2 accumulators, swept over 2, 4, 8 steps a commit group) and `chain` true (each warpgroup's steps into one accumulator: a group of 8 steps less a group of 4, over 4, the group's round trip apart; W warpgroups' 4 warp instructions over a step's cycles, the 8-step launch's clock its evidence) |
+| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`, its fragments registers: `a_registers` true) at each situation, 4, 8, 12 and 16 warps a CTA (`warpgroups` 1 to 4), each `chain` false (swept over 2, 4, 8, 16, 24 independent accumulators a warp, 24 the most 16 warps' registers hold) and `chain` true (one accumulator a warp, each MMA into the one before it: one count, `in_flight` 1, its own plateau); fragments read once before the loop; the pipe's peak is 2/3 MMA a cycle an SM, 1.5 cycles each, which no NVIDIA documentation states: it is the floor test's own loop's 0.9998 x 2/3, and the probe's rate must reach it), `issue` (FFMA and LOP3 chains on two pipes, swept over 2, 4, 8 chains a pipe), `issue.float` (512 FFMA a trip, swept over 4, 8, 16, 32 chains) |
+| `wgmma_rate(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64nNk16 bf16.f32, N 8, 16, 32, 64, B a shared tile of ones and A a shared tile (`a_registers` false) or registers read from global memory once before the loop (`a_registers` true: the register-A form, each step its own fragment so the assembler copies none in the loop), at each situation, 1 to 4 warpgroups a CTA (`warpgroups`): `chain` false (each warpgroup's steps alternately into 2 accumulators, swept over 2, 4, 8 steps a commit group) and `chain` true (each warpgroup's steps into one accumulator: a group of 8 steps less a group of 4, over 4, the group's round trip apart; W warpgroups' 4 warp instructions over a step's cycles, the 8-step launch's clock its evidence) |
 | `shared_port(op)` | `port.cuh` | the `shared.port` cost of `ld.global.cg`, `cp.async.cg`, `cp.async.ca`: 8 warps of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds, and the ldmatrix warps alone (a card whose L2 or a CTA's shared memory is smaller has none) |
 | `reduce_rate(form, lines)` | `reduce.cuh` | the `global.reduce` cost of `red.global.add.f32` and the sm_90 `red.global.add.v2.f32`, into 64 lines of each CTA's own or 1,024 lines every CTA shares, swept over 4, 8, 16 reductions a warp a trip |
 | `attribute(name)`, `compute_capability()` | `attribute.cuh` | a fact the card states of itself, a runtime attribute (`sm_count`, `l2_bytes`, and the architecture's `warp_size`, `regs_per_cta`, ...) |
@@ -452,7 +462,7 @@ out of it. The counter does not hold as a clock where the load is light -- the H
 0.84 a cycle at 0.53 to 0.56 of its lock at every one of 8 locks, a rate a cycle above the plateau of 4, 8 and 16 (0.647 to
 0.6645) that the pipe cannot do, and the slowest in time; the same launch's work a nanosecond is sound, its clock reading
 is not, so the SM cycle counter undercounts there (clock gating while its warps wait on the MMA chain is the likely cause;
-only a GPU run settles it, below) and a point never takes a clock from such a count), and writes the count it took
+only a GPU run settles it, [the clocks](../probes/clocks.md#light-load)) and a point never takes a clock from such a count), and writes the count it took
 (`in_flight`) and every count's rate and runs (`sweep`). The row reached its PLATEAU (`plateau`) where the best count
 is below the sweep's largest, or the largest count's worst run is within 1% of the best run of the count before it (a gain
 the runs' own noise holds is no rise); a row that did not is still rising at the sweep's largest count, the hardware's peak
@@ -464,14 +474,8 @@ of a rate (`global.reduce`) is swept as a row is, its least count taken. Every l
 the host (each thread's sum of the words it read, every word written, every accumulator, every chain, every float reduced),
 and a row or a cost any of whose counts' checks fails is written `valid: false`, its check its reason.
 
-THE CLOCK READING OF A LIGHT LOAD, open on a GPU: the probe's clock is a CTA's `clock64()` over its `globaltimer` (ns) across
-the span, the SM's cycle counter against wall time, sound where the load keeps the SM busy (HBM, shared, issue, tensor at
-4 or more accumulators read the lock, or the throttle under the power cap), and short by 0.55 for the tensor loop at 2. To
-tell the counter from a real slowdown (the SM running below its lock) a GPU run needs one of: the profiler's
-`sm__cycles_elapsed.avg.per_second` or `gpc__cycles_elapsed.max` over `gpu__time_duration` on the same 2-accumulator
-launch (a counter the profiler reads apart from `clock64`); a dependent FFMA chain (4 cycles an op) run by one warp of the
-same CTA beside the MMA warps, whose time a cycle gives the true clock; or NVML's SM clock sampled through a longer launch.
-A real slowdown would put the profiler at 0.55 of the lock too, a counter that undercounts would leave it at the lock.
+THE CLOCK READING OF A LIGHT LOAD is settled by the next H100 recording, which writes the card's own reported SM clock beside the
+probe's for each count ([the clocks](../probes/clocks.md#light-load)).
 
 THE WORK A TRIP IS THE SASS'S: each primitive prices a trip at its count (`TRIP`, `ACC`, `CHAINS`, `STEPS`, a template
 parameter each) or its constants (`kFloatTrip`, `kPortTrip`, `kPortBatch`), and `//probes:sm90a_check` and

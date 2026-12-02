@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 import record_card
-from warpline import facts
+from warpline import facts, pricing
 
 WRITER = Path(sys.argv[1])
 sys.argv = sys.argv[:1]
@@ -46,6 +46,14 @@ class Written(unittest.TestCase):
                          ["hbm.read", "l2.shared@131072", "tensor m16n8k16 f16.f32", "issue", "shared.read"])
         self.assertEqual(rates.row("hbm.read").rate, 12.0)
         self.assertEqual(rates.cost("global.reduce", "red.global.add.v2.f32", "spread").cycles, 11.5)
+
+    def test_each_count_writes_the_cards_own_sm_clock_beside_the_probes(self):
+        """THE LIGHT LOAD'S CLOCK (docs/specs/probes/clocks.md#light-load): a count that carries the SM clock NVML reported
+        while its launches ran writes it (`nvml_sm_ghz`) beside the probe's own (`clock_ghz`), each count of each sweep."""
+        by = {r["stream"]: r for r in self.table["rows"]}
+        for r in self.table["rows"]:
+            for p in r["sweep"]:
+                self.assertEqual((p["clock_ghz"], p["nvml_sm_ghz"]), (1.9, 1.9), (r["stream"], p))
 
     def test_each_row_its_sweep_the_count_it_took_and_its_plateau(self):
         by = {r["stream"]: r for r in self.table["rows"]}
@@ -99,11 +107,12 @@ class Refused(unittest.TestCase):
         self.assertFalse((git / "warpline").exists())
 
 
-def clocked(stream, rate, clock, **key):
+def clocked(stream, rate, clock, nvml=None, **key):
     """A probe's row of a recording: `rate` in the stream's native unit, its one count's evidence the clock its launch ran
-    at."""
+    at (and, given, the card's own SM clock NVML reported during it)."""
     return {"stream": stream, **key, "valid": True, "rate": rate, "sms": 132, "runs": [rate], "in_flight": 4, "plateau": True,
-            "sweep": [{"in_flight": 4, "rate": rate, "clock_ghz": clock, "per_cycle": rate, "runs": [rate]}],
+            "sweep": [{"in_flight": 4, "rate": rate, "clock_ghz": clock, **({} if nvml is None else {"nvml_sm_ghz": nvml}),
+                       "per_cycle": rate, "runs": [rate]}],
             "probe": "made up", "check": "exact: made up"}
 
 
@@ -123,6 +132,24 @@ class Points(unittest.TestCase):
                                  clocked("hbm.read", 3228.0, mhz / 1000))
                        for mhz, rate, clock in ((1980, 0.665, 1.87), (1200, 0.84, 1.2), (1500, 0.80, 1.5))]
 
+    def test_the_cards_own_clock_is_recorded_beside_the_probes_for_each_count(self):
+        """Each sweep count that carries both clocks is evidence: the two clocks, their ratio, whether they agree (within
+        `CLOCK_TOLERANCE`) and whether a point is taken from it. A taken count whose clocks disagree refuses the recording (the
+        probe's clock measurement is the fault); a count not taken (a light load's, which the points never read) is the
+        evidence of the question and refuses nothing."""
+        light = clocked("tensor", 0.84, 1.02, nvml=1.9, shape="m16n8k16", dtype="f16.f32")
+        light["sweep"] = [{"in_flight": 2, "rate": 0.84, "clock_ghz": 1.02, "nvml_sm_ghz": 1.9, "runs": [0.84]},
+                          {"in_flight": 16, "rate": 0.6645, "clock_ghz": 1.83, "nvml_sm_ghz": 1.9, "runs": [0.66]}]
+        ev = record_card.clock_evidence([recording(1980, light)])
+        self.assertEqual([(e["in_flight"], e["agree"], e["taken"]) for e in ev], [(2, False, False), (16, True, True)])
+        self.assertEqual(ev[0]["ratio"], round(1.02 / 1.9, 4))
+        self.assertEqual(record_card.clock_disagreements(ev), [])
+        taken = clocked("tensor", 0.8, 1.0, nvml=1.9, shape="m16n8k16", dtype="f16.f32")
+        off = record_card.clock_disagreements(record_card.clock_evidence([recording(1980, taken)]))
+        self.assertEqual(len(off), 1)
+        self.assertIn("the probe read 1.0 GHz, the card reported 1.9 GHz", off[0])
+        self.assertEqual(record_card.clock_evidence([recording(1980, clocked("tensor", 0.8, 1.0, shape="m16n8k16", dtype="f16.f32"))]), [])
+
     def test_each_row_its_points(self):
         out = record_card.merged(self.tables)
         by = {r["stream"]: r for r in out["rows"]}
@@ -135,7 +162,7 @@ class Points(unittest.TestCase):
         rates = facts.rates_from(out)
         tensor = rates.row("tensor", "m16n8k16", "f16.f32")
         #: at the mma test's 1.80 GHz the nearest two are 1.87 and 1.5: the faster, 0.8
-        self.assertEqual((tensor.rate_at(1.8), tensor.rate_at(1.0), tensor.rate), (0.8, 0.84, 0.84))
+        self.assertEqual((pricing.rate_at(rates, tensor, 1.8), pricing.rate_at(rates, tensor, 1.0), tensor.rate), (0.8, 0.84, 0.84))
         #: a fact that does not move with the clock is its value
         self.assertEqual(by["hbm.read"], {"stream": "hbm.read", "sms": 132, "rate": 3228.0})
         #: the costs are the highest lock's recording's; no lock is the card's
@@ -174,8 +201,10 @@ class Points(unittest.TestCase):
             {"warpgroups": 4, "chain": False, "clock_ghz": 1.2, "rate": 0.5},
             {"warpgroups": 4, "chain": False, "clock_ghz": 1.83, "rate": 0.5},
             {"warpgroups": 1, "chain": True, "rate": 0.22}]}])
-        row = facts.rates_from(out).row("tensor", "m64n8k16", "bf16.f32")
-        self.assertEqual((row.rate_at(1.0, {"chain": True}), row.rate_at(1.0, {"warpgroups": 4})), (0.22, 0.5))
+        rates = facts.rates_from(out)
+        row = rates.row("tensor", "m64n8k16", "bf16.f32")
+        self.assertEqual((pricing.rate_at(rates, row, 1.0, {"chain": True}), pricing.rate_at(rates, row, 1.0, {"warpgroups": 4})),
+                         (0.22, 0.5))
         with self.assertRaises(SystemExit) as e:
             record_card.merged([recording(1980, chain(0.22)), recording(1200, chain(0.2))])
         self.assertIn("timed at no clock and its rates differ", str(e.exception))

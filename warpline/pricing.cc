@@ -8,7 +8,7 @@ namespace p = warpline::pricing;
 extern "C" {
 
 //: the entry points' version: the Python binding refuses a library of another
-int warpline_pricing_version() { return 1; }
+int warpline_pricing_version() { return 2; }
 
 const char* warpline_pricing_stream_name(int s) { return p::stream_name(s); }
 const char* warpline_pricing_kind_name(int k) { return p::kind_name(k); }
@@ -17,6 +17,10 @@ int warpline_pricing_covers(int s, int k) { return p::stream_covers(s, k) ? 1 : 
 
 int warpline_pricing_prices(const p::Card* card, int r, const p::Usage* u, int sms) {
   return p::prices(*card, r, *u, sms) ? 1 : 0;
+}
+
+double warpline_pricing_rate_at(const p::Card* card, int r, double clock_ghz, p::Situation situation) {
+  return p::rate_at(*card, card->rows[r], clock_ghz, situation);
 }
 
 void warpline_pricing_speed(const p::Card* card, int r, double clock_ghz, p::Situation situation, p::Speed* out) {

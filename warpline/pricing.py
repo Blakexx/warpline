@@ -8,6 +8,7 @@ with on the host or the device, `warpline card-header`, `warpline_card_header` i
 - `price(rates, usages, sms, spread, clock_ghz)`: the usages (`Usage`: a kind of work, its key, its situation, its amount)
   priced on the rows measured on `sms` SMs, the work spread over `spread`: each row's cycles and nanoseconds, the binding
   row of every row, the SM's own and the device's, or the first usage refused (`Priced`).
+- `rate_at(rates, row, clock_ghz, situation)`: a row's own rate at a clock and a situation: the one selection of its points.
 - `speed(rates, row, clock_ghz, situation)`: a row's work a cycle an SM and a nanosecond an SM as it prices.
 - `schedule(rates, classes, sms, slots)`: the list scheduler's busiest SM (`Classed`: a CTA class's cycles, its peak on each
   row and its count).
@@ -23,7 +24,7 @@ from pathlib import Path
 from .facts import SCHEMA, Card, Point, Rate, Rates
 
 #: the entry points' version this binding reads (`warpline_pricing_version`)
-VERSION = 1
+VERSION = 2
 #: the library's file, beside this module (the build's `//:warpline/_pricing.so`)
 LIBRARY = Path(__file__).with_name("_pricing.so")
 #: a refusal's reason (`Refusal`)
@@ -35,7 +36,7 @@ class PricingError(ValueError):
 
 
 class _Situation(ctypes.Structure):
-    _fields_ = [("warpgroups", ctypes.c_int), ("chain", ctypes.c_int)]
+    _fields_ = [("warpgroups", ctypes.c_int), ("chain", ctypes.c_int), ("a_registers", ctypes.c_int)]
 
 
 class _Point(ctypes.Structure):
@@ -103,6 +104,8 @@ def library() -> ctypes.CDLL:
                            f"reads {VERSION}: build it from this checkout")
     for name in ("warpline_pricing_stream_name", "warpline_pricing_kind_name"):
         getattr(lib, name).restype = ctypes.c_char_p
+    lib.warpline_pricing_rate_at.restype = ctypes.c_double
+    lib.warpline_pricing_rate_at.argtypes = [ctypes.POINTER(_Card), ctypes.c_int, ctypes.c_double, _Situation]
     lib.warpline_pricing_speed.argtypes = [ctypes.POINTER(_Card), ctypes.c_int, ctypes.c_double, _Situation,
                                            ctypes.POINTER(_Speed)]
     lib.warpline_pricing_prices.argtypes = [ctypes.POINTER(_Card), ctypes.c_int, ctypes.POINTER(_Usage), ctypes.c_int]
@@ -139,10 +142,11 @@ def kinds() -> dict[str, int]:
 
 
 def _situation(given) -> _Situation:
-    """A situation (`(name, value)` pairs or a dict; a key not given, any) as the header's: warpgroups 0 and chain -1 where
-    not stated."""
+    """A situation (`(name, value)` pairs or a dict; a key not given, any) as the header's: warpgroups 0, chain and
+    a_registers -1 where not stated."""
     s = dict(given or ())
-    return _Situation(int(s.get("warpgroups", 0)), -1 if "chain" not in s else int(bool(s["chain"])))
+    flag = lambda k: -1 if k not in s else int(bool(s[k]))  # noqa: E731
+    return _Situation(int(s.get("warpgroups", 0)), flag("chain"), flag("a_registers"))
 
 
 def _text(v) -> bytes | None:
@@ -257,6 +261,20 @@ def prices(rates: Rates, row: Rate, usage: Usage, sms: int) -> bool:
     return bool(lib.warpline_pricing_prices(ctypes.byref(built.card), rates.rows.index(row), ctypes.byref(c), sms))
 
 
+def rate_at(rates: Rates, row: Rate, clock_ghz: float, situation=()) -> float:
+    """A row's own rate in its native unit at the SM clock in the declared situation (a key of the stream's `situated_by`
+    to its value; a key not declared, any value): of each of its situations the declared one matches, the faster of its two
+    points nearest the clock, and the fastest of those; 0 where no point matches it (a gap, never another situation's rate).
+    THE ONE IMPLEMENTATION of the selection (`warpline::pricing::rate_at`): readers of rates go through it. A key the
+    row's stream is not situated by is refused."""
+    unknown = sorted(set(dict(situation or ())) - set(SCHEMA.streams[row.stream].situated_by))
+    if unknown:
+        raise PricingError(f"rates: {row.label}: {', '.join(unknown)} is no situation of {row.stream} (its: "
+                           f"{', '.join(SCHEMA.streams[row.stream].situated_by) or 'the clock alone'})")
+    lib, built = library(), card_of(rates)
+    return lib.warpline_pricing_rate_at(ctypes.byref(built.card), rates.rows.index(row), float(clock_ghz), _situation(situation))
+
+
 def speed(rates: Rates, row: Rate, clock_ghz: float, situation=()) -> tuple[float, float]:
     """A row's work a cycle an SM and a nanosecond an SM as it prices, at the SM clock in the declared situation (0, 0 where
     no point matches it): `warpline::pricing::speed`."""
@@ -357,7 +375,7 @@ def header(given: Card | Rates, source: str) -> str:
         first = len(points)
         for p in r.points or (Point(r.rate),):
             s = _situation(p.situation)
-            points.append(f"{{{_cxx_double(p.rate)}, {_cxx_double(p.clock_ghz or 0.0)}, {{{s.warpgroups}, {s.chain}}}}}")
+            points.append(f"{{{_cxx_double(p.rate)}, {_cxx_double(p.clock_ghz or 0.0)}, {{{s.warpgroups}, {s.chain}, {s.a_registers}}}}}")
         shape, dtype = r.key if r.stream == "tensor" else (None, None)
         klass = r.key[0] if r.stream == "issue" and r.key else None
         footprint = r.key[0] if r.stream == "l2.shared" else 0

@@ -54,10 +54,11 @@ std::string sweep_text(const R& r, const char* value, bool device = false) {
   if (r.sweep.empty()) return "";
   std::string points;
   for (const Point& p : r.sweep) {
-    char head[200];
+    char head[260], nvml[64] = "";
+    if (p.nvml_mhz > 0) std::snprintf(nvml, sizeof nvml, ", \"nvml_sm_ghz\": %.4f", p.nvml_mhz / 1000.0);
     if (p.clock > 0)
-      std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g, \"clock_ghz\": %.4f, \"per_cycle\": %.6g",
-                    p.in_flight, value, p.value, p.clock, device ? p.value / (p.clock * p.sms) : p.value);
+      std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g, \"clock_ghz\": %.4f%s, \"per_cycle\": %.6g",
+                    p.in_flight, value, p.value, p.clock, nvml, device ? p.value / (p.clock * p.sms) : p.value);
     else
       std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g", p.in_flight, value, p.value);
     points += (points.empty() ? "" : ",\n    ") + std::string(head) + ", \"runs\": [" + runs_text(p.runs) + "]}";

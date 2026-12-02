@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from warpline import checkers, command, declare, facts, floor, manifest
+from warpline import checkers, command, declare, facts, floor, manifest, pricing
 
 #: the tests' card: an SM's own streams a cycle an SM, the device's a nanosecond on the row's SMs (HBM's read 128 bytes a
 #: nanosecond on 4 SMs: 16 a cycle an SM at 2 GHz, where the tests ask the floor)
@@ -177,8 +177,9 @@ class Floors(unittest.TestCase):
         rates = {**RATES, "rows": [{**r, "points": points} if r["stream"] == "tensor" else r
                                    for r in RATES["rows"] if not (r["stream"] == "tensor" and "rate" in r and False)]}
         rates["rows"] = [{k: v for k, v in r.items() if k != "rate"} if "points" in r else r for r in rates["rows"]]
-        row = facts.load_rates(json.dumps(rates)).row("tensor", "m16n8k16", "f16.f32")
-        self.assertEqual((row.rate, row.rate_at(0.5), row.rate_at(1.4), row.rate_at(1.9)), (0.8, 0.8, 0.8, 0.6))
+        rates_of = facts.load_rates(json.dumps(rates))
+        row = rates_of.row("tensor", "m16n8k16", "f16.f32")
+        self.assertEqual((row.rate, *(pricing.rate_at(rates_of, row, c) for c in (0.5, 1.4, 1.9))), (0.8, 0.8, 0.8, 0.6))
         self.assertEqual(row.boundaries(), (1.5,))               # below 1.5 the nearest two are 1.0 and 1.5, above 1.5 and 2.0
         r = result(None, rates, clock=1.8)
         #: the MMA set's tensor 4000 MMAs over 4 SMs: 1250 cycles at 0.8 a cycle below 1.5 GHz, 1666.7 at 0.6 above

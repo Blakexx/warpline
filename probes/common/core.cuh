@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "nvml.cuh"
 #include "warpline/sink.cuh"
 
 namespace probes {
@@ -103,11 +104,13 @@ __global__ void fill(uint4* table, uint64_t count) {
 
 //: a count of the work in flight a sweep measured at: its value (a rate in its canonical unit, or a cost's cycles), its
 //: launch's clock, the SMs it ran on, every run's
+//: and the SM clock NVML reported while its launches ran (`nvml_mhz`, MHz; 0: none)
 struct Point {
   int in_flight = 0;
   double value = 0, clock = 0;
   std::vector<double> runs;
   int sms = 0;
+  double nvml_mhz = 0;
 };
 
 //: whether a stream is the DEVICE's (HBM's and the L2's, the facts' schema's scopes): its
@@ -122,6 +125,9 @@ struct Row {
   std::string stream, extra, probe, check;
   int sms = 0;
   double rate = 0, clock = 0;
+  //: the card's own reported SM clock (NVML's, the mean of its readings, MHz) while the timed launches ran, beside the probe's
+  //: `clock` (docs/specs/probes/clocks.md#light-load); 0 where NVML gave none
+  double nvml_mhz = 0;
   std::vector<double> runs;
   bool ok = false;
   int in_flight = 0;
@@ -129,6 +135,7 @@ struct Row {
   std::vector<Point> sweep;
   double clock_of() const { return clock; }
   int sms_of() const { return sms; }
+  double nvml_of() const { return nvml_mhz; }
 };
 
 //: a cost: one operation's cycles, the least of kRepeats measurements (what the operation takes at least), every one's
@@ -144,6 +151,7 @@ struct Cost {
   //: a cost's cycles are its SM's own: no clock is written beside it
   double clock_of() const { return 0; }
   int sms_of() const { return 0; }
+  double nvml_of() const { return 0; }
 };
 
 //: a fact the card states of itself (a runtime attribute): its value and what read it
@@ -182,6 +190,12 @@ inline std::pair<double, double> rate_of(const Device& d, int ctas, double work)
   return {work / (ctas * static_cast<double>(t1 - t0) * clock), clock};
 }
 
+//: the one sampler of the card's own SM clock a program shares (device 0: the program measures the current device)
+inline NvmlClock& nvml_clock() {
+  static NvmlClock card(0);
+  return card;
+}
+
 //: THE TIMED LAUNCH: kRepeats launches after a warm-up: the best rate in the stream's canonical unit (a device's stream's
 //: work a nanosecond, the launch's CTAs at once: its rate a cycle an SM x its clock x its CTAs), every run's, the clock of
 //: the best; `check()` after the last
@@ -190,6 +204,8 @@ Row measure(const Device& d, int ctas, double work, Row row, Launch launch, Chec
   const bool device = device_scope(row.stream);
   launch();
   CK(cudaDeviceSynchronize());
+  NvmlClock& card = nvml_clock();
+  card.start();
   for (int i = 0; i < kRepeats; ++i) {
     launch();
     CK(cudaDeviceSynchronize());
@@ -202,6 +218,7 @@ Row measure(const Device& d, int ctas, double work, Row row, Launch launch, Chec
       row.clock = clock;
     }
   }
+  row.nvml_mhz = card.stop();
   row.sms = ctas;
   row.check = check();
   row.ok = row.check.rfind("exact", 0) == 0;
@@ -237,10 +254,10 @@ void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool h
   const auto score = [&](const R& r) { return (r.*value) * (in_time ? r.clock_of() : 1.0); };
   for (const auto& r : each) {
     if (!r) continue;
-    points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs, r->sms_of()});
+    points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs, r->sms_of(), r->nvml_of()});
     std::vector<double> runs;
     for (double x : r->runs) runs.push_back(x * (in_time ? r->clock_of() : 1.0));
-    timed.push_back({r->in_flight, score(*r), r->clock_of(), runs, r->sms_of()});
+    timed.push_back({r->in_flight, score(*r), r->clock_of(), runs, r->sms_of(), r->nvml_of()});
     if (!r->ok && !failed) failed = &*r;
     if (!best || (higher ? score(*r) > score(*best) : score(*r) < score(*best))) best = &*r;
   }
@@ -288,7 +305,7 @@ std::optional<Row> chained(Each each) {
   std::optional<Row> r = each(std::integral_constant<int, 1>{});
   if (!r) return std::nullopt;
   r->in_flight = 1;
-  r->sweep = {Point{1, r->rate, r->clock, r->runs, r->sms}};
+  r->sweep = {Point{1, r->rate, r->clock, r->runs, r->sms, r->nvml_mhz}};
   r->plateau = true;
   return r;
 }

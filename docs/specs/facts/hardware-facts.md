@@ -113,8 +113,8 @@ quantities of work it covers and its scope. A FACT THAT DEPENDS ON ITS SITUATION
 ([the floor's points by situation](../floor/floor.md#points-by-situation)): a row holds `points`, each a `rate` in its
 SITUATION: the SM clock its launches actually ran at (`clock_ghz`, which a card under load may hold below its lock; absent
 where the rate holds at every clock) and the stream's other situation keys it states (the schema's `situations`, a stream's
-`situated_by`: a tensor row's `warpgroups`, the warpgroups of an SM issuing it at once, and `chain`, whether each warp's
-steps form a dependent chain); nothing else: no lock, count or runs. Its rate at a declared situation (`Rate.rate_at`) is,
+`situated_by`: a tensor row's `warpgroups`, the warpgroups of an SM issuing it at once, `chain`, whether each warp's
+steps form a dependent chain, and `a_registers`, whether its A operand comes from registers); nothing else: no lock, count or runs. Its rate at a declared situation (read by the pricing primitive, `warpline.pricing.rate_at`; the facts hold the data and select nothing) is,
 of each of its situations the declared one matches (a key a point does not state matches any value, a key not declared
 any point), the faster of its two points nearest the clock (read at that clock in their native unit, the larger), and the
 fastest of those, so a floor stays a lower bound; a situation no point matches is refused (a gap, never another's rate).
@@ -160,7 +160,7 @@ h100 = facts.card("h100-80gb-hbm3")                 # by slug, or by the device'
 h100["sm_count"], h100["warp_size"]                 # the card's own fact, its architecture's
 facts.rates_of("h100-80gb-hbm3")                    # a shipped card's rates; or a file: a rates table, or a card's file
 facts.rates_of("h100-80gb-hbm3").row("hbm.read").rate                         # a stream's row on the table's SMs
-facts.rates_of("h100-80gb-hbm3").row("tensor", "m64n8k16", "bf16.f32").rate_at(1.8, {"warpgroups": 1, "chain": True})  # at a situation
+pricing.rate_at(rates, rates.row("tensor", "m64n8k16", "bf16.f32"), 1.8, {"warpgroups": 1, "chain": True})  # at a situation (warpline.pricing, rates = facts.rates_of("h100-80gb-hbm3"))
 facts.rates_of("card.rates.json").cost("shared.port", "cp.async.cg")          # a cost by its name and key, where a table states it
 facts.common("regs_per_thread")                     # 255: a fact every shipped architecture states alike
 ```
