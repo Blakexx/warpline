@@ -7,7 +7,7 @@
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "28425fea810f41d6", "target": "docs/specs/checker/profile.md#the-exports-ncupy"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/floor/floor.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "f20ccf24beb4587c", "target": "docs/specs/floor/floor.md#the-bound-and-the-idle-check"}
-{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "d223d3cce1ea8a50", "target": "docs/specs/floor/floor.md#the-counters"}
+{"pinned_at": "68506324abfb", "reviewed": true, "sha256": "fd37d6e8de08243a", "target": "docs/specs/floor/floor.md#the-counters"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "03c40c88d5ba463e", "target": "docs/specs/floor/floor.md#the-twin-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/platform/modules.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
