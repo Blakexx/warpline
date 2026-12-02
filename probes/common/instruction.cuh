@@ -1,8 +1,9 @@
 // probes/common/instruction.cuh -- THE TIMED INSTRUCTION LOOPS (docs/specs/floor/floor.md#the-probes): a CTA an SM, 16 warps, each a
 // loop of independent instructions whose count a trip is a constant the SASS check holds, the count of independent ones
-// swept. `mma_rate`: the warp-level MMA (`mma.sync` m16n8k16, f16 into f32), ACC accumulators a warp. `issue_rate`: the
-// issue of a mix of two pipes (every warp instruction priced), or of the float pipe alone (`issue.float`), CHAINS chains a
-// pipe a thread.
+// swept. `mma_rate`: the warp-level MMA (`mma.sync` m16n8k16, f16 into f32) in each SITUATION (docs/specs/floor/floor.md#points-by-situation):
+// 4, 8, 12 or 16 warps a CTA (1 to 4 warpgroups' warps issuing at once), each ACC independent accumulators (swept) or one
+// dependent chain (ACC 1). `issue_rate`: the issue of a mix of two pipes (every warp instruction priced), or of the float
+// pipe alone (`issue.float`), CHAINS chains a pipe a thread.
 #pragma once
 #include <string_view>
 
@@ -108,32 +109,49 @@ __global__ void __launch_bounds__(kThreads, 1) issue_float(int iters, float* out
 //: the fragments: A's f16 pairs all 1.0, B's all 2^-8
 constexpr Fragments kOnes{{0x3C003C00u, 0x3C003C00u, 0x3C003C00u, 0x3C003C00u}, {0x1C001C00u, 0x1C001C00u}};
 
-//: TENSOR: m16n8k16, f16 in, f32 accumulated, swept over the accumulators a warp
+//: TENSOR: m16n8k16, f16 in, f32 accumulated, at `W` warpgroups' warps a CTA (4W warps), ACC accumulators a warp: the
+//: timed launch of `mma_loop<ACC>`, its rate an MMA warp instruction a cycle an SM, its row the situation's
+template <int ACC>
+std::optional<Row> mma_situated(Device& d, std::string_view fact, const Fragments* ones, int W) {
+  const int S = d.sms, threads = W * 128;
+  constexpr int iters = kMmaAll / ACC;
+  const bool chain = ACC == 1;
+  return measure(d, S, static_cast<double>(ACC) * iters * (threads / 32) * S,
+                 {std::string(fact), ", \"shape\": \"m16n8k16\", \"dtype\": \"f16.f32\", \"warpgroups\": " +
+                                         std::to_string(W) + ", \"chain\": " + (chain ? "true" : "false"),
+                  "mma.sync m16n8k16 f16 into f32: " +
+                      (chain ? std::string("one accumulator a warp, each MMA into the one before it")
+                             : std::to_string(ACC) + " independent accumulators a warp") +
+                      ", " + std::to_string(threads / 32) + " warps a CTA, the fragments read once, before the loop",
+                  ""},
+                 [&] { mma_loop<ACC><<<S, threads>>>(iters, ones, d.outf, d.spans); },
+                 [&] {
+                   std::vector<float> got(S * kThreads * ACC * 4);
+                   CK(cudaMemcpy(got.data(), d.outf, got.size() * 4, cudaMemcpyDeviceToHost));
+                   long long wrong = 0, checked = 0;
+                   for (size_t i = 0; i < got.size(); ++i) {
+                     if (static_cast<int>(i / (ACC * 4) % kThreads) >= threads) continue;
+                     wrong += got[i] != iters / 16.0f;
+                     ++checked;
+                   }
+                   return counted(wrong, checked, "accumulators");
+                 });
+}
+
+//: TENSOR: m16n8k16 at each situation: 1 to 4 warpgroups' warps a CTA, each swept over its independent accumulators a warp
+//: (`chain` false) and a dependent chain (`chain` true, one accumulator a warp)
 inline void mma_rate_run(Device& d, std::string_view fact, const Measure&) {
-  const int S = d.sms;
   static Fragments* ones = nullptr;
   if (!ones) {
     CK(cudaMalloc(&ones, sizeof(Fragments)));
     CK(cudaMemcpy(ones, &kOnes, sizeof(Fragments), cudaMemcpyHostToDevice));
   }
-  std::optional<Row> row = sweep<2, 4, 8, 16, 24>([&](auto n) -> std::optional<Row> {
-    constexpr int A = decltype(n)::value;
-    constexpr int iters = kMmaAll / A;
-    return measure(d, S, static_cast<double>(A) * iters * (kThreads / 32) * S,
-                   {std::string(fact), ", \"shape\": \"m16n8k16\", \"dtype\": \"f16.f32\", \"warpgroups\": 4, \"chain\": false",
-                    "mma.sync m16n8k16 f16 into f32: " + std::to_string(A) +
-                        " independent accumulators a warp, 16 warps a CTA, the fragments read once, before the loop",
-                    ""},
-                   [&] { mma_loop<A><<<S, kThreads>>>(iters, ones, d.outf, d.spans); },
-                   [&] {
-                     std::vector<float> got(S * kThreads * A * 4);
-                     CK(cudaMemcpy(got.data(), d.outf, got.size() * 4, cudaMemcpyDeviceToHost));
-                     long long wrong = 0;
-                     for (float v : got) wrong += v != iters / 16.0f;
-                     return counted(wrong, static_cast<long long>(got.size()), "accumulators");
-                   });
-  });
-  if (row) d.rows.push_back(*row);
+  for (int W = 1; W <= 4; ++W) {
+    std::optional<Row> row = sweep<2, 4, 8, 16, 24>([&](auto n) { return mma_situated<decltype(n)::value>(d, fact, ones, W); });
+    if (row) d.rows.push_back(*row);
+    row = chained([&](auto n) { return mma_situated<decltype(n)::value>(d, fact, ones, W); });
+    if (row) d.rows.push_back(*row);
+  }
 }
 
 //: the warp-level MMA's rate, m16n8k16 f16 into f32 (a `tensor` row)

@@ -6,7 +6,7 @@
 //
 //   constexpr probes::Answer kSm90a[] = {
 //       {"hbm.read", probes::global_stream(probes::Global::read)},
-//       {"tensor", probes::mma_rate(), probes::wgmma_rate()},
+//       {"tensor", probes::mma_rate(), probes::wgmma_rate(8), probes::wgmma_rate(64)},
 //       {"regs_per_thread", probes::not_measurable("no runtime attribute states it ...")},
 //       ...};
 #pragma once

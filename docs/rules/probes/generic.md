@@ -13,7 +13,7 @@ own target.
 ## Good
 
 ```
-{"tensor", mma_rate(), wgmma_rate()}, {"shared", not_measurable("no primitive measures a mix of shared-memory loads and stores yet: ...")}
+{"tensor", mma_rate(), wgmma_rate(8), wgmma_rate(16), wgmma_rate(32), wgmma_rate(64)}, {"shared", not_measurable("no primitive measures a mix of shared-memory loads and stores yet: ...")}
 ```
 
 ## Bad

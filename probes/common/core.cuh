@@ -40,6 +40,8 @@
 namespace probes {
 
 constexpr int kThreads = 512, kRepeats = 5;
+//: THE FLOATS A THREAD WRITES at most: the tensor loop's 24 accumulators of 4 (`mma_loop<24>`)
+constexpr int kOutFloats = 96;
 //: THE PLATEAU: a sweep's largest count of the work in flight gained no more than this over the count before it (its worst
 //: run over the other's best run)
 constexpr double kPlateau = 0.01;
@@ -151,7 +153,7 @@ struct Fact {
 };
 
 //: THE CARD a program runs on, the buffers its primitives share (the 1 GiB source table, filled with `word_of`'s words, and a
-//: destination as large; a word a thread of every CTA; 64 floats and 16 words a thread), and what the run writes
+//: destination as large; a word a thread of every CTA; `kOutFloats` floats and 16 words a thread), and what the run writes
 struct Device {
   int sms = 0, l2 = 0;
   std::string name, measured_by;
@@ -276,6 +278,19 @@ std::optional<Row> sweep(Each each) {
     std::fprintf(stderr, "%s%s: the sweep of the work in flight did not reach its plateau (best at %d of the largest %d)\n",
                  out.stream.c_str(), out.extra.c_str(), out.in_flight, out.sweep.back().in_flight);
   return out;
+}
+
+//: A CHAIN'S ROW: `each(std::integral_constant<int, 1>{})` the timed launch of a primitive whose steps form one dependent
+//: chain a warp (a warpgroup): one step in flight, nothing to sweep, so its one count is its plateau; the count written as
+//: its sweep, the clock its launch ran at its evidence
+template <class Each>
+std::optional<Row> chained(Each each) {
+  std::optional<Row> r = each(std::integral_constant<int, 1>{});
+  if (!r) return std::nullopt;
+  r->in_flight = 1;
+  r->sweep = {Point{1, r->rate, r->clock, r->runs, r->sms}};
+  r->plateau = true;
+  return r;
 }
 
 //: THE SWEEP of a cost of a rate: as a row's, the least N's cycles taken

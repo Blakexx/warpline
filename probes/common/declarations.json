@@ -49,6 +49,8 @@
    "reason": "TRIP 3: 3 16-byte stores a thread a trip, none dropped"},
   {"kernel": "^void probes::shared_write<\\(int\\)6>\\(", "check": "bound", "figure": "loops/(shared\\.cuh/1|loop 1)/class/shared_store", "exactly": 6,
    "reason": "TRIP 6: 6 16-byte stores a thread a trip, none dropped"},
+  {"kernel": "^void probes::mma_loop<\\(int\\)1>\\(", "check": "bound", "figure": "loops/(instruction\\.cuh/1|loop 1)/class/tensor", "exactly": 1,
+   "reason": "ACC 1: one m16n8k16 MMA a warp a trip, each into the accumulator the one before it wrote: a dependent chain"},
   {"kernel": "^void probes::mma_loop<\\(int\\)2>\\(", "check": "bound", "figure": "loops/(instruction\\.cuh/1|loop 1)/class/tensor", "exactly": 2,
    "reason": "ACC 2: 2 m16n8k16 MMAs a warp a trip"},
   {"kernel": "^void probes::mma_loop<\\(int\\)4>\\(", "check": "bound", "figure": "loops/(instruction\\.cuh/1|loop 1)/class/tensor", "exactly": 4,

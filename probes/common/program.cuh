@@ -156,7 +156,7 @@ int run(int argc, char** argv, Program program) {
   CK(cudaMalloc(&d.src, kUnits * 16));
   CK(cudaMalloc(&d.dst, kUnits * 16));
   CK(cudaMalloc(&d.sums, S * kThreads * 4));
-  CK(cudaMalloc(&d.outf, S * kThreads * 64 * 4));
+  CK(cudaMalloc(&d.outf, S * kThreads * kOutFloats * 4));
   CK(cudaMalloc(&d.outi, S * kThreads * 16 * 4));
   fill<<<S * 4, 256>>>(d.src, kUnits);
   CK(cudaDeviceSynchronize());
