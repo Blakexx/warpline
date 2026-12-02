@@ -159,6 +159,8 @@ def warpline_check_actions(ctx, name, binary = None, declarations = None, arch =
         run.add("manifest")
         run.add(unit)
         run.add("-o", manifest)
+        if binaries:
+            run.add("--allow-empty")
         if arch:
             run.add("--arch", arch)
         if toolkit:

@@ -46,7 +46,8 @@ def _ledger(a) -> list[notices.Row]:
 def kernels(a) -> dict[str, model.Kernel]:
     """The kernels of the binary (or fixture) `a.record`, with source lines where `a.lines` (or a fixture's `.lines`) is given."""
     lines = getattr(a, "lines", None)
-    return runner.kernels_of_files(a.record, lines) if a.fixture else runner.kernels_of(a.record, a.arch, a.toolkit, lines)
+    return (runner.kernels_of_files(a.record, lines) if a.fixture
+            else runner.kernels_of(a.record, a.arch, a.toolkit, lines, allow_empty=getattr(a, "allow_empty", False)))
 
 
 def collect_manifest(a, ledger: list[notices.Row]) -> formats.Manifest:
@@ -226,6 +227,8 @@ def register(sub) -> None:
     fa.add_argument("--notices", metavar="LOG", action="append",
                     help="the build's messages, counted under the notice ledger's rules; repeat for a log a compile")
     fa.add_argument("--ledger", metavar="FILE", help="the project's notice ledger (JSON), over the module's base ledger")
+    fa.add_argument("--allow-empty", action="store_true", help="a binary with no kernel is an empty manifest, not an error (a unit of a "
+                    "program that holds none; `merge-manifests` refuses a program with none)")
     fa.add_argument("--fixture", action="store_true", help="the argument is the stem of saved tool outputs")
     fa.add_argument("--arch", help="the binary's architecture to read (sm_90a)")
     fa.add_argument("--toolkit", metavar="DIR", help="the CUDA toolkit's root (default: CUDA_HOME, then PATH)")
