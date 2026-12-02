@@ -9,6 +9,10 @@
 //   global.reduce v2 spread      4, 8, 16, still falling at 16: no plateau
 //   shared.write                 2, 4, 8 to a register limit, still rising at 8: no plateau, written at its limit (valid)
 //   issue.float                  2, 4, 8; the count of 2 read by a cycle counter at 0.56 of the card's clock: its clock the card's, the counter's beside it
+//   hbm.write                    2, 4, 8, 16 flat within noise, 8 below 4 and 16 above it by less than 4's runs reach: a plateau (the largest is
+//                                judged against every smaller count, not only the one before it)
+//   issue.int                    2, 4, 8 at one rate a cycle (0.125) but clocks 1.77, 1.725, 1.80 (a throttle): a plateau in the rate a cycle
+//   issue.rise                   2, 4, 8 rising in the rate a cycle (0.3, 0.4, 0.5) at those clocks, to a register limit: no plateau, valid at its limit
 //   measures: hbm.scatter 16 B at grain 32, 4, 8, 16, best at 4 (a plateau); l2.atomic atom 32 lanes, 1 counter, 66 SMs, 2, 4, 8, best at 4 (a plateau)
 //
 //   table_test.bin OUT.json
@@ -97,6 +101,22 @@ int main(int argc, char** argv) {
     if (decltype(n)::value == 2) return light("issue.float", 0.84, 1.9 * 0.56);
     return row("issue.float", "", 0.47, 0.001);
   }));
+  d.rows.push_back(*sweep<2, 4, 8, 16>([&](auto n) -> std::optional<Row> {
+    constexpr int N = decltype(n)::value;
+    return row("hbm.write", "", N == 2 ? 10.0 : N == 4 ? 10.1 : N == 8 ? 9.9 : 10.11, 0.003);
+  }));
+  const auto throttled = [&](std::string stream, double v2, double v4, double v8, auto sweeping) {
+    return *sweeping([&](auto n) -> std::optional<Row> {
+      constexpr int N = decltype(n)::value;
+      Row r = row(stream, "", rate(n, v2, v4, v8), 0.0005);
+      r.clock = N == 2 ? 1.77 : N == 4 ? 1.725 : 1.80;
+      r.nvml_mhz = r.clock * 1000;  // the card throttled: its own clock says so too
+      return r;
+    });
+  };
+  d.rows.push_back(throttled("issue.int", 0.125, 0.125, 0.125, [](auto each) { return sweep<2, 4, 8>(each); }));
+  //: (to a register limit, so the table has no invalid row beside the three the tests name)
+  d.rows.push_back(throttled("issue.rise", 0.3, 0.4, 0.5, [](auto each) { return sweep_to_limit<2, 4, 8>(each); }));
   d.facts.push_back({"sm_count", "made up", 132});
   return write_table(argv[1], d, "0123456789abcdef", "probes/record/table_test.cu");
 }

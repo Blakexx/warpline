@@ -45,7 +45,7 @@ class Written(unittest.TestCase):
         rates = facts.rates_from(self.table)
         self.assertEqual([r.label for r in rates.rows],
                          ["hbm.read", "l2.shared@131072", "tensor m16n8k16 f16.f32", "issue", "shared.read",
-                          "shared.write", "issue.float"])
+                          "shared.write", "issue.float", "hbm.write", "issue.int", "issue.rise"])
         self.assertEqual(rates.row("hbm.read").rate, 12.0)
         self.assertEqual(rates.cost("global.reduce", "red.global.add.v2.f32", "spread").cycles, 11.5)
 
@@ -64,6 +64,9 @@ class Written(unittest.TestCase):
         by = {r["stream"]: r for r in self.table["rows"]}
         for r in self.table["rows"]:
             for p in r["sweep"]:
+                if r["stream"] in ("issue.int", "issue.rise"):  # the throttled sweeps: the card's own clock moved with the probe's
+                    self.assertEqual(p["clock_ghz"], p["nvml_sm_ghz"], (r["stream"], p))
+                    continue
                 self.assertEqual((p["clock_ghz"], p["nvml_sm_ghz"]), (1.9, 1.9), (r["stream"], p))
                 self.assertEqual(p.get("counter_ghz"), 1.064 if r["stream"] == "issue.float" and p["in_flight"] == 2 else None)
 
@@ -93,6 +96,9 @@ class Written(unittest.TestCase):
         self.assertEqual((by["l2.shared"]["in_flight"], by["l2.shared"]["plateau"]), (4, True))
         self.assertEqual((by["tensor"]["in_flight"], by["tensor"]["plateau"]), (8, False))
         self.assertEqual((by["issue"]["in_flight"], by["issue"]["plateau"]), (8, True))
+        self.assertEqual((by["hbm.write"]["in_flight"], by["hbm.write"]["plateau"]), (16, True))
+        #: counts whose clocks differ by a throttle are judged in the rate a cycle too: flat there is a plateau, rising is not
+        self.assertEqual((by["issue.int"]["plateau"], by["issue.rise"]["plateau"]), (True, False))
         self.assertEqual(by["tensor"]["runs"], by["tensor"]["sweep"][-1]["runs"])
         #: each count's clock evidence: the SM clock its launch ran at and its rate a cycle an SM there (a device's stream's
         #: rate a nanosecond over its clock and its SMs)
@@ -105,7 +111,8 @@ class Written(unittest.TestCase):
     def test_the_recording_states_each_output_valid_or_why_not(self):
         self.assertEqual([(r["stream"], r["valid"]) for r in self.table["rows"]],
                          [("hbm.read", True), ("l2.shared", True), ("tensor", False), ("issue", True), ("shared.read", False),
-                          ("shared.write", True), ("issue.float", True)])
+                          ("shared.write", True), ("issue.float", True), ("hbm.write", True), ("issue.int", True),
+                          ("issue.rise", True)])
         self.assertEqual(self.table["rows"][2]["invalid"], "the sweep of the work in flight reached no plateau")
         self.assertEqual((self.table["costs"][0]["valid"], self.table["costs"][0]["invalid"]),
                          (False, "the sweep of the work in flight reached no plateau"))

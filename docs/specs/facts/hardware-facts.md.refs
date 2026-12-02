@@ -4,7 +4,7 @@
 {"pinned_at": "58eb354fa908", "reviewed": true, "sha256": "2d3c372a9ddeaed5", "target": "docs/specs/floor/floor.md#points-by-situation"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "e1771257858b5352", "target": "docs/specs/floor/floor.md#the-floors-tests"}
 {"pinned_at": "68506324abfb", "reviewed": true, "sha256": "734f98f456f4a577", "target": "docs/specs/floor/floor.md#the-pricing-primitive"}
-{"pinned_at": "900861c25323", "reviewed": true, "sha256": "eeb66cc845179d18", "target": "docs/specs/floor/floor.md#the-probes"}
+{"pinned_at": "64aba6a865c8", "reviewed": true, "sha256": "4f3878c8061a2033", "target": "docs/specs/floor/floor.md#the-probes"}
 {"pinned_at": "68506324abfb", "reviewed": true, "sha256": "50b93b0a39c2732b", "target": "docs/specs/floor/floor.md#the-rates-warpline-rates2"}
 {"pinned_at": "9530121f5025", "reviewed": true, "sha256": "f69b1efe01cea457", "target": "docs/specs/floor/floor.md#the-work-warpline-work1"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes"}

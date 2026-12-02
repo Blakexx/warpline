@@ -16,7 +16,8 @@
 // the best in time (an SM's own stream's rate a cycle x the clock its launch ran at: a count whose warps idle reads a cycle
 // counter that undercounts, a clock below the lock, so its rate a cycle alone flatters it).
 // It reached its PLATEAU (`plateau`) where the best count is below the sweep's largest, or the largest's worst run is
-// within kPlateau of the best run of the count before it; a card's recording refuses a row that did not (the hardware's
+// within kPlateau of the best run of any smaller count (an SM's own sweep whose counts' clocks differ by a throttle, in the
+// rate a cycle too, `clocks_agree`); a card's recording refuses a row that did not (the hardware's
 // peak is above it). A row is so the most the hardware did over the work in flight and the repeats: a kernel that reaches
 // more refutes it. A COST is in cycles of the SM's own counter, the least of kRepeats measurements after a warm-up (what the operation takes at
 // least); a cost of a rate (`global.reduce`) is swept as a row is, its least count taken. Every launch's result is checked
@@ -54,6 +55,8 @@ constexpr double kPlateau = 0.01;
 //: nanosecond over NVML's clock (docs/specs/probes/clocks.md#light-load). A heavy launch under a power cap reads within a few
 //: percent of the card's, and keeps its own reading
 constexpr double kUndercount = 0.8;
+//: the counts of a sweep whose clocks are within this of the fastest's ran at one clock but for a throttle (`clocks_agree`)
+constexpr double kThrottle = 0.9;
 //: the tables: 1 GiB each (2^26 units of 16 bytes)
 constexpr uint64_t kUnits = 1ull << 26;
 
@@ -272,18 +275,33 @@ Row measure(const Device& d, int ctas, double work, Row row, Launch launch, Chec
 }
 
 //: THE PLATEAU of a sweep's points (in the order of their counts, rising): the best (`higher`: the largest value, else the
-//: least) is below the largest count, or the largest count's worst run is within kPlateau of the best run of the count
-//: before it (a gain the runs' own noise holds is no rise)
+//: least) is below the largest count, or the largest count's worst run is within kPlateau of the best run of any smaller
+//: count (a gain the runs' own noise holds is no rise)
 inline bool plateau_of(const std::vector<Point>& p, bool higher) {
   if (p.size() < 2) return false;
   size_t best = 0;
   for (size_t i = 1; i < p.size(); ++i)
     if (higher ? p[i].value > p[best].value : p[i].value < p[best].value) best = i;
   if (best + 1 < p.size()) return true;
-  const std::vector<double>&last = p.back().runs, &before = p[p.size() - 2].runs;
-  if (higher)
-    return *std::min_element(last.begin(), last.end()) <= *std::max_element(before.begin(), before.end()) * (1 + kPlateau);
-  return *std::max_element(last.begin(), last.end()) >= *std::min_element(before.begin(), before.end()) * (1 - kPlateau);
+  //: the best run of ANY smaller count (a flat curve's noise is no ordered rise: the count before the largest may sit below
+  //: its neighbours)
+  const std::vector<double>& last = p.back().runs;
+  double before = higher ? 0 : 1e300;
+  for (size_t i = 0; i + 1 < p.size(); ++i)
+    for (double x : p[i].runs) before = higher ? std::max(before, x) : std::min(before, x);
+  if (higher) return *std::min_element(last.begin(), last.end()) <= before * (1 + kPlateau);
+  return *std::max_element(last.begin(), last.end()) >= before * (1 - kPlateau);
+}
+
+//: whether a sweep's counts ran at clocks within kThrottle of the fastest's: the card's clock moved between them (a power
+//: throttle: heavy tensor rows ran 1.71 to 1.80 GHz at one lock), which the work in time follows and the work in flight does not
+inline bool clocks_agree(const std::vector<Point>& p) {
+  double lo = 1e300, hi = 0;
+  for (const Point& x : p) {
+    lo = std::min(lo, x.clock);
+    hi = std::max(hi, x.clock);
+  }
+  return hi > 0 && lo >= kThrottle * hi;
 }
 
 //: a swept result's every count, which it takes and whether it plateaued; a count whose check failed fails the result,
@@ -309,7 +327,9 @@ void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool h
   if (!best) return;
   out = *best;
   out.sweep = points;
-  out.plateau = plateau_of(timed, higher);
+  //: an SM's own stream's plateau is judged in time (the work a nanosecond); where its counts' clocks differ by a throttle the
+  //: rate a cycle, which the clock cannot move, judges it as well (a rate a cycle that no count raises is the pipe's)
+  out.plateau = plateau_of(timed, higher) || (in_time && clocks_agree(points) && plateau_of(points, higher));
   if (failed) {
     out.ok = false;
     out.check = failed->check;

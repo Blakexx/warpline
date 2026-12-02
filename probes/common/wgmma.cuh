@@ -271,7 +271,7 @@ __global__ void __launch_bounds__(kThreads, 1) wgmma_chain(int iters, float* out
 //: steps' fragments (4 each) read from global memory once before the loop: a constant the assembler copies into each
 //: step's registers every trip, six instructions beside a step (the warp-level MMA's lesson, `instruction.cuh`)
 constexpr uint32_t kBf16Ones = 0x3F803F80u;
-constexpr int kAWords = 8 * 4;
+constexpr int kAWords = 16 * 4;
 
 //: the fragments' words on the device, once
 inline const uint32_t* a_words_on_device() {
@@ -441,7 +441,7 @@ std::string wgmma_check(const Device& d, int threads, int per, T want) {
 template <int N, bool AREG, bool U8 = false>
 std::optional<Row> wgmma_independent(Device& d, std::string_view fact, int W) {
   const int S = d.sms, threads = W * kWarpgroup;
-  return sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+  const auto each = [&](auto n) -> std::optional<Row> {
     constexpr int T = decltype(n)::value;
     constexpr int iters = kWgmmaAll / T;
     return measure(d, S, static_cast<double>(T) * iters * (threads / 32) * S,
@@ -463,7 +463,11 @@ std::optional<Row> wgmma_independent(Device& d, std::string_view fact, int W) {
                      if constexpr (U8) return wgmma_check<int>(d, threads, N, 32 * iters * (T / 2));
                      else return wgmma_check(d, threads, N, 16.0f * iters * (T / 2));
                    });
-  });
+  };
+  //: A from registers at N up to 32: 16 steps too (a step's fragment is 4 registers: 64, beside the accumulators N, in the 128 a
+  //: thread of 512 holds), where the 4 or 8 steps' rate is still rising (m64n24k16's, 8 over 4 by 4%)
+  if constexpr (AREG && N <= 32) return sweep<2, 4, 8, 16>(each);
+  else return sweep<2, 4, 8>(each);
 }
 
 //: a chain kernel's launch: the register-A form is given the fragments' words
