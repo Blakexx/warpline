@@ -11,7 +11,8 @@
 
 namespace probes {
 
-//: a tensor trip: ACC independent m16n8k16 MMAs a warp, ACC swept over 2, 4, 8 and 16, every warp's MMAs 2^20 in all
+//: a tensor trip: ACC independent m16n8k16 MMAs a warp, ACC swept over 2, 4, 8, 16 and 24 (24 the most 16 warps' 128 registers hold: 28 fits, 32 spills; a trip's loop
+//: instructions cost the pipe less the more MMAs it holds), every warp's MMAs 2^20 in all (a trip of 24 the 2^20 floored)
 constexpr int kMmaAll = 1 << 20;
 //: an issue trip: CHAINS chains a pipe a thread, 8 rounds: 16 x CHAINS warp instructions (8 x CHAINS FFMA and as many
 //: LOP3) and the loop's own 3 (counter, compare, branch), CHAINS swept over 2, 4 and 8 (sm_80's assembler leaves a larger
@@ -115,7 +116,7 @@ inline void mma_rate_run(Device& d, std::string_view fact, const Measure&) {
     CK(cudaMalloc(&ones, sizeof(Fragments)));
     CK(cudaMemcpy(ones, &kOnes, sizeof(Fragments), cudaMemcpyHostToDevice));
   }
-  std::optional<Row> row = sweep<2, 4, 8, 16>([&](auto n) -> std::optional<Row> {
+  std::optional<Row> row = sweep<2, 4, 8, 16, 24>([&](auto n) -> std::optional<Row> {
     constexpr int A = decltype(n)::value;
     constexpr int iters = kMmaAll / A;
     return measure(d, S, static_cast<double>(A) * iters * (kThreads / 32) * S,
