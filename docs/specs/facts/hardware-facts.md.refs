@@ -6,7 +6,7 @@
 {"pinned_at": "68506324abfb", "reviewed": true, "sha256": "734f98f456f4a577", "target": "docs/specs/floor/floor.md#the-pricing-primitive"}
 {"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "2facebe97e1ed7ec", "target": "docs/specs/floor/floor.md#the-probes"}
 {"pinned_at": "68506324abfb", "reviewed": true, "sha256": "50b93b0a39c2732b", "target": "docs/specs/floor/floor.md#the-rates-warpline-rates2"}
-{"pinned_at": "68506324abfb", "reviewed": true, "sha256": "644574e3f265d60b", "target": "docs/specs/floor/floor.md#the-work-warpline-work1"}
+{"pinned_at": "9530121f5025", "reviewed": true, "sha256": "f69b1efe01cea457", "target": "docs/specs/floor/floor.md#the-work-warpline-work1"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/common/facts.cuh"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/record"}

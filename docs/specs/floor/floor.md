@@ -156,6 +156,58 @@ CTAs pulling N units) declares CTA CLASSES in place of `phases`, `overlap` and `
 Declaring less work than the kernel does lowers its floor; [the counters](#the-counters) refuse it on a profiled run.
 Declaring work no rate row prices is refused (a stream with no probe is a gap, never a zero).
 
+<a id="composing-the-work"></a>
+
+### Composing the work
+
+WORK FUNCTIONS BUILD THE FLOOR'S WORK WITH WARPLINE'S HELPERS IN CODE (Blake, 2026-12-02): "these warpline helpers are just to
+build the actual final schema right? its not really a change to what it does today, just how the result is built." Each piece
+is priced through the pricing primitive ([the pricing primitive](#the-pricing-primitive)), the same result and the same checks
+as the declarative `warpline-work/1` above; only how the object is built changes. A work function returns what
+`warpline.compose.work(...)` builds, and `floor.load_work` validates it as it validates a file.
+
+- `piece(role, phase, work=None, about=None, **kinds)`: a role's phase and its work, as the schema's `work` (a dict, or its
+  kinds as keywords: `hbm=`, `l2=`, `shared=`, `tensor=`, `issue=`, `reduce=`, `shared_port=`); numbers or expressions over the
+  parameters.
+- `overlap(a, b, ...)`: pieces that run at once, two or more, of different roles, none serial: one entry of the schema's
+  `overlap`, priced at their summed work.
+- `then(a, b, ...)`: pieces, overlaps and sequences in sequence: the phases in the order given (a role's phases keep their
+  order); the order across roles is the writer's.
+- `serial(piece, why=...)`: the piece runs alone, and `why` is the reason no overlapped form exists within the resources, kept
+  as the schema's `serial` entry. A serial piece without a reason is refused, as the schema refuses it (and so is one in an
+  `overlap`).
+- `klass(name, count, *parts, sms=)` and `work(*classes, ctas_per_sm=)`: [CTA classes](#cta-classes), each class's parts one
+  CTA's work. `work(*parts, kernel=, parameters=, sms=, about=)` is the object.
+
+```python
+from warpline.compose import overlap, piece, serial, then, work
+
+def work_of(descriptor, cell):
+    n = cell["tokens"]
+    return work(
+        then(overlap(piece("producer", "phase.load", hbm={"read": n * 4096}),
+                     piece("consumer", "phase.mma", tensor=[{"shape": "m16n8k16", "dtype": "f16.f32", "count": n * 64}],
+                           shared={"read": n * 16384})),
+             serial(piece("consumer", "phase.store", hbm={"write": n * 256}),
+                    why="why no overlapped form exists within the resources")),
+        kernel="^my::kernel<")
+```
+
+The object it returns is [the work](#the-work-warpline-work1) of the shape of the first example there: phases, an `overlap` set and a
+`serial` reason. `tests/test_compose.py` holds each helper-built work equal to its hand-written declaration (this page's
+examples, `tests/floor/*.work.json` in `tests/floor/test_compose_kernels.py`, the graph's tile and its work function) and its
+refusals the schema's.
+
+THE DEVICE-SIDE FORM, for a composer that runs on the device (a planning launch's carve): `include/warpline/compose.hpp`
+(`@warpline//:compose`), header-only on the primitive, no allocation, no standard library. A `Piece` is a phase's `Usage`s
+(`piece(use, count)`; `serial(piece, why)`), a `Group` pieces at once (`overlap(pieces, n)`) or one alone (`alone(&piece)`), and
+`then(card, groups, n, sms, clock_ghz, scratch, cap)` prices the sequence through `pricing::price`: each group at its summed
+work, the SMs' own streams' floors summed (the chain), the device's streams over the whole work, the launch's the larger
+(`Floor`: cycles, nanoseconds, chain, device, the binding row, and an `error` for a serial piece without a reason, a serial piece in
+an overlap, an overlap of fewer than two pieces, a scratch too small or a usage no row prices). `//tests/pricing:test_compose_floor`
+holds its floor on the H100's generated header to the Python floor's of the same work composed with `warpline.compose`, exactly,
+and its refusals to the helpers'; `//tests/pricing:device` compiles it as device code (sm_90a).
+
 ### The rates: `warpline-rates/2`
 
 ```json
