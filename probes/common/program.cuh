@@ -108,7 +108,7 @@ inline int write_table(const char* path, const Device& d, const std::string& com
                          std::to_string(kRepeats) +
                          " launches after a warm-up, a CTA an SM; plateau, the best count below the sweep's largest or "
                          "the largest's worst run within " + std::to_string(static_cast<int>(kPlateau * 100)) +
-                         "% of the best run of the count before it; a cost the least of " + std::to_string(kRepeats) +
+                         "% of the best run of any smaller count (an SM's own sweep whose counts' clocks differ by a throttle, in the rate a cycle too); a cost the least of " + std::to_string(kRepeats) +
                          " measurements after a warm-up (a cost of a rate swept as a row, its least count taken)").c_str());
   bool first = true;
   for (const Row& r : d.rows) {

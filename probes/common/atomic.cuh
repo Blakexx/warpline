@@ -22,6 +22,13 @@ namespace probes {
 //: the atomics a warp issues (a lane's: LANES x this, counted per warp instruction a lane at most), and the most counters
 constexpr int kAtomicOpsWide = 256, kAtomicOpsNarrow = 4096;
 constexpr uint32_t kAtomicMaxCounters = 1024;
+//: the most independent returning atoms a thread holds (a trip's returns are registers a thread of 512 holds, 128 each: 112 is
+//: the most that compiles without spilling, 126 registers; 120 spills): the atom's sweep ends at it, a row still rising there
+//: register-limited (`sweep_to_limit`). A returning atom pays its trip's drain (its returns waited for before the next trip's
+//: atomics, the assembler hoisting a sum above them): the H100's 1 / rate is about 5.6 + 10 / T cycles an SM at one
+//: lane (T 2 to 64, 2026-12-02 recordings), so its rate a cycle is still 1% to 3% a doubling at 64 on its way to 0.18, where
+//: red's no-return form (no drain) holds 0.1955 from T 32
+constexpr int kAtomReturnsMost = 112;
 
 //: ATOMIC ADDS: every warp `ops` atomics of 1 at its counters (a counter 32 words apart), TRIP independent ones a trip; the
 //: first lane alone (LANES 1) or all 32 at the one address. RED: red, no value returned; else atom, the old values summed.
@@ -68,11 +75,12 @@ inline std::vector<uint32_t> atomic_landed(int ctas, int ops, uint32_t counters,
 template <int RED, int LANES>
 void atomic_placement(Device& d, std::string_view fact, int ctas, uint32_t counters, uint32_t* line,
                       unsigned long long* sums) {
-  const int ops = LANES == 32 ? kAtomicOpsWide : kAtomicOpsNarrow;
   const std::string op = RED ? "red.global.add.u32" : "atom.global.add.u32";
-  const double work = static_cast<double>(ctas) * (kThreads / 32) * ops * LANES;
   const auto each = [&](auto n) -> std::optional<Row> {
     constexpr int T = decltype(n)::value;
+    //: the atomics a warp issues, a whole number of trips (the atom's 112 a trip: 4032 of the 4096)
+    const int ops = LANES == 32 ? kAtomicOpsWide : kAtomicOpsNarrow / T * T;
+    const double work = static_cast<double>(ctas) * (kThreads / 32) * ops * LANES;
     Row r = measure(
         d, ctas, work,
         {std::string(fact),
@@ -112,7 +120,7 @@ void atomic_placement(Device& d, std::string_view fact, int ctas, uint32_t count
   else if constexpr (RED)
     row = sweep<2, 4, 8, 16, 32, 64, 128>(each);
   else
-    row = sweep<2, 4, 8, 16, 32, 64>(each);
+    row = sweep_to_limit<2, 4, 8, 16, 32, 64, kAtomReturnsMost>(each);
   if (row) d.measures.push_back(*row);
 }
 

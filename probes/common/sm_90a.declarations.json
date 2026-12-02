@@ -15,6 +15,8 @@
    "reason": "STEPS 4, A from registers: 4 m64nNk16 steps a warpgroup a trip, one commit group, alternately into 2 accumulators"},
   {"kernel": "^void probes::wgmma_rate_ra<\\(int\\)[0-9]+, \\(int\\)8>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor", "exactly": 8,
    "reason": "STEPS 8, A from registers: 8 m64nNk16 steps a warpgroup a trip, one commit group, alternately into 2 accumulators"},
+  {"kernel": "^void probes::wgmma_rate_ra<\\(int\\)[0-9]+, \\(int\\)16>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor", "exactly": 16,
+   "reason": "STEPS 16, A from registers (N up to 32): 16 m64nNk16 steps a warpgroup a trip, one commit group, alternately into 2 accumulators"},
   {"kernel": "^void probes::wgmma_chain_ra<\\(int\\)[0-9]+, \\(int\\)4>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor",
    "exactly": 4, "reason": "a group of 4 steps a trip, A from registers"},
   {"kernel": "^void probes::wgmma_chain_ra<\\(int\\)[0-9]+, \\(int\\)8>\\(", "check": "bound", "figure": "loops/(wgmma\\.cuh/1|loop 1)/class/tensor",
@@ -36,5 +38,5 @@
   {"kernel": "^void probes::reduce<\\(int\\)1, \\(int\\)16>\\(", "check": "bound", "figure": "loops/(reduce\\.cuh/1|loop 1)/class/global", "exactly": 16,
    "reason": "TRIP 16: 16 two-wide reductions of a line a warp a trip"},
   {"kernel": "^void probes::(wgmma_rate|wgmma_chain|wgmma_rate_ra|wgmma_chain_ra|wgmma_rate_u8|wgmma_chain_u8)<", "rule": "wait_after_issue", "allow": 1,
-   "reason": "a trip is one commit group waited for at once: the independent steps' sweep varies the steps a group keeps in flight (2, 4, 8), and a chain's step is the difference of two groups (the integer form's too)"}
+   "reason": "a trip is one commit group waited for at once: the independent steps' sweep varies the steps a group keeps in flight (2, 4, 8, and 16 of A from registers at N up to 32), and a chain's step is the difference of two groups (the integer form's too)"}
 ]}
