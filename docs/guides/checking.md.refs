@@ -5,7 +5,7 @@
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "cf118b5e20541b7b", "target": "docs/guides/writing-a-rule.md#loop_held"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "e82ffe62c8b88aeb", "target": "docs/guides/writing-a-rule.md#the-stage-3-rules"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/manifest.md"}
-{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "b19d2cd751893831", "target": "docs/specs/checker/manifest.md#as-build-actions"}
+{"pinned_at": "f3aafa6a4212", "reviewed": true, "sha256": "3faeb9dde864e4c8", "target": "docs/specs/checker/manifest.md#as-build-actions"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/model.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "c01068814bad111a", "target": "docs/specs/checker/model.md#register-liveness"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "fc6b9b171bdc8668", "target": "docs/specs/checker/model.md#step-kinds"}
