@@ -142,7 +142,7 @@ def warpline_check_actions(ctx, name, binary = None, declarations = None, arch =
       runs: the Files of run manifests of the binary's kernels.
 
     Returns:
-      struct(manifest = the manifest's File (the first, with `binaries`), manifests = every manifest's File, report = the comparison's File).
+      struct(manifest = the manifest's File (with `binaries`, the units' merged), units = the units' manifests' Files, report = the comparison's File).
     """
     cli = ctx.attr._warpline_cli[DefaultInfo].files_to_run
     declared = declarations if type(declarations) == "list" else [declarations]
@@ -153,7 +153,7 @@ def warpline_check_actions(ctx, name, binary = None, declarations = None, arch =
     # ACTION 1, THE MANIFEST of each binary: what each rule found on each kernel of it, written whole whatever it found.
     manifests = []
     for unit in ([binary] if binary else binaries):
-        manifest = ctx.actions.declare_file(name + ".manifest.json" if binary else "%s.%s.manifest.json" % (name, unit.basename.rsplit(".", 1)[0]))
+        manifest = ctx.actions.declare_file(name + ".manifest.json" if binary else "%s.units/%s.manifest.json" % (name, unit.basename.rsplit(".", 1)[0]))
         saved = notices + unit_notices.get(unit, [])
         run = ctx.actions.args()
         run.add("manifest")
@@ -176,6 +176,24 @@ def warpline_check_actions(ctx, name, binary = None, declarations = None, arch =
             progress_message = "warpline manifest %{label} (" + name + ")" if binary else "warpline manifest " + unit.short_path,
         )
         manifests.append(manifest)
+
+    # THE MERGE of the units' manifests, the program's one manifest (`<name>.manifest.json`): a cheap action over small files
+    unit_manifests = manifests
+    if binaries:
+        merged = ctx.actions.declare_file(name + ".manifest.json")
+        join = ctx.actions.args()
+        join.add("merge-manifests")
+        join.add_all(unit_manifests)
+        join.add("-o", merged)
+        ctx.actions.run(
+            executable = cli,
+            arguments = [join],
+            inputs = unit_manifests,
+            outputs = [merged],
+            mnemonic = "WarplineMerge",
+            progress_message = "warpline merge %{label} (" + name + ")",
+        )
+        manifests = [merged]
 
     # ACTION 2, THE COMPARISON: the manifest (and the kernels' run manifests) against the declarations; a refusal fails the
     # build and prints itself.
@@ -200,7 +218,7 @@ def warpline_check_actions(ctx, name, binary = None, declarations = None, arch =
         mnemonic = "WarplineCompare",
         progress_message = "warpline compare %{label} (" + name + ")",
     )
-    return struct(manifest = manifests[0], manifests = manifests, report = report)
+    return struct(manifest = manifests[0], units = unit_manifests, report = report)
 
 def _warpline_check_impl(ctx):
     checked = warpline_check_actions(
@@ -219,7 +237,7 @@ def _warpline_check_impl(ctx):
     )
     return [
         DefaultInfo(files = depset([checked.report])),
-        OutputGroupInfo(manifest = depset(checked.manifests)),
+        OutputGroupInfo(manifest = depset([checked.manifest])),
     ]
 
 _warpline_check = rule(
@@ -250,7 +268,7 @@ def warpline_check(name, declarations, binary = None, **kwargs):
       name: the target's name; its default output is the comparison's text, `<name>.check.txt`.
       binary: a label whose single file is the compiled kernel (an executable, a library, a fatbin or a cubin).
       binaries: instead of `binary`, labels of the compiled units of one program (`binaries = [...]` in `**kwargs`): each unit's manifest is an
-        action of its own (`<name>.<unit>.manifest.json`, the output group `manifest` holds them all), and the comparison judges them as one, so
+        action of its own (`<name>.units/<unit>.manifest.json`), merged into `<name>.manifest.json` (the output group `manifest`), and the comparison judges that, so
         a change to one unit re-reads that unit alone and the units are read in parallel.
       declarations: a label of the project's declarations file (JSON, docs/guides/declaring.md), for the binary's
         build target: one target is one architecture, so a declaration carries none; or a list of labels read as one, the
