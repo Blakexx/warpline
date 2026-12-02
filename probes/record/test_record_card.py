@@ -271,6 +271,20 @@ class Points(unittest.TestCase):
         self.assertEqual(one["rows"][0]["points"], [{"warpgroups": 4, "chain": False, "rate": 0.5},
                                                     {"warpgroups": 1, "chain": True, "rate": 0.22}])
 
+    def test_the_integer_step_and_the_register_a_widths_are_rows_of_their_own(self):
+        """The warpgroup MMA's integer step (m64n64k32, u8.s32, A from a shared tile) and its value step at widths with A from
+        registers (m64n24k16 ...) are each a `tensor` row, their points the situations they were measured in."""
+        def point(shape, dtype, rate, a_registers):
+            return {**clocked("tensor", rate, 1.83, shape=shape, dtype=dtype), "warpgroups": 4, "chain": False,
+                    "a_registers": a_registers}
+
+        out = record_card.merged([recording(1980, point("m64n64k32", "u8.s32", 1.0, False), point("m64n24k16", "bf16.f32", 0.9, True)),
+                                  recording(1200, point("m64n64k32", "u8.s32", 1.0, False), point("m64n24k16", "bf16.f32", 0.9, True))])
+        self.assertEqual([(r["shape"], r["dtype"], r["points"][0]["a_registers"]) for r in out["rows"]],
+                         [("m64n64k32", "u8.s32", False), ("m64n24k16", "bf16.f32", True)])
+        rates = facts.rates_from(out)
+        self.assertEqual(pricing.rate_at(rates, rates.row("tensor", "m64n64k32", "u8.s32"), 1.83, {"warpgroups": 4, "a_registers": False}), 1.0)
+
     def test_a_recording_before_situations_reads_as_its_probe_ran_it(self):
         """The H100's card's recordings (the probe at e6b937d) state no situation and hold `wgmma.step` costs: `--legacy`
         reads each tensor row in the situation that probe ran it and each step cost as a chain row, its 4 warp instructions

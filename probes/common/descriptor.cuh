@@ -35,7 +35,7 @@ struct Unmeasured {
 constexpr Unmeasured not_measurable(std::string_view why) { return {why}; }
 
 //: the most measures one fact takes
-constexpr int kMeasures = 8;
+constexpr int kMeasures = 12;
 
 //: AN ANSWER: a fact and the measures of it, or why it is not measurable
 struct Answer {
