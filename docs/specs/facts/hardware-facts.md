@@ -124,7 +124,7 @@ situation keys on the row, each with its own sweep), read as one row of their po
 equal. What a row means and how the floor prices with it is [the floor's](../floor/floor.md#the-rates-warpline-rates2).
 
 A table also holds COSTS (`"costs"`, the schema's `costs`): one operation's measured cycles of the SM's clock, which a
-model of a kernel prices its parts with and the floor does not read. Each has its name and its key, each a text:
+model of a kernel prices its parts with and the floor reads as kinds of work (`reduce`, `shared_port`: [the work](../floor/floor.md#the-work-warpline-work1), [the pricing primitive](../floor/floor.md#the-pricing-primitive)). Each has its name and its key, each a text:
 
 | cost | key | the cycles |
 | --- | --- | --- |

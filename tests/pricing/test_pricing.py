@@ -22,16 +22,17 @@ CLOCKS = (0.9, 1.5, 1.83)
 class Header(unittest.TestCase):
     def test_its_tables_are_the_schemas(self):
         """The streams in the schema's order with its scopes and covers; the kinds the floor's quantities'."""
-        self.assertEqual(list(pricing.streams()), list(facts.SCHEMA.streams))
+        #: the schema's streams, then its COSTS (each an SM's own stream of its bytes: `Rates.priced`)
+        self.assertEqual(list(pricing.streams()), [*facts.SCHEMA.streams, *facts.SCHEMA.costs])
         lib = pricing.library()
         for name, s in pricing.streams().items():
-            spec = facts.SCHEMA.streams[name]
-            self.assertEqual(bool(lib.warpline_pricing_device_scope(s)), spec.scope == "device", name)
+            spec = facts.SCHEMA.streams.get(name)
+            self.assertEqual(bool(lib.warpline_pricing_device_scope(s)), spec is not None and spec.scope == "device", name)
             covered = {k for k, i in pricing.kinds().items() if lib.warpline_pricing_covers(s, i)}
-            #: the unkeyed issue row prices the MMAs too (an MMA is a warp instruction issued)
-            self.assertEqual(covered, set(spec.covers) | ({"tensor"} if name == "issue" else set()), name)
+            #: the unkeyed issue row prices the MMAs too (an MMA is a warp instruction issued); a cost covers its own kind
+            self.assertEqual(covered, set(spec.covers) | ({"tensor"} if name == "issue" else set()) if spec else {name}, name)
         self.assertEqual(set(pricing.kinds()), {"hbm.read", "hbm.write", "l2.own", "l2.shared", "shared.read", "shared.write",
-                                                "tensor", "issue"})
+                                                "tensor", "issue", *facts.SCHEMA.costs})
         self.assertEqual(pricing.enumerator("l2.shared"), "::warpline::pricing::kL2Shared")
 
 
@@ -116,9 +117,9 @@ class GeneratedHeader(unittest.TestCase):
     def test_each_rows_speed(self):
         rates = H100.rates
         speeds = [x for x in self.lines if "row" in x]
-        self.assertEqual(len(speeds), len(CLOCKS) * sum(1 + len(r.points or (0,)) for r in rates.rows))
+        self.assertEqual(len(speeds), len(CLOCKS) * sum(1 + len(r.points or (0,)) for r in rates.priced))
         for x in speeds:
-            r = rates.rows[x["row"]]
+            r = rates.priced[x["row"]]
             s = () if x["situation"] is None else tuple(
                 (k, v) for k, v in (("a_registers", None if x["situation"][2] < 0 else bool(x["situation"][2])),
                                     ("chain", None if x["situation"][1] < 0 else bool(x["situation"][1])),
@@ -129,8 +130,10 @@ class GeneratedHeader(unittest.TestCase):
         rates = H100.rates
         uses = [pricing.Usage("hbm.read", 1e9), pricing.Usage("l2.shared", 1e8, (2097152,)), pricing.Usage("shared.read", 1e7),
                 pricing.Usage("tensor", 1e6, ("m64n8k16", "bf16.f32"), (("chain", True), ("warpgroups", 1))),
-                pricing.Usage("tensor", 1e6, ("m16n8k16", "f16.f32")), pricing.Usage("issue", 1e6, ("float",))]
-        index = {id(r): i for i, r in enumerate(rates.rows)}
+                pricing.Usage("tensor", 1e6, ("m16n8k16", "f16.f32")), pricing.Usage("issue", 1e6, ("float",)),
+                pricing.Usage("global.reduce", 1e6, ("red.global.add.f32", "own")),
+                pricing.Usage("shared.port", 1e6, ("cp.async.cg",)), pricing.Usage("l2.shared", 1e6, (4096,))]
+        index = {id(r): i for i, r in enumerate(rates.priced)}
         for x in (x for x in self.lines if "price" in x):
             got = pricing.price(rates, uses, 132, 132, x["clock"])
             at = lambda r: -1 if r is None else index[id(r)]  # noqa: E731
@@ -144,7 +147,61 @@ class GeneratedHeader(unittest.TestCase):
         self.assertIn("namespace warpline::cards::h100_80gb_hbm3 {", text)
         self.assertIn("inline constexpr int sm_count = 132;", text)
         self.assertIn("inline constexpr int warpgroup_warps = 4;", text)
-        self.assertIn(f"inline constexpr int kRows = {len(H100.rates.rows)},", text)
+        self.assertIn(f"inline constexpr int kRows = {len(H100.rates.priced)},", text)
+        self.assertIn('"global.reduce red.global.add.f32 own", "red.global.add.f32", "own"}', text)
+
+class Costs(unittest.TestCase):
+    """THE MEASURED COSTS' KINDS: `global.reduce` and `shared.port` usages are priced by the card's cost of the operation (its
+    cycles a 128 bytes), as an SM's own stream: cycles over the SMs the work spreads on, nanoseconds at the clock."""
+
+    def test_a_cost_is_cycles_a_128_bytes(self):
+        rates = H100.rates
+        cost = rates.cost("global.reduce", "red.global.add.f32", "own")
+        got = pricing.price(rates, [pricing.Usage("global.reduce", 128e6, ("red.global.add.f32", "own"))], 132, 1, 1.5)
+        self.assertEqual((got.refused, got.binding.label), (-1, "global.reduce red.global.add.f32 own"))
+        self.assertAlmostEqual(got.cycles, 1e6 * cost.cycles, delta=1e-6 * got.cycles)
+        self.assertAlmostEqual(got.ns, got.cycles / 1.5, delta=1e-9 * got.ns)
+        self.assertEqual(got.own[2], got.binding)
+        self.assertEqual(got.device[2], None)
+        port = pricing.price(rates, [pricing.Usage("shared.port", 128e6, ("cp.async.cg",))], 132, 132, 1.5)
+        self.assertAlmostEqual(port.cycles, 1e6 * rates.cost("shared.port", "cp.async.cg").cycles / 132, delta=1e-6)
+
+    def test_a_cost_is_keyed_by_its_operation_and_rows(self):
+        rates = H100.rates
+        own = pricing.price(rates, [pricing.Usage("global.reduce", 1e6, ("red.global.add.f32", "own"))], 132, 1, 1.5).cycles
+        spread = pricing.price(rates, [pricing.Usage("global.reduce", 1e6, ("red.global.add.f32", "spread"))], 132, 1, 1.5).cycles
+        self.assertLess(own, spread)
+        for use in (pricing.Usage("global.reduce", 1.0, ("red.global.add.f64", "own")),
+                    pricing.Usage("global.reduce", 1.0, ("red.global.add.f32", "mine")),
+                    pricing.Usage("shared.port", 1.0, ("cp.async.cs",)), pricing.Usage("shared.port", 1.0)):
+            got = pricing.price(rates, [use], 132, 1, 1.5)
+            self.assertEqual((got.refused, got.why), (0, pricing.NO_ROW), use)
+        bare = table({"stream": "hbm.read", "rate": 128})                  # a table that states no cost holds no such row
+        self.assertEqual(pricing.price(bare, [pricing.Usage("shared.port", 1.0, ("cp.async.cg",))], 4, 1, 1.5).why, pricing.NO_ROW)
+
+    def test_a_cost_is_the_family_it_drains(self):
+        rates = H100.rates
+        self.assertEqual([r.family for r in rates.priced if r.stream in facts.SCHEMA.costs][:1], ["shared"])
+        self.assertEqual({r.family for r in rates.priced if r.stream == "global.reduce"}, {"l2"})
+        self.assertEqual({r.scope for r in rates.priced if r.stream in facts.SCHEMA.costs}, {"sm"})
+
+
+class SharedFootprint(unittest.TestCase):
+    """THE FOOTPRINT RULE: a shared L2 usage at footprint F is priced by the row of the largest footprint at most F; below the
+    smallest row's, by the smallest row (a smaller table reads no slower: still a lower bound), never refused."""
+
+    def test_below_the_smallest_row_is_the_smallest_row(self):
+        rates = table({"stream": "l2.shared", "footprint": 131072, "rate": 512}, {"stream": "l2.shared", "footprint": 4194304, "rate": 384})
+        at = lambda f: pricing.price(rates, [pricing.Usage("l2.shared", 4096.0, (f,))], 4, 4, 1.0)  # noqa: E731
+        for f, row in ((1, 131072), (65536, 131072), (131071, 131072), (131072, 131072), (4194303, 131072), (4194304, 4194304),
+                       (1 << 40, 4194304)):
+            got = at(f)
+            self.assertEqual((got.refused, got.binding.key), (-1, (row,)), f)
+        self.assertEqual(at(65536).ns, at(131072).ns)
+        #: no shared row at all is still no row
+        self.assertEqual(pricing.price(table({"stream": "hbm.read", "rate": 1}), [pricing.Usage("l2.shared", 1.0, (1,))], 4, 4,
+                                       1.0).why, pricing.NO_ROW)
+
 
 class ListScheduler(unittest.TestCase):
     """The list scheduler's classes on SMs (`CtaClass.first_sm`, `sms`): placed only on slots of their SMs, the others on any."""

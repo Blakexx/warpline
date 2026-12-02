@@ -31,6 +31,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 #: the facts' version: every file's `format` and the schema's
@@ -46,6 +47,11 @@ SCOPES = ("sm", "device")
 HERE = Path(__file__).parent
 ARCHITECTURES_DIR = HERE / "architectures"
 CARDS_DIR = HERE / "cards"
+#: the family a COST's row is busy in (`Rate.family`): the reduce drain's lines are the L2's, the shared port the shared
+#: memory's
+COST_FAMILIES = {"shared.port": "shared", "global.reduce": "l2"}
+#: the bytes a cost's cycles are of (`Cost.cycles`: cycles a 128 bytes)
+COST_BYTES = 128
 #: an issue class: the checker's instruction class spelled as a static manifest's `class/<name>` (`issue.<class>`)
 _CLASS = re.compile(r"^[a-z][a-z_]*$")
 #: an architecture's name, and its feature suffix (`sm_90a`, `sm_100f`)
@@ -235,17 +241,23 @@ class Rate:
             return f"tensor {self.key[0]} {self.key[1]}"
         if self.stream == "issue" and self.key:
             return f"issue.{self.key[0]}"
+        if self.stream in SCHEMA.costs:
+            return " ".join((self.stream, *self.key))
         return self.stream
 
     @property
     def family(self) -> str:
-        """The stream's family (`hbm`, `l2`, `shared`, `tensor`, `issue`): what is busy or idle in a phase."""
+        """The stream's family (`hbm`, `l2`, `shared`, `tensor`, `issue`): what is busy or idle in a phase. A COST's row is
+        the family of what it drains or loads: the reduce drain the L2's, the shared port's the shared memory's."""
+        if self.stream in SCHEMA.costs:
+            return COST_FAMILIES[self.stream]
         return self.stream.split(".")[0]
 
     @property
     def scope(self) -> str:
-        """`device` (every SM's at once: a rate a nanosecond) or `sm` (an SM's own: a rate a cycle an SM), the schema's."""
-        return SCHEMA.streams[self.stream].scope
+        """`device` (every SM's at once: a rate a nanosecond) or `sm` (an SM's own: a rate a cycle an SM), the schema's; a
+        cost's row is an SM's own."""
+        return "sm" if self.stream in SCHEMA.costs else SCHEMA.streams[self.stream].scope
 
     def _points(self) -> tuple[Point, ...]:
         return self.points or (Point(self.rate),)
@@ -283,6 +295,11 @@ class Cost:
     def label(self) -> str:
         return " ".join((self.name, *self.key))
 
+    def row(self, sms: int) -> Rate:
+        """This cost as the row the pricing primitive prices: the stream named for the cost, its key the cost's, its one rate
+        the bytes a cycle an SM (`COST_BYTES` over its cycles), measured on every SM of the table (`sms`)."""
+        return Rate(self.name, COST_BYTES / self.cycles, sms, self.key, self.probe, self.check)
+
 
 @dataclass(frozen=True)
 class Rates:
@@ -313,6 +330,13 @@ class Rates:
         found = [r for r in self.rows if r.stream == stream and r.key == tuple(key) and r.sms == on]
         _need(bool(found), f"rates: {self.device} holds no {' '.join(map(str, (stream, *key)))} row on {on} SMs")
         return found[0]
+
+    @cached_property
+    def priced(self) -> tuple[Rate, ...]:
+        """EVERY ROW THE PRIMITIVE PRICES, in its order (`warpline.pricing.card_of`): the table's rows, then each of its
+        costs as the row of an SM's own stream (`Cost.row`): a cost is an operation's measured cycles, priced as a stream of
+        its bytes (`COST_BYTES`) on every SM of the table."""
+        return self.rows + tuple(c.row(self.sms) for c in self.costs)
 
     def cost(self, name: str, *key) -> Cost:
         """The cost `name` at `key`: refused where the table states none."""

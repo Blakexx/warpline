@@ -19,11 +19,14 @@ constexpr p::Usage kUses[] = {
     {p::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1}, 1e6},
     {p::kUseTensor, "m16n8k16", "f16.f32", nullptr, 0, {0, -1}, 1e6},
     {p::kUseIssue, nullptr, nullptr, "float", 0, {0, -1}, 1e6},
+    {p::kUseGlobalReduce, nullptr, nullptr, nullptr, 0, {0, -1}, 1e6, "red.global.add.f32", "own"},
+    {p::kUseSharedPort, nullptr, nullptr, nullptr, 0, {0, -1}, 1e6, "cp.async.cg"},
+    {p::kUseL2Shared, nullptr, nullptr, nullptr, 4096, {0, -1}, 1e6},  // below the smallest row (131,072): the smallest row's
 };
 
 constexpr p::Price price_at(double clock) {
   constexpr h100::Facts k = h100::card();
-  return p::price(k.view(), kUses, 6, h100::sm_count, h100::sm_count, clock);
+  return p::price(k.view(), kUses, 9, h100::sm_count, h100::sm_count, clock);
 }
 
 //: COMPILE TIME: the facts are a value, and the price a constant expression

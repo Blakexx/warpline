@@ -11,8 +11,11 @@ namespace h100 = warpline::cards::h100_80gb_hbm3;
 
 __host__ __device__ double priced(double steps, double clock) {
   const h100::Facts k = h100::card();
-  const p::Usage use[] = {{p::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1}, steps * 4}};
-  return p::price(k.view(), use, 1, h100::sm_count, 1, clock).cycles;
+  const p::Usage use[] = {{p::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1}, steps * 4},
+                          {p::kUseGlobalReduce, nullptr, nullptr, nullptr, 0, {0, -1}, steps * 128, "red.global.add.f32", "own"},
+                          {p::kUseSharedPort, nullptr, nullptr, nullptr, 0, {0, -1}, steps * 128, "cp.async.cg"},
+                          {p::kUseL2Shared, nullptr, nullptr, nullptr, 4096, {0, -1}, steps * 128}};
+  return p::price(k.view(), use, 4, h100::sm_count, 1, clock).cycles;
 }
 
 __global__ void price_kernel(double* out, double steps, double clock) { out[threadIdx.x] = priced(steps, clock); }

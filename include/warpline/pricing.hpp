@@ -14,7 +14,8 @@
 // its stream's native unit (an SM's own stream's work a cycle an SM; a device's, work a nanosecond, the row's SMs at once) in
 // a SITUATION: the SM clock its launches ran at (0: every clock's) and the stream's situation keys (`Situation`). A USAGE is
 // an amount of one KIND of work (`Kind`) at its key, in the situation the design runs it in; every row whose stream covers
-// its kind prices it (`covers`), a shared L2 usage at footprint F the shared row of the largest footprint at most F, at the
+// its kind prices it (`covers`), a shared L2 usage at footprint F the shared row of the largest footprint at most F (a footprint below the smallest row's:
+// the smallest row), at the
 // row's rate in that situation (`rate_at`: of each of its situations the declared one matches, the faster of its two points
 // nearest the clock, and the fastest of those), a row of two streams at the best of its own and its parts' (`speed`).
 #pragma once
@@ -39,6 +40,8 @@ enum Stream : int {
   kShared,
   kTensor,
   kIssue,
+  kSharedPort,   //: a COST, not a measured rate: an async copy's landing at the shared-memory port (`op`), its cycles a 128 bytes
+  kGlobalReduce, //: a COST: fp32 reductions into global memory (`op`, `rows`), the cycles an SM takes a 128 bytes
   kStreams
 };
 
@@ -52,6 +55,8 @@ enum Kind : int {
   kUseSharedWrite,
   kUseTensor,
   kUseIssue,
+  kUseSharedPort,   //: bytes a load that hit the L2 lands at the shared-memory port (`Usage::op`: `cp.async.cg`, ...)
+  kUseGlobalReduce, //: bytes of fp32 reductions into global memory (`Usage::op`, `Usage::rows`: `own` or `spread`)
   kKinds
 };
 
@@ -88,6 +93,9 @@ struct Row {
   int first;
   int count;
   const char* label;
+  //: the key of a COST's row (`kSharedPort`: `op`; `kGlobalReduce`: `op` and `rows`), null on a measured row
+  const char* op = nullptr;
+  const char* rows = nullptr;
 };
 
 //: A CARD'S FACTS as the primitive reads them: a view of its rows and their points (a generated facts header's `card().view()`,
@@ -109,6 +117,9 @@ struct Usage {
   long long footprint;
   Situation situation;
   double amount;
+  //: the key of a cost's kind (`kUseSharedPort`: `op`; `kUseGlobalReduce`: `op` and `rows`); null on the others
+  const char* op = nullptr;
+  const char* rows = nullptr;
 };
 
 //: A PRICE: on every row, on the SM's own streams, on the device's: the cycles (the largest row's) and nanoseconds (the
@@ -137,26 +148,30 @@ WARPLINE_PRICING_FN constexpr bool same_text(const char* a, const char* b) {
 WARPLINE_PRICING_FN constexpr const char* stream_name(int s) {
   return s == kHbmRead ? "hbm.read" : s == kHbmWrite ? "hbm.write" : s == kHbm ? "hbm" : s == kL2Own ? "l2.own"
        : s == kL2Shared ? "l2.shared" : s == kSharedRead ? "shared.read" : s == kSharedWrite ? "shared.write"
-       : s == kShared ? "shared" : s == kTensor ? "tensor" : s == kIssue ? "issue" : "";
+       : s == kShared ? "shared" : s == kTensor ? "tensor" : s == kIssue ? "issue" : s == kSharedPort ? "shared.port"
+       : s == kGlobalReduce ? "global.reduce" : "";
 }
 
 //: a kind's name, the floor's quantity's
 WARPLINE_PRICING_FN constexpr const char* kind_name(int k) {
   return k == kUseHbmRead ? "hbm.read" : k == kUseHbmWrite ? "hbm.write" : k == kUseL2Own ? "l2.own"
        : k == kUseL2Shared ? "l2.shared" : k == kUseSharedRead ? "shared.read" : k == kUseSharedWrite ? "shared.write"
-       : k == kUseTensor ? "tensor" : k == kUseIssue ? "issue" : "";
+       : k == kUseTensor ? "tensor" : k == kUseIssue ? "issue" : k == kUseSharedPort ? "shared.port"
+       : k == kUseGlobalReduce ? "global.reduce" : "";
 }
 
 //: whether a stream is the DEVICE's (every SM's at once: its rate a nanosecond) rather than an SM's own (a cycle an SM)
 WARPLINE_PRICING_FN constexpr bool device_scope(int s) { return s <= kL2Shared; }
 
-//: a stream's FAMILY (what is busy or idle in a phase): hbm, l2, shared, tensor, issue
+//: a stream's FAMILY (what is busy or idle in a phase): hbm 0, l2 1, shared 2, tensor 3, issue 4. The reduce drain is the
+//: L2's (its lines are the L2's), the shared port's the shared memory's
 WARPLINE_PRICING_FN constexpr int stream_family(int s) {
-  return s <= kHbm ? 0 : s <= kL2Shared ? 1 : s <= kShared ? 2 : s == kTensor ? 3 : 4;
+  return s <= kHbm ? 0 : s <= kL2Shared ? 1 : s <= kShared ? 2 : s == kTensor ? 3 : s == kIssue ? 4 : s == kSharedPort ? 2 : 1;
 }
 
 WARPLINE_PRICING_FN constexpr int kind_family(int k) {
-  return k <= kUseHbmWrite ? 0 : k <= kUseL2Shared ? 1 : k <= kUseSharedWrite ? 2 : k == kUseTensor ? 3 : 4;
+  return k <= kUseHbmWrite ? 0 : k <= kUseL2Shared ? 1 : k <= kUseSharedWrite ? 2 : k == kUseTensor ? 3 : k == kUseIssue ? 4
+       : k == kUseSharedPort ? 2 : 1;
 }
 
 //: whether a stream's rate covers a kind of work, the schema's `covers` (the unkeyed issue stream covers the MMAs too: an
@@ -166,7 +181,8 @@ WARPLINE_PRICING_FN constexpr bool stream_covers(int s, int k) {
          (s == kHbm && (k == kUseHbmRead || k == kUseHbmWrite)) || (s == kL2Own && k == kUseL2Own) ||
          (s == kL2Shared && k == kUseL2Shared) || (s == kSharedRead && k == kUseSharedRead) ||
          (s == kSharedWrite && k == kUseSharedWrite) || (s == kShared && (k == kUseSharedRead || k == kUseSharedWrite)) ||
-         (s == kTensor && k == kUseTensor) || (s == kIssue && (k == kUseIssue || k == kUseTensor));
+         (s == kTensor && k == kUseTensor) || (s == kIssue && (k == kUseIssue || k == kUseTensor)) ||
+         (s == kSharedPort && k == kUseSharedPort) || (s == kGlobalReduce && k == kUseGlobalReduce);
 }
 
 //: whether a stream covers two kinds (a copy's `hbm`, `shared`): its unkeyed row prices at the best of its own and its parts'
@@ -260,13 +276,31 @@ WARPLINE_PRICING_FN constexpr Speed speed(const Card& card, int r, double clock_
 
 //: whether row `r` (on `sms` SMs) prices the usage: its stream covers the usage's kind at its key (a tensor row its shape
 //: and dtype; an issue row of a class only that class's warp instructions, the unkeyed one every one and the MMAs), a shared
-//: L2 usage at footprint F only the shared row of the largest footprint at most F
+//: L2 usage at footprint F only the shared row of the largest footprint at most F (below the smallest row's, the smallest
+//: row); a COST's row (`kSharedPort`, `kGlobalReduce`) the usage of its `op` (and `rows`)
 WARPLINE_PRICING_FN constexpr bool prices(const Card& card, int r, const Usage& u, int sms) {
   const Row& row = card.rows[r];
   if (row.sms != sms || !stream_covers(row.stream, u.kind)) return false;
   if (row.stream == kTensor) return same_text(row.shape, u.shape) && same_text(row.dtype, u.dtype);
   if (row.stream == kIssue) return u.kind == kUseTensor ? row.klass == nullptr : row.klass == nullptr || same_text(row.klass, u.klass);
+  if (row.stream == kSharedPort) return same_text(row.op, u.op);
+  if (row.stream == kGlobalReduce) return same_text(row.op, u.op) && same_text(row.rows, u.rows);
   if (row.stream != kL2Shared) return true;
+  //: THE FOOTPRINT RULE: the shared row of the largest footprint at most the usage's; a footprint below the smallest row's
+  //: (a table the card's probes sized smaller than any row) is priced at the smallest row (a smaller footprint reads no
+  //: slower, so the smallest row's rate is still a lower bound), never refused
+  bool below = true;
+  for (int j = 0; j < card.n_rows; ++j) {
+    const Row& o = card.rows[j];
+    if (o.sms == sms && o.stream == kL2Shared && o.footprint <= u.footprint) below = false;
+  }
+  if (below) {
+    for (int j = 0; j < card.n_rows; ++j) {
+      const Row& o = card.rows[j];
+      if (o.sms == sms && o.stream == kL2Shared && o.footprint < row.footprint) return false;
+    }
+    return true;
+  }
   if (row.footprint > u.footprint) return false;
   for (int j = 0; j < card.n_rows; ++j) {
     const Row& o = card.rows[j];

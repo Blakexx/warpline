@@ -241,8 +241,9 @@ class Floors(unittest.TestCase):
             "l2": [{"pattern": "shared", "footprint": f, "bytes": 192000}]}}], "overlap": []}
         self.assertEqual(result(work(1048576)).phases[0].binding.label, "l2.shared@131072")
         self.assertEqual(result(work(16777216)).phases[0].binding.label, "l2.shared@4194304")
-        with self.assertRaises(floor.FloorError):
-            result(work(65536))                                 # below every probed footprint: no rate says it
+        #: below the smallest probed footprint: the smallest row's rate (a smaller table reads no slower: still a lower bound)
+        self.assertEqual(result(work(65536)).phases[0].binding.label, "l2.shared@131072")
+        self.assertEqual(result(work(1)).cycles, result(work(131072)).cycles)
 
     def test_work_no_row_prices_is_refused(self):
         rates = {**RATES, "rows": [r for r in RATES["rows"] if r["stream"] != "tensor"]}
@@ -392,6 +393,88 @@ class Classes(unittest.TestCase):
         with self.assertRaises(floor.FloorError) as e:
             self.floor_of(classed(("a", 1.5, {"shared": {"read": 1}}), ctas_per_sm=1))
         self.assertIn("a whole count", str(e.exception))
+
+
+COSTED = {**RATES, "costs": [{"cost": "global.reduce", "op": "red.global.add.f32", "rows": "own", "cycles": 10.0},
+                              {"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.5}]}
+
+
+class Costs(unittest.TestCase):
+    """THE MEASURED COSTS in the work: `reduce` (`op`, `rows`, `bytes`) and `shared_port` (`op`, `bytes`), priced by the card's
+    cost of the operation, cycles a 128 bytes, as an SM's own stream."""
+
+    def work(self, **kinds):
+        return {**WORK, "phases": [{"role": "a", "phase": "x", "work": kinds}], "overlap": []}
+
+    def test_a_reduce_and_a_port_landing_are_priced_by_their_costs(self):
+        reduce = [{"op": "red.global.add.f32", "rows": "own", "bytes": "n * 128"}]
+        got = result(self.work(reduce=reduce), COSTED, n=4000)          # 4000 x 10 cycles a 128 bytes over the 4 SMs
+        self.assertEqual((got.cycles, got.binding.label), (10000.0, "global.reduce red.global.add.f32 own"))
+        self.assertEqual(got.binding.family, "l2")
+        port = [{"op": "cp.async.cg", "bytes": "n * 128"}]
+        got = result(self.work(shared_port=port), COSTED, n=4000)       # 4000 x 0.5 / 4
+        self.assertEqual((got.cycles, got.binding.label), (500.0, "shared.port cp.async.cg"))
+        self.assertEqual(got.binding.family, "shared")
+        both = result(self.work(reduce=reduce, shared_port=port, shared={"read": "n * 128"}), COSTED, n=4000)
+        self.assertEqual(both.phases[0].by_row, {"global.reduce red.global.add.f32 own": 10000.0,
+                                                 "shared.port cp.async.cg": 500.0, "shared": 1000.0})
+
+    def test_the_reduce_drain_is_counted_as_l2_bytes(self):
+        reduce = [{"op": "red.global.add.f32", "rows": "own", "bytes": 12800}]
+        got = result(self.work(reduce=reduce, shared_port=[{"op": "cp.async.cg", "bytes": 640}]), COSTED)
+        l2 = next(e for e in floor.expected(got) if e.counter.stream == "l2")
+        self.assertEqual((l2.work, l2.priced), (12800, "l2.own"))        # the port's landing is bytes the load already counts
+
+    def test_a_cost_the_card_does_not_state_is_refused(self):
+        for kinds in ({"reduce": [{"op": "red.global.add.f32", "rows": "own", "bytes": 1}]},
+                      {"shared_port": [{"op": "cp.async.cg", "bytes": 1}]}):
+            with self.assertRaises(floor.FloorError) as e:
+                result(self.work(**kinds), RATES)
+            self.assertIn("is priced by no row of the rates", str(e.exception))
+        with self.assertRaises(floor.FloorError) as e:
+            result(self.work(shared_port=[{"op": "cp.async.cs", "bytes": 1}]), COSTED)
+        self.assertIn("shared.port cp.async.cs is priced by no row", str(e.exception))
+
+    def test_the_work_names_the_key(self):
+        for kinds, said in (({"reduce": [{"op": "red.global.add.f32", "bytes": 1}]}, "names its op and rows"),
+                            ({"shared_port": [{"bytes": 1}]}, "names its op"),
+                            ({"reduce": [{"op": "x", "rows": "own", "count": 1}]}, "count is not one of")):
+            with self.assertRaises(floor.FloorError) as e:
+                result(self.work(**kinds), COSTED)
+            self.assertIn(said, str(e.exception))
+
+    def test_a_cost_rides_a_cta_class(self):
+        work = {"format": "warpline-work/1", "kernel": "^k\\(", "ctas_per_sm": 1, "classes": [{"name": "w", "count": 4, "phases": [{"role": "a", "phase": "x", "work": {
+            "reduce": [{"op": "red.global.add.f32", "rows": "own", "bytes": 1280}]}}]}]}
+        got = result(work, COSTED)                                       # one CTA a SM: 100 cycles each
+        self.assertEqual(got.cycles, 100.0)
+
+
+class Listing(unittest.TestCase):
+    """THE PER-CLOCK LISTING: a piece holds two TERMS of its floor, max(chain cycles / f, device ns), never one time; the
+    listing says so and prints the floor at the piece's ends and which term binds there."""
+
+    def test_a_piece_lists_its_terms_and_its_floor(self):
+        rates = facts.card("h100-80gb-hbm3").rates
+        work = floor.work_of("tile_work:work", {"n": 10})
+        got = floor.floor(work, rates, {}, 1.98)
+        text = floor.report(got)
+        self.assertIn("its piece's floor is max(chain cycles / f, device ns)", text)
+        lines = [ln for ln in text.splitlines() if " GHz: chain " in ln]
+        self.assertEqual(len(lines), len(got.pieces))
+        for line, piece in zip(lines, got.pieces):
+            self.assertIn(f"chain {piece.cycles:.6g} cycles, device {piece.ns:.6g} ns", line)
+            if piece.to_ghz is not None:                                 # the floor at the piece's top is its own
+                self.assertIn(f"floor {piece.at(piece.to_ghz):.6g} ns at {piece.to_ghz:.6g} GHz", line)
+        self.assertEqual(got.at(1.98), max(got.chain_cycles / 1.98, got.device_ns))
+
+    def test_the_chain_term_is_cycles_over_the_clock(self):
+        """1.19 million cycles at 1.04 GHz is 1.14 ms: a piece with a chain that long and a device of 126 us floors at the
+        chain's, and the listing names it."""
+        piece = floor.Piece(1.043, 1.19355e6, 126154.0)
+        line = floor._piece_floor(piece, 0.0)
+        self.assertIn("floor 1.14434e+06 ns at 1.043 GHz (chain binds)", line)
+        self.assertEqual(piece.at(1.043), 1.19355e6 / 1.043)
 
 
 class Bound(unittest.TestCase):
@@ -652,7 +735,7 @@ class Verb(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("the rates measured on NVIDIA H100 80GB HBM3 by the probe at", out)
             self.assertIn("profile with: --profile ", out)
-            self.assertIn("at any SM clock f, its piece's max(cycles / f, ns)", out)
+            self.assertIn("at any SM clock f, its piece's floor is max(chain cycles / f, device ns)", out)
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
                 command.main(["floor", str(work), "--rates", str(rates), "--param", "n=1000"], [])
             self.assertIn("--clock", err.getvalue())             # the floor is asked at a clock: none given is refused

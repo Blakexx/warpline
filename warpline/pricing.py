@@ -24,7 +24,7 @@ from pathlib import Path
 from .facts import SCHEMA, Card, Point, Rate, Rates
 
 #: the entry points' version this binding reads (`warpline_pricing_version`)
-VERSION = 3
+VERSION = 4
 #: the library's file, beside this module (the build's `//:warpline/_pricing.so`)
 LIBRARY = Path(__file__).with_name("_pricing.so")
 #: a refusal's reason (`Refusal`)
@@ -46,7 +46,7 @@ class _Point(ctypes.Structure):
 class _Row(ctypes.Structure):
     _fields_ = [("stream", ctypes.c_int), ("shape", ctypes.c_char_p), ("dtype", ctypes.c_char_p), ("klass", ctypes.c_char_p),
                 ("footprint", ctypes.c_longlong), ("sms", ctypes.c_int), ("first", ctypes.c_int), ("count", ctypes.c_int),
-                ("label", ctypes.c_char_p)]
+                ("label", ctypes.c_char_p), ("op", ctypes.c_char_p), ("rows", ctypes.c_char_p)]
 
 
 class _Card(ctypes.Structure):
@@ -56,7 +56,8 @@ class _Card(ctypes.Structure):
 
 class _Usage(ctypes.Structure):
     _fields_ = [("kind", ctypes.c_int), ("shape", ctypes.c_char_p), ("dtype", ctypes.c_char_p), ("klass", ctypes.c_char_p),
-                ("footprint", ctypes.c_longlong), ("situation", _Situation), ("amount", ctypes.c_double)]
+                ("footprint", ctypes.c_longlong), ("situation", _Situation), ("amount", ctypes.c_double),
+                ("op", ctypes.c_char_p), ("rows", ctypes.c_char_p)]
 
 
 class _Price(ctypes.Structure):
@@ -167,6 +168,14 @@ class _Built:
 _CARDS: dict[int, _Built] = {}
 
 
+def cost_key(r: Rate) -> tuple[tuple, bool]:
+    """A row's cost key (`op`, `rows`: None where the stream has none) and whether the row is a COST's (`Rates.priced`)."""
+    if r.stream not in SCHEMA.costs:
+        return (None, None), False
+    keys = SCHEMA.costs[r.stream].keyed_by
+    return tuple(r.key[keys.index(k)] if k in keys else None for k in ("op", "rows")), True
+
+
 def card_of(rates: Rates) -> _Built:
     """The rates table as the header's `Card` (its rows in the table's order, each its points: a row of one rate is one point
     of no situation), made once a table."""
@@ -177,7 +186,7 @@ def card_of(rates: Rates) -> _Built:
     keep: list = []
     points: list[_Point] = []
     rows: list[_Row] = []
-    for r in rates.rows:
+    for r in rates.priced:
         mine = r.points or (Point(r.rate),)
         first = len(points)
         for p in mine:
@@ -185,9 +194,11 @@ def card_of(rates: Rates) -> _Built:
         shape, dtype = (r.key if r.stream == "tensor" else (None, None))
         klass = r.key[0] if r.stream == "issue" and r.key else None
         footprint = r.key[0] if r.stream == "l2.shared" else 0
-        texts = [_text(x) for x in (shape, dtype, klass, r.label)]
+        costed, _ = cost_key(r)
+        texts = [_text(x) for x in (shape, dtype, klass, r.label, *costed)]
         keep += texts
-        rows.append(_Row(names[r.stream], texts[0], texts[1], texts[2], footprint, r.sms, first, len(mine), texts[3]))
+        rows.append(_Row(names[r.stream], texts[0], texts[1], texts[2], footprint, r.sms, first, len(mine), texts[3], texts[4],
+                         texts[5]))
     row_array = (_Row * len(rows))(*rows)
     point_array = (_Point * len(points))(*points)
     device = _text(rates.device)
@@ -202,7 +213,10 @@ def card_of(rates: Rates) -> _Built:
 @dataclass(frozen=True)
 class Usage:
     """An amount of one KIND of work (the floor's quantity kinds: `hbm.read`, `l2.shared`, `tensor`, `issue`, ...) at its
-    key (a tensor's shape and dtype, an issue class, a shared L2 footprint), in its situation (`(name, value)` pairs)."""
+    key (a tensor's shape and dtype, an issue class, a shared L2 footprint, a cost's `op` and `rows`), in its situation
+    (`(name, value)` pairs). THE COSTS' KINDS, `shared.port` (a load that hit the L2 landing its bytes at the shared-memory
+    port; key `(op,)`) and `global.reduce` (fp32 reductions into global memory; key `(op, rows)`), are priced by the card's
+    measured cost of the operation: its cycles a 128 bytes over the amount's bytes."""
     kind: str
     amount: float
     key: tuple = ()
@@ -212,9 +226,11 @@ class Usage:
         shape, dtype = self.key if self.kind == "tensor" else (None, None)
         klass = self.key[0] if self.kind == "issue" and self.key else None
         footprint = self.key[0] if self.kind == "l2.shared" else 0
-        texts = [_text(x) for x in (shape, dtype, klass)]
+        op, rows = (self.key + (None, None))[:2] if self.kind in SCHEMA.costs else (None, None)
+        texts = [_text(x) for x in (shape, dtype, klass, op, rows)]
         keep += texts
-        return _Usage(kinds_[self.kind], texts[0], texts[1], texts[2], footprint, _situation(self.situation), float(self.amount))
+        return _Usage(kinds_[self.kind], texts[0], texts[1], texts[2], footprint, _situation(self.situation), float(self.amount),
+                      texts[3], texts[4])
 
 
 @dataclass(frozen=True)
@@ -240,12 +256,12 @@ def price(rates: Rates, usages: list[Usage], sms: int, spread: float, clock_ghz:
     keep: list = []
     ks = kinds()
     use = (_Usage * max(1, len(usages)))(*[u._c(ks, keep) for u in usages])
-    n = len(rates.rows)
+    rows = rates.priced
+    n = len(rows)
     cycles, ns, used = (ctypes.c_double * n)(), (ctypes.c_double * n)(), (ctypes.c_int * n)()
     out = _Price()
     lib.warpline_pricing_price(ctypes.byref(built.card), use, len(usages), sms, float(spread), float(clock_ghz), cycles, ns,
                                used, ctypes.byref(out))
-    rows = rates.rows
 
     def row(i: int) -> Rate | None:
         return rows[i] if i >= 0 else None
@@ -259,7 +275,7 @@ def prices(rates: Rates, row: Rate, usage: Usage, sms: int) -> bool:
     lib, built = library(), card_of(rates)
     keep: list = []
     c = usage._c(kinds(), keep)
-    return bool(lib.warpline_pricing_prices(ctypes.byref(built.card), rates.rows.index(row), ctypes.byref(c), sms))
+    return bool(lib.warpline_pricing_prices(ctypes.byref(built.card), rates.priced.index(row), ctypes.byref(c), sms))
 
 
 def rate_at(rates: Rates, row: Rate, clock_ghz: float, situation=()) -> float:
@@ -268,12 +284,13 @@ def rate_at(rates: Rates, row: Rate, clock_ghz: float, situation=()) -> float:
     points nearest the clock, and the fastest of those; 0 where no point matches it (a gap, never another situation's rate).
     THE ONE IMPLEMENTATION of the selection (`warpline::pricing::rate_at`): readers of rates go through it. A key the
     row's stream is not situated by is refused."""
-    unknown = sorted(set(dict(situation or ())) - set(SCHEMA.streams[row.stream].situated_by))
+    situated = SCHEMA.streams[row.stream].situated_by if row.stream in SCHEMA.streams else ()
+    unknown = sorted(set(dict(situation or ())) - set(situated))
     if unknown:
         raise PricingError(f"rates: {row.label}: {', '.join(unknown)} is no situation of {row.stream} (its: "
-                           f"{', '.join(SCHEMA.streams[row.stream].situated_by) or 'the clock alone'})")
+                           f"{', '.join(situated) or 'the clock alone'})")
     lib, built = library(), card_of(rates)
-    return lib.warpline_pricing_rate_at(ctypes.byref(built.card), rates.rows.index(row), float(clock_ghz), _situation(situation))
+    return lib.warpline_pricing_rate_at(ctypes.byref(built.card), rates.priced.index(row), float(clock_ghz), _situation(situation))
 
 
 def speed(rates: Rates, row: Rate, clock_ghz: float, situation=()) -> tuple[float, float]:
@@ -281,7 +298,7 @@ def speed(rates: Rates, row: Rate, clock_ghz: float, situation=()) -> tuple[floa
     no point matches it): `warpline::pricing::speed`."""
     lib, built = library(), card_of(rates)
     out = _Speed()
-    lib.warpline_pricing_speed(ctypes.byref(built.card), rates.rows.index(row), float(clock_ghz), _situation(situation),
+    lib.warpline_pricing_speed(ctypes.byref(built.card), rates.priced.index(row), float(clock_ghz), _situation(situation),
                                ctypes.byref(out))
     return out.cycle, out.ns
 
@@ -322,7 +339,7 @@ def schedule(rates: Rates, classes: list[Classed], sms: int, slots: int) -> Sche
     """The classes' CTAs, in order, each to the slot that frees first, slot i on SM i mod `sms`
     (`warpline::pricing::schedule`)."""
     lib, built = library(), card_of(rates)
-    n = len(rates.rows)
+    n = len(rates.priced)
     peaks = [(ctypes.c_double * n)(*c.peak) for c in classes]
     given = (_CtaClass * max(1, len(classes)))(*[_CtaClass(c.cycles, p, int(c.count), int(c.first_sm), int(c.sms)) for c, p in zip(classes, peaks)])
     scratch = (ctypes.c_double * (slots + sms * n))()
@@ -330,7 +347,7 @@ def schedule(rates: Rates, classes: list[Classed], sms: int, slots: int) -> Sche
     out = _Schedule()
     lib.warpline_pricing_schedule(ctypes.byref(built.card), given, len(classes), sms, slots, scratch, heap, ctypes.byref(out))
     return Scheduled(out.cycles, out.busiest, out.slot_cycles, out.peak_cycles,
-                     rates.rows[out.peak_row] if out.peak_row >= 0 else None, out.ctas, out.slots, out.waves)
+                     rates.priced[out.peak_row] if out.peak_row >= 0 else None, out.ctas, out.slots, out.waves)
 
 
 # ------------------------------------------------------------------------------------------------ the generated facts header
@@ -375,7 +392,7 @@ def header(given: Card | Rates, source: str) -> str:
                 out.append(f"inline constexpr int {name} = {given[name]};")
         out.append("")
     rows, points = [], []
-    for r in rates.rows:
+    for r in rates.priced:
         first = len(points)
         for p in r.points or (Point(r.rate),):
             s = _situation(p.situation)
@@ -383,8 +400,9 @@ def header(given: Card | Rates, source: str) -> str:
         shape, dtype = r.key if r.stream == "tensor" else (None, None)
         klass = r.key[0] if r.stream == "issue" and r.key else None
         footprint = r.key[0] if r.stream == "l2.shared" else 0
+        op, rows_key = cost_key(r)[0]
         rows.append(f"{{{enumerator(r.stream)}, {_cxx_text(shape)}, {_cxx_text(dtype)}, {_cxx_text(klass)}, {footprint}LL, {r.sms}, "
-                    f"{first}, {len(points) - first}, {_cxx_text(r.label)}}}")
+                    f"{first}, {len(points) - first}, {_cxx_text(r.label)}, {_cxx_text(op)}, {_cxx_text(rows_key)}}}")
     out += [f"//: {rates.device}'s rates ({rates.said}): {len(rows)} rows, {len(points)} points",
             f"inline constexpr int kRows = {len(rows)}, kPoints = {len(points)};", "",
             "struct Facts {", "  ::warpline::pricing::Row rows[kRows];", "  ::warpline::pricing::Point points[kPoints];",

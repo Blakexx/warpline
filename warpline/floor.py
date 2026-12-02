@@ -82,7 +82,7 @@ from .facts import SCHEMA, Card, Rate, Rates
 
 WORK_FORMAT = "warpline-work/1"
 #: the work a phase may declare, by kind
-WORK_KINDS = ("hbm", "l2", "shared", "tensor", "issue")
+WORK_KINDS = ("hbm", "l2", "shared", "tensor", "issue", "shared_port", "reduce")
 #: an issue class: the checker's instruction class spelled as a manifest's `class/<name>` (`select/compare` -> `select_compare`)
 _CLASS = re.compile(r"^[a-z][a-z_]*$")
 #: what an EXPRESSION may hold: numbers, the declaration's parameters, + - * / // % **, parentheses and these functions
@@ -207,6 +207,8 @@ class Quantity:
             return f"tensor {self.key[0]} {self.key[1]}"
         if self.kind == "issue":
             return f"issue.{self.key[0]}"
+        if self.kind in SCHEMA.costs:
+            return " ".join((self.kind, *self.key))
         return self.kind
 
 
@@ -292,6 +294,16 @@ def _quantities(work, where: str, parameters) -> list[Quantity]:
             raise FloorError(f"{at}: a tensor quantity names its shape and dtype (`m16n8k16`, `f16.f32`)")
         out.append(Quantity("tensor", (item["shape"], item["dtype"]), _amount(item.get("count"), f"{at}/count", parameters),
                             _situation(item, "tensor", at)))
+    #: THE MEASURED COSTS' KINDS (`SCHEMA.costs`): bytes of an operation, priced by the card's cost of it (cycles a 128 bytes)
+    for kind, name in (("shared_port", "shared.port"), ("reduce", "global.reduce")):
+        keys = SCHEMA.costs[name].keyed_by
+        for i, item in enumerate(work.get(kind, [])):
+            at = f"{where}/{kind}/{i}"
+            item = _mapping(item, at, (*keys, "bytes"))
+            if not all(isinstance(item.get(k), str) and item[k] for k in keys):
+                raise FloorError(f"{at}: a {kind} quantity names its {' and '.join(keys)} (the cost's key: "
+                                 f"{SCHEMA.costs[name].doc.split(':')[0]})")
+            out.append(Quantity(name, tuple(item[k] for k in keys), _amount(item.get("bytes"), f"{at}/bytes", parameters)))
     issue = work.get("issue", {})
     if not isinstance(issue, dict):
         raise FloorError(f"{where}/issue: an object of instruction classes to warp instructions")
@@ -618,9 +630,9 @@ def _floor(keys: tuple[str, ...], quantities: list[Quantity], values, rates: Rat
     if got.refused >= 0:
         q, key = quantities[got.refused]
         if got.why == pricing.NO_SITUATION:
-            _no_point(next(r for r in rates.rows if r.sms == sms and pricing.prices(rates, r, uses[got.refused], sms)
+            _no_point(next(r for r in rates.priced if r.sms == sms and pricing.prices(rates, r, uses[got.refused], sms)
                            and pricing.speed(rates, r, clock_ghz, q.situation)[0] <= 0), q.situation)
-        have = sorted({r.sms for r in rates.rows})
+        have = sorted({r.sms for r in rates.priced})
         raise FloorError(f"{key}: {q.label} is priced by no row of the rates on {sms} SMs (rows on {have} SMs): "
                          f"a stream with no probe is a gap, never a zero")
     by_row = {r.label: cycles for r, cycles, _ in got.rows}
@@ -650,7 +662,7 @@ def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float 
     result = _launch(work, rates, values, sms, float(clock_ghz), card)
     #: THE PIECES: between the clocks where some row's two nearest points change, every rate is one; the floor on each
     #: stretch is the launch's at a clock inside it, and neighbours with one floor are one piece
-    bounds = sorted({b for r in rates.rows for b in r.boundaries()})
+    bounds = sorted({b for r in rates.priced for b in r.boundaries()})
     inside = [bounds[0] / 2] if bounds else [float(clock_ghz)]
     inside += [(a + b) / 2 for a, b in zip(bounds, bounds[1:])] + ([bounds[-1] * 2] if bounds else [])
     pieces: list[Piece] = []
@@ -761,7 +773,7 @@ def _classed(work: Work, rates: Rates, values: dict[str, float], sms: int, clock
         phases[p.key], amounts[p.key] = _floor((p.key,), [(q, p.key) for q in p.work], values, rates, sms, clock_ghz, 1)
     groups = _groups(work, phases, values, rates, sms, clock_ghz, 1)
     cta_of = {p.key: p.cta for p in work.phases}
-    index = {id(r): i for i, r in enumerate(rates.rows)}
+    index = {id(r): i for i, r in enumerate(rates.priced)}
     where = _placed(work, values, sms, slots, counts)
     classed, chains = [], {}
     for k in work.classes:
@@ -769,7 +781,7 @@ def _classed(work: Work, rates: Rates, values: dict[str, float], sms: int, clock
         mine = [p for p in work.phases if p.cta == k.name]
         top = _floor(tuple(p.key for p in mine), [(q, p.key) for p in mine for q in p.work], values, rates, sms, clock_ghz, 1,
                      peak=True)[0]
-        peak = [0.0] * len(rates.rows)
+        peak = [0.0] * len(rates.priced)
         for label, cycles in top.by_row.items():
             peak[index[id(top.rows[label])]] = cycles
         classed.append(pricing.Classed(sum(g.cycles for g in own), tuple(peak), counts[k.name], *where[k.name]))
@@ -800,7 +812,7 @@ def _result(work: Work, rates: Rates, values, sms: int, clock_ghz: float, phases
     in, and the launch's work by quantity (each phase's x its class's count)."""
     top = max((chain, device), key=lambda f: f.ns)
     cycles, ns, binding = max(chain.cycles, device.cycles), top.ns, top.binding
-    family = {r.label: r.family for r in rates.rows}
+    family = {r.label: r.family for r in rates.priced}
     busy = []
     for g in groups:
         if binding is not None and any(v > 0 and family[label] == binding.family
@@ -933,7 +945,8 @@ COUNTERS = (
     Counter("hbm.write", "dram__bytes_write.sum", 1, "bytes", lambda q: q.kind == "hbm.write",
             lambda r: r.stream in ("hbm.write", "hbm")),
     Counter("l2", "lts__t_sectors_srcunit_tex.sum", 32, "bytes",
-            lambda q: q.kind in ("hbm.read", "hbm.write", "l2.own", "l2.shared"), lambda r: r.family == "l2"),
+            lambda q: q.kind in ("hbm.read", "hbm.write", "l2.own", "l2.shared", "global.reduce"),
+            lambda r: r.stream.startswith("l2.")),
     Counter("shared.read", "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum", 128, "bytes",
             lambda q: q.kind == "shared.read", lambda r: r.stream in ("shared.read", "shared")),
     Counter("shared.write", "l1tex__data_pipe_lsu_wavefronts_mem_shared_op_st.sum", 128, "bytes",
@@ -966,7 +979,7 @@ def expected(result: Result, tolerance: float = TOLERANCE) -> list[Expected]:
         work = sum(amount for q, amount in result.totals if c.counts(q))
         if not c.everywhere and work == 0:
             continue
-        rows = [r for r in result.rates.rows if r.sms == result.sms and c.prices(r)]
+        rows = [r for r in result.rates.priced if r.sms == result.sms and c.prices(r)]
         slow = min(rows, key=lambda r: speeds(result.rates, r, result.clock_ghz)[1]) if rows else None
         band = tolerance * result.ns * speeds(result.rates, slow, result.clock_ghz)[1] * result.sms if slow else 0.0
         out.append(Expected(c, work, max(0.0, work - band), work + band, slow.label if slow else None))
@@ -1025,11 +1038,11 @@ def report(result: Result) -> str:
     out.append(f"  launch: {result.ns:.6g} ns, {result.cycles:.6g} cycles, {binds} binds")
     cross = (f"at this clock's rates the chain binds below {result.crossover_ghz:.4g} GHz, the device above"
              if result.crossover_ghz else "one side has no work: no crossover")
-    out.append(f"  at any SM clock f, its piece's max(cycles / f, ns); {cross}:")
+    out.append(f"  at any SM clock f, its piece's floor is max(chain cycles / f, device ns); {cross}:")
     low = 0.0
     for piece in result.pieces:
-        span = f"{low:.4g} to {piece.to_ghz:.4g} GHz" if piece.to_ghz is not None else f"above {low:.4g} GHz"
-        out.append(f"    {span}: {piece.cycles:.6g} cycles, {piece.ns:.6g} ns")
+        span = f"{low:.6g} to {piece.to_ghz:.6g} GHz" if piece.to_ghz is not None else f"above {low:.6g} GHz"
+        out.append(f"    {span}: chain {piece.cycles:.6g} cycles, device {piece.ns:.6g} ns" + _piece_floor(piece, low))
         low = piece.to_ghz or low
     if result.binding is not None:
         idle = [f.keys[0] for f in result.phases if f.keys[0] not in result.busy and f.keys[0] not in result.serial]
@@ -1041,6 +1054,17 @@ def report(result: Result) -> str:
                    f"{e.counter.metric} x {e.counter.per:g})")
     out.append(f"  profile with: --profile {','.join(metrics(result))}")
     return "\n".join(out) + "\n"
+
+
+def _piece_floor(piece: Piece, low: float) -> str:
+    """A piece's floor in words: the two numbers a piece holds are the TERMS of max(cycles / f, ns), never one time (the chain's
+    cycles over a clock in GHz are nanoseconds), so the listing says the floor at the piece's ends and which term binds
+    there: at its low end (the clock's lowest, where the chain is longest) and its high end."""
+    def at(f: float) -> str:
+        return f"{piece.at(f):.6g} ns at {f:.6g} GHz ({'chain' if piece.cycles / f >= piece.ns else 'device'} binds)"
+    if piece.to_ghz is None:
+        return f"; floor {at(max(low, 1e-9) * 1.0000001)}" if low else ""
+    return f"; floor {at(piece.to_ghz)}" + (f", {at(low)}" if low else "")
 
 
 def to_data(result: Result) -> dict:
