@@ -91,6 +91,15 @@ numbers or expressions over its declared `parameters`, the cell's numbers. `test
     warps'), each with the SITUATION it runs in where the design fixes it (`warpgroups`, the warpgroups of an SM issuing it
     at once; `chain`, whether each warp's steps form a dependent chain): priced at the points that match ([points by
     situation](#points-by-situation));
+  - `reduce`: a list of `{"op", "rows", "bytes"}`, bytes of fp32 reductions into global memory (the card's `global.reduce` cost:
+    `op` `red.global.add.f32`, `red.global.add.v2.f32`; `rows` `own` or `spread`), priced by the card's cycles a 128 bytes of
+    that operation; `shared_port`: a list of `{"op", "bytes"}`, bytes an async copy lands at the shared-memory port (the card's
+    `shared.port` cost: `op` `ld.global.cg`, `cp.async.cg`, `cp.async.ca`). THE COSTS' KINDS ([the pricing
+    primitive](#the-pricing-primitive)): every cost the card holds is a kind of work, an SM's own stream of its bytes (a
+    cost's cycles a 128 bytes read as 128 bytes over them a cycle), its family the L2's (the reduce drain's lines) or the
+    shared memory's (the port): the idle check reads it so; no card that states no such cost prices them (refused: a cost
+    with no probe is a gap, never a zero). The reduce drain's bytes are counted with the `l2` counter's (past L1); a landing
+    at the port counts nothing of its own: the load's bytes are the `hbm` or `l2` quantity declared beside it.
   - `issue`: warp instructions by class: the checker's instruction classes (`warpline.checker.model.INSTRUCTION_CLASSES`)
     spelled as a loop's `class/<name>` figures are ([the manifest](../checker/manifest.md#a-kernels-figures)): `float`,
     `integer_address`, `shared_load`, ... The MMAs are the `tensor` kind, never an issue class `tensor` (refused: the
@@ -189,7 +198,9 @@ streams and the work each covers:
 | `issue.<class>` | the class's | |
 
 - A shared L2 quantity at footprint F is priced by the `l2.shared` row of the largest footprint at most F (a smaller
-  footprint reads no slower: the probes' rows show it). The rates depend on the pattern and the footprint: the own lines of
+  footprint reads no slower: the probes' rows show it). THE FOOTPRINT RULE BELOW THE SMALLEST ROW (T283): a footprint under
+  the table's smallest row's is priced by that smallest row, never refused: a table that small reads no slower than the
+  smallest probed one, so its rate is still a lower bound. The primitive's `prices` states it, so no caller clamps. The rates depend on the pattern and the footprint: the own lines of
   each SM past L1 read slower than one table every SM shares.
 - A row that covers two quantities (`hbm`, `shared`) prices their sum at the best of its own rate and its parts': a copy
   streams slower than a read (measured, [the floor's tests](#the-floors-tests)), and a read priced at the copy's rate would be bounded
@@ -245,7 +256,9 @@ situation's rate).
   the device's (`Result.pieces`, `Result.at(f)`, `Result.crossover_ghz`).
 
 `floor` prints the rates' source, the clock it is asked at, a phase a line, each overlap set, the chain, the device and the
-launch, the floor at any clock (C and N) and the crossover, which phases the
+launch, the floor at any clock (each piece's two TERMS, C cycles and N nanoseconds, never one time: the chain's cycles over a
+clock in GHz are nanoseconds, so a piece of 1.19 million cycles and 126 microseconds at 1.04 GHz floors at the chain's
+1.14 milliseconds; the listing prints each piece's floor at its ends and the term that binds there, T283) and the crossover, which phases the
 binding stream's family is busy in (IDLE where neither its own work nor a declared overlap is, nor a `serial`), each
 counted stream's expected count and band, and the metrics to profile with; `--json` gives the same.
 
@@ -259,7 +272,14 @@ library's planning pass passes its computed USAGE per resource, each tagged with
 `hbm.read` to `issue`, its key, `{warpgroups, chain}`, its amount), and gets back the COST and WHAT BINDS (`price`: each row's
 cycles and nanoseconds into the caller's arrays where given, the largest of every row's, of the SM's own streams' and of
 the device's, each with its binding row; or the first usage refused, `kNoRow`, a stream with no probe, or `kNoSituation`, a
-situation no point holds). It reads THE CARD'S GENERATED FACTS HEADER: `warpline card-header <card> -o FILE`, in the build
+situation no point holds). THE COSTS ARE KINDS OF WORK TOO (T283): a card's measured COSTS (`rates.costs`: an operation's
+cycles a 128 bytes, `shared.port` and `global.reduce` on the H100) are rows of two more streams, `kSharedPort` and
+`kGlobalReduce`, an SM's own, each row one point of rate 128 over its cycles bytes a cycle an SM on the table's SMs
+(`Rates.priced`: the facts' rows, then one row a cost), priced as any row is: `kUseSharedPort` (`Usage::op`) and
+`kUseGlobalReduce` (`Usage::op`, `Usage::rows`), an amount in bytes, so the cost's cycles are those bytes over 128 times
+its cycles over the SMs the work spreads on, its nanoseconds those at the clock, and `Price::binding` names its row when it
+binds. A usage whose `op` (and `rows`) no cost states is `kNoRow`. A SHARED L2 USAGE BELOW THE SMALLEST ROW'S FOOTPRINT is
+priced by the smallest row (the footprint rule, [the rates](#the-rates-warpline-rates2)). It reads THE CARD'S GENERATED FACTS HEADER: `warpline card-header <card> -o FILE`, in the build
 `defs.bzl`'s `warpline_card_header(name, card)` (a cc_library, `#include "warpline/cards/<slug>.hpp"`, never checked in), the
 card's facts as `constexpr int`s and its rows and points as one `constexpr` value (`card()`, its `view()` the primitive's
 `Card`), kept wherever the caller likes (a local, `__constant__` memory):
@@ -275,7 +295,7 @@ key, a shared L2 usage the row of the largest footprint at most its own), a row'
 (`rate_at`, [points by situation](#points-by-situation)), its speed (`speed`: a row of two streams at the best of it and its
 parts), and the cost. READERS OF RATES GO THROUGH IT (Blake, 2026-12-02, "5 ok"): the facts hold the data and select nothing
 (`Rate` has no `rate_at`), and a reader's rate at a clock and a situation is the binding's (`warpline.pricing.rate_at`,
-`warpline.pricing.speed`), one implementation. WARPLINE'S PYTHON FLOOR BINDS THE SAME C++ (`warpline/pricing.py`, by ctypes over
+`warpline.pricing.speed`), one implementation. WARPLINE'S PYTHON FLOOR BINDS THE SAME C++ (`warpline/pricing.py`, entry points version 4, by ctypes over
 `//:warpline/_pricing.so`, built from `warpline/pricing.cc`; `WARPLINE_PRICING_LIB` names another): `floor`'s phases, groups,
 the device's term, the counters' bands and the streams the counters show are priced through it, and `//tests/pricing:test_pricing`
 holds the H100's generated header, priced at compile time (a `static_assert`) and at run time, to the binding's prices over
@@ -290,7 +310,7 @@ CTA at one level, or one pipe's instructions (`warpline.floor.COUNTERS`):
 | stream | metric | x | counts the work's |
 |---|---|---|---|
 | `hbm.read`, `hbm.write` | `dram__bytes_read.sum`, `dram__bytes_write.sum` | 1 | `hbm` read, write bytes |
-| `l2` | `lts__t_sectors_srcunit_tex.sum` | 32 | every byte an SM moves past its L1: `hbm` read and write, `l2` own and shared |
+| `l2` | `lts__t_sectors_srcunit_tex.sum` | 32 | every byte an SM moves past its L1: `hbm` read and write, `l2` own and shared, `reduce` |
 | `shared.read`, `shared.write` | `l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum`, `..._op_st.sum` | 128 | `shared` read, write bytes (a wavefront 128 bytes: a bank conflict counts more) |
 | `tensor.hmma`, `tensor.imma` | `sm__inst_executed_pipe_tensor_op_hmma.sum`, `..._imma.sum` | 1 | the `tensor` MMAs of float, integer inputs |
 | `tensor.gmma`, `tensor.dmma` | `sm__inst_executed_pipe_tensor_op_gmma.sum`, `..._dmma.sum` | 1 | the warpgroup (`m64...`), double MMAs: Hopper's and the A100's, held where declared |

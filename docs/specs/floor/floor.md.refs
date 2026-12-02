@@ -9,11 +9,11 @@
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "83155b3a7a90cb43", "target": "docs/specs/floor/floor.md#cta-classes"}
 {"pinned_at": "58eb354fa908", "reviewed": true, "sha256": "2d3c372a9ddeaed5", "target": "docs/specs/floor/floor.md#points-by-situation"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "f20ccf24beb4587c", "target": "docs/specs/floor/floor.md#the-bound-and-the-idle-check"}
-{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "d223d3cce1ea8a50", "target": "docs/specs/floor/floor.md#the-counters"}
+{"pinned_at": "68506324abfb", "reviewed": true, "sha256": "fd37d6e8de08243a", "target": "docs/specs/floor/floor.md#the-counters"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "e1771257858b5352", "target": "docs/specs/floor/floor.md#the-floors-tests"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "734f98f456f4a577", "target": "docs/specs/floor/floor.md#the-pricing-primitive"}
 {"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "2facebe97e1ed7ec", "target": "docs/specs/floor/floor.md#the-probes"}
-{"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "24d7206f4c3c3ecb", "target": "docs/specs/floor/floor.md#the-rates-warpline-rates2"}
+{"pinned_at": "68506324abfb", "reviewed": true, "sha256": "50b93b0a39c2732b", "target": "docs/specs/floor/floor.md#the-rates-warpline-rates2"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "03c40c88d5ba463e", "target": "docs/specs/floor/floor.md#the-twin-check"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "99370f8020de5fc0", "target": "docs/specs/floor/floor.md#the-work-function"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "d7baf587824ba3bc", "target": "docs/specs/floor/floor.md#work-function-inputs"}
@@ -46,10 +46,10 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/facts/__init__.py"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "4b05bcbe24ba9aaf", "target": "warpline/facts/__init__.py::rates_of"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/floor.py"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "61ab264f9b076a9f", "target": "warpline/floor.py::COUNTERS"}
+{"pinned_at": "68506324abfb", "reviewed": true, "sha256": "e0a413b4d6296cbb", "target": "warpline/floor.py::COUNTERS"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "84759e479a1de104", "target": "warpline/floor.py::metrics"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "86b4a415f3c2f21c", "target": "warpline/floor.py::work_function"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "dc268ce231c300da", "target": "warpline/floor.py::work_of"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "", "target": "warpline/pricing.py"}
-{"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "d9a6858a0e10d244", "target": "warpline/pricing.py::rate_at"}
-{"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "0a423c4a724fa0ac", "target": "warpline/pricing.py::speed"}
+{"pinned_at": "68506324abfb", "reviewed": true, "sha256": "dcc6591ce54851a3", "target": "warpline/pricing.py::rate_at"}
+{"pinned_at": "68506324abfb", "reviewed": true, "sha256": "483988adf8e8308e", "target": "warpline/pricing.py::speed"}
