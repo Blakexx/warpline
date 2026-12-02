@@ -36,7 +36,9 @@ they came from:
   made ([the run layer](../../guides/run-layer.md));
 - `warpline/floor.py`: a kernel's floor from its declared work and a card's measured rates (read through the hardware facts),
   and the bound declarations written from it ([the floor](../floor/floor.md)): what judges a run manifest's time, read from neither module;
-- `warpline/cli.py`: the common verbs, `compare`, `run-manifest`, `run` and `floor`.
+- `warpline/pricing.py`: the pricing primitive's binding, the header `include/warpline/pricing.hpp` loaded as `warpline/_pricing.so`
+  (built from `warpline/pricing.cc`), which the floor prices through, and a card's generated facts header;
+- `warpline/cli.py`: the common verbs, `compare`, `run-manifest`, `run`, `floor` and `card-header`.
 
 The common part imports neither module. The checker writes the static manifest and gives a run manifest its `rules` (the profile
 rules on a profiler's exports); the recorder gives a run manifest its `figures` (its `summary` of the records). Each gives what it

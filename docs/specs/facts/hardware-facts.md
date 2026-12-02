@@ -86,7 +86,10 @@ each row a list of points ([below](#the-rates)). The H100's, at 8 clocks, 900 to
 
 Shipped: `h100-80gb-hbm3`, its rates measured by the probes at e6b937d at 8 locked SM clocks, 900 to 1980 MHz (under load
 the card runs at most about 1.83 GHz at its 1980 lock: that point's clock), each row a list of points; its costs the 1980
-lock's recording's. The SM's own streams (shared memory, the tensor pipe, the issue) show equal points a cycle at every
+lock's recording's. Its recordings predate the situations: `--legacy` wrote it from them (`record_card.legacy`: each tensor
+row in the situation that probe ran it, 4 warpgroups of independent accumulators, and each of its `wgmma.step` costs, one
+warpgroup's chain of m64nNk16 steps, as a tensor point of 1 warpgroup, `chain` true, 4 warp instructions over the step's
+cycles). The SM's own streams (shared memory, the tensor pipe, the issue) show equal points a cycle at every
 clock; HBM rises with the SM clock to about 3.22 TB/s at 1.2 GHz and holds there, and the L2 rises with it to about
 1.6-1.8 GHz. No floor test's run is under its floor at the clock it ran at ([the floor's tests](../floor/floor.md#the-floors-tests)).
 
@@ -106,12 +109,18 @@ rows, a row a STREAM. FACTS ARE IN THEIR NATIVE UNITS, RECONCILED AT THE CLOCK: 
 point states the clock it was measured at), and each rate is in its stream's SCOPE's unit: `sm` (shared memory, the tensor pipe, the issue: an SM's own, its work a cycle an SM) or
 `device` (HBM and the L2: every SM's at once, its work a nanosecond, the row's SMs together); the floor reconciles them at the SM
 clock it is asked at, a run's own. The streams are the schema's (the streams of `schema.json`'s rates), each with the
-quantities of work it covers and its scope. A CLOCK-DEPENDENT FACT IS A LIST OF POINTS: a row a card's recording measured
-at several locked SM clocks holds `points`, each `{"clock_ghz", "rate"}` (the clock its launches actually ran at, which a
-card under load may hold below its lock, and its rate there in the native unit; nothing else: no lock, count or runs), and its rate at a clock is the faster of the two points nearest it
-(`Rate.rate_at`): read at that clock in their native unit, the larger, so a floor stays a lower bound. No model is fitted;
-a fact that does not move with the clock shows equal points. A row states one of `rate` (one, every clock's) and
-`points`. A `warpline-rates/1` table (every rate a cycle an SM at a `clock_ghz`) is read as its `/2`
+quantities of work it covers and its scope. A FACT THAT DEPENDS ON ITS SITUATION IS A LIST OF POINTS
+([the floor's points by situation](../floor/floor.md#points-by-situation)): a row holds `points`, each a `rate` in its
+SITUATION: the SM clock its launches actually ran at (`clock_ghz`, which a card under load may hold below its lock; absent
+where the rate holds at every clock) and the stream's other situation keys it states (the schema's `situations`, a stream's
+`situated_by`: a tensor row's `warpgroups`, the warpgroups of an SM issuing it at once, and `chain`, whether each warp's
+steps form a dependent chain); nothing else: no lock, count or runs. Its rate at a declared situation (`Rate.rate_at`) is,
+of each of its situations the declared one matches (a key a point does not state matches any value, a key not declared
+any point), the faster of its two points nearest the clock (read at that clock in their native unit, the larger), and the
+fastest of those, so a floor stays a lower bound; a situation no point matches is refused (a gap, never another's rate).
+No model is fitted; a fact that does not move with the clock shows equal points, written as one rate of no clock. A row
+states one of `rate` (one, every situation's and clock's) and `points`; a probe's table writes a row a situation (its
+situation keys on the row, each with its own sweep), read as one row of their points. A `warpline-rates/1` table (every rate a cycle an SM at a `clock_ghz`) is read as its `/2`
 equal. What a row means and how the floor prices with it is [the floor's](../floor/floor.md#the-rates-warpline-rates2).
 
 A table also holds COSTS (`"costs"`, the schema's `costs`): one operation's measured cycles of the SM's clock, which a
@@ -119,11 +128,10 @@ model of a kernel prices its parts with and the floor does not read. Each has it
 
 | cost | key | the cycles |
 | --- | --- | --- |
-| `wgmma.step` | `shape`, `dtype` | one warpgroup's warpgroup MMA step in a chain into one accumulator, its group's round trip apart (a group of 8 steps less a group of 4, over 4), the warpgroup alone on its SM |
 | `shared.port` | `op` (`ld.global.cg`, `cp.async.cg`, `cp.async.ca`) | the shared-memory port's a 128 bytes a load hitting the L2 takes from it: what 8 warps of `ldmatrix` beside the load's 8 lose, over the bytes it moves |
 | `global.reduce` | `op` (`red.global.add.f32`, `red.global.add.v2.f32`), `rows` (`own`, `spread`) | an SM's a 128 bytes of fp32 reductions into global memory, every SM reducing, into lines of its CTA's own or lines every CTA shares |
 
-    "costs": [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0}]
+    "costs": [{"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.29}]
 
 Every row and cost of a table is its probe run's (or, for a `spec` table, the sheet's): a table holds no number another
 program measured. THE CARD RECORDS FACTS ONLY: a row is its stream and key, its `sms` and its `rate` (a fact whose points
@@ -133,8 +141,9 @@ each row's `runs`, its `sweep` of the work in flight, the count taken, `plateau`
 its check, and whether it is `valid` (its exact check held, its sweep reached a plateau; the card's writer refuses a
 recording with an invalid output). A reader of the rates reads none of them, and a hand-written table need not state them:
 
-    {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "sms": 132, "points": [
-      {"clock_ghz": 1.02, "rate": 0.66}, {"clock_ghz": 1.87, "rate": 0.665}, ...]}
+    {"stream": "tensor", "shape": "m64n8k16", "dtype": "bf16.f32", "sms": 132, "points": [
+      {"warpgroups": 4, "chain": false, "clock_ghz": 1.02, "rate": 0.66}, {"warpgroups": 4, "chain": false, "clock_ghz": 1.87, "rate": 0.665}, ...,
+      {"warpgroups": 1, "chain": true, "rate": 0.2222}]}
     {"stream": "hbm.read", "sms": 132, "rate": 3228.0}
 
 The probe's own table carries, beside its rows and costs, the facts the card states of itself (`"facts"`: a name to
@@ -151,7 +160,8 @@ h100 = facts.card("h100-80gb-hbm3")                 # by slug, or by the device'
 h100["sm_count"], h100["warp_size"]                 # the card's own fact, its architecture's
 facts.rates_of("h100-80gb-hbm3")                    # a shipped card's rates; or a file: a rates table, or a card's file
 facts.rates_of("h100-80gb-hbm3").row("hbm.read").rate                         # a stream's row on the table's SMs
-facts.rates_of("card.rates.json").cost("wgmma.step", "m64n8k16", "bf16.f32")  # a cost by its name and key, where a table states it
+facts.rates_of("h100-80gb-hbm3").row("tensor", "m64n8k16", "bf16.f32").rate_at(1.8, {"warpgroups": 1, "chain": True})  # at a situation
+facts.rates_of("card.rates.json").cost("shared.port", "cp.async.cg")          # a cost by its name and key, where a table states it
 facts.common("regs_per_thread")                     # 255: a fact every shipped architecture states alike
 ```
 

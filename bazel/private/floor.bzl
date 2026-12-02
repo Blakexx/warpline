@@ -1,5 +1,5 @@
 """`warpline_floor_bound`: a kernel's FLOOR as a build action (docs/specs/floor/floor.md): its work (a declaration's file, or a work function
-called with the cell) at a card's rates, written as the bound declarations its run manifests are judged by
+called with the descriptor and the cell) at a card's rates, written as the bound declarations its run manifests are judged by
 (`warpline_compare_test`, `bazel/private/checker.bzl`): the time within the project's factor of the floor, each counter the work
 expects within its band, and every stamped run within its tolerance of its plain twin. A project's gate is floor, then bound, then check, with no number copied by hand. Its default output
 is the declarations file (`<name>.json`); the output group `floor` holds the floor's text (`<name>.floor.txt`)."""
@@ -18,6 +18,8 @@ def _floor_bound_impl(ctx):
     args.add("--clock", ctx.attr.clock_ghz)
     if ctx.file.parameters:
         args.add("--parameters", ctx.file.parameters)
+    if ctx.file.descriptor:
+        args.add("--descriptor", ctx.file.descriptor)
     for name, value in sorted(ctx.attr.params.items()):
         args.add("--param", "%s=%s" % (name, value))
     args.add("--bound", bound)
@@ -33,7 +35,7 @@ def _floor_bound_impl(ctx):
     ctx.actions.run(
         executable = ctx.attr.cli[DefaultInfo].files_to_run,
         arguments = [args],
-        inputs = [f for f in (ctx.file.work, ctx.file.rates, ctx.file.parameters) if f],
+        inputs = [f for f in (ctx.file.work, ctx.file.rates, ctx.file.parameters, ctx.file.descriptor) if f],
         outputs = [bound, text],
         mnemonic = "WarplineFloor",
         progress_message = "warpline floor %{label}",
@@ -44,7 +46,8 @@ _floor_bound = rule(
     implementation = _floor_bound_impl,
     attrs = {
         "work": attr.label(allow_single_file = [".json"], doc = "the kernel's work declaration (`warpline-work/1`)"),
-        "work_function": attr.string(doc = "the kernel's work function, `module.path:function`, called with the cell"),
+        "work_function": attr.string(doc = "the kernel's work function, `module.path:function`, called with the " +
+                                            "descriptor and the cell"),
         "rates": attr.label(mandatory = True, allow_single_file = [".json"],
                             doc = "the card's rates (`warpline-rates/2`: the probes' table, or a card's facts with its " +
                                   "rates, `@warpline//:warpline/facts/cards/<device>.json`)"),
@@ -53,6 +56,8 @@ _floor_bound = rule(
                                                          "counters' bands"),
         "parameters": attr.label(allow_single_file = [".json"], doc = "the cell, a JSON object (`params` after it)"),
         "params": attr.string_dict(doc = "fields of the cell: a name to a number's text (or a text)"),
+        "descriptor": attr.label(allow_single_file = [".json"], doc = "the kernel's descriptor, a JSON object: the work " +
+                                                                      "function's first argument, beside the cell"),
         "factor": attr.string(mandatory = True, doc = "the bound's factor over the floor, the project's (`1.15`)"),
         "tolerance": attr.string(default = "0.05", doc = "the counters' band, a share of the floor at each stream's rate"),
         "twin_tolerance": attr.string(default = "0.05", doc = "the twin's band: every stamped run within this share of " +
@@ -71,10 +76,10 @@ def warpline_floor_bound(name, work = None, work_function = None, deps = [], **k
     Args:
       name: the target; its default output is `<name>.json`, the declarations.
       work: the work declaration's file (`warpline-work/1`); or
-      work_function: the work function, `module.path:function`, imported from `deps` and called with the cell (`parameters`
-        and `params`): its object is the work.
+      work_function: the work function, `module.path:function`, imported from `deps` and called with the kernel's
+        descriptor (`descriptor`, a JSON file; none: `{}`) and the cell (`parameters` and `params`): its object is the work.
       deps: the py_library targets the work function's module is in.
-      **kwargs: `rates` (mandatory), `clock_ghz` (mandatory), `parameters`, `params`, `factor` (mandatory), `tolerance`,
+      **kwargs: `rates` (mandatory), `clock_ghz` (mandatory), `parameters`, `params`, `descriptor`, `factor` (mandatory), `tolerance`,
         `twin_tolerance`, `figure`,
         `kernel`, `reason`, and the common attributes.
     """

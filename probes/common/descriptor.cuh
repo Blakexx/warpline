@@ -6,7 +6,7 @@
 //
 //   constexpr probes::Answer kSm90a[] = {
 //       {"hbm.read", probes::global_stream(probes::Global::read)},
-//       {"tensor", probes::mma_rate(), probes::wgmma_rate()},
+//       {"tensor", probes::mma_rate(), probes::wgmma_rate(8), probes::wgmma_rate(64)},
 //       {"regs_per_thread", probes::not_measurable("no runtime attribute states it ...")},
 //       ...};
 #pragma once
@@ -35,7 +35,7 @@ struct Unmeasured {
 constexpr Unmeasured not_measurable(std::string_view why) { return {why}; }
 
 //: the most measures one fact takes
-constexpr int kMeasures = 4;
+constexpr int kMeasures = 8;
 
 //: AN ANSWER: a fact and the measures of it, or why it is not measurable
 struct Answer {

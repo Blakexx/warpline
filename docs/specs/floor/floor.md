@@ -3,6 +3,11 @@ id: floor/floor
 spec: A kernel's floor is its work over a card's rates, computed as a function of the SM clock, and the bounds written from it judge every run of the kernel.
 applies-to:
   - "warpline/floor.py"
+  - "warpline/pricing.py"
+  - "warpline/pricing.cc"
+  - "include/warpline/pricing.hpp"
+  - "bazel/private/pricing.bzl"
+  - "tests/pricing/**"
   - "bazel/private/floor.bzl"
   - "bazel/private/probe.bzl"
   - "bazel/private/recording.bzl"
@@ -15,12 +20,14 @@ applies-to:
 A FLOOR is what a kernel's work cannot take less than on a card: each stream's work over the rate the card reached on it,
 and the stream that binds. It predicts nothing: it is a lower bound, and a project's target is a factor over it. Its inputs:
 
-- the kernel's WORK, a function of the CELL (the sizes and names that pick the kernel's instance) to its resource use, by
-  phase and by stream (`warpline-work/1`, [the work function](#the-work-function));
+- the kernel's WORK, a function of its DESCRIPTOR and its CELL (the sizes and names that pick the kernel's instance) to its
+  resource use, by phase and by stream, or by CTA class (`warpline-work/1`, [the work function](#the-work-function));
 - the card's RATES, a table (`warpline-rates/2`, [the hardware facts](../facts/hardware-facts.md)' form): measured by the probes on the card
   ([the probes](#the-probes)), a card's whose facts warpline ships ([the rates](#the-rates-warpline-rates2)), or
   hand-written from a spec sheet;
-- the CELL itself: `--parameters cell.json` (a JSON object) and `--param NAME=VALUE` (a number where it reads as one).
+- the CELL itself: `--parameters cell.json` (a JSON object) and `--param NAME=VALUE` (a number where it reads as one), and
+  the kernel's DESCRIPTOR a work function takes beside it (`--descriptor descriptor.json`, [the work
+  function](#work-function-inputs)).
 
 ```
 python -m warpline floor my.kernels:work --rates h100-80gb-hbm3 --clock 1.98 --parameters cell.json [-o FILE]  # the floor
@@ -30,8 +37,9 @@ python -m warpline floor kernel.work.json --rates card.rates.json --clock 1.98 -
 python -m warpline compare stamped.run.manifest.json profiled.run.manifest.json --declare kernel.bound.json  # a run judged
 ```
 
-The code is the common part's `warpline/floor.py` ([the two modules](../platform/modules.md)); it reads neither module, and reads the
-rates through the hardware facts (`warpline/facts/`) as any consumer does. The bounds it
+The code is the common part's `warpline/floor.py` ([the two modules](../platform/modules.md)); it reads neither module, reads the
+rates through the hardware facts (`warpline/facts/`) as any consumer does, and prices through the pricing primitive
+([below](#the-pricing-primitive)). The bounds it
 writes are judged by the common checkers (`warpline/checkers.py`) over a run's manifests ([the run manifest](../run/run-manifest.md)):
 the time on a stamped run's, the counters on a profiled run's. The gate is FLOOR, then BOUND, then CHECK, and it closes a
 loop: the floor is priced from the work, and the work is held against what the hardware counted, so a work function that
@@ -44,9 +52,16 @@ compute the design requires of it, as a function of the cell. What happens insid
 choice, bounded only by the rules a project sets on how it must behave; the implementation's objective is a CTA whose
 counters match the work's expected counters and whose time comes within the factor of the floor.
 
-A WORK FUNCTION is a Python callable from the cell (a dict) to the work (a `warpline-work/1` object, below), named
-`module.path:function`: `floor` imports it (`warpline.floor.work_function`) and calls it with the cell, and the object it
-returns is validated as a file is (`warpline.floor.work_of`). Its amounts are numbers it computed; the format's expressions
+<a id="work-function-inputs"></a>
+
+A WORK FUNCTION TAKES THE DESCRIPTOR AND THE CELL, MIRRORING THE KERNEL'S INPUT, AND MODELS ONLY THE WORK DONE (Blake,
+2026-12-02): a Python callable `work(descriptor, cell)`, each a dict (the kernel's descriptor, what it is launched with:
+`--descriptor FILE`, the build's `descriptor`, `{}` where none is given; and the cell), to the work (a `warpline-work/1`
+object, below), named `module.path:function`: `floor` imports it (`warpline.floor.work_function`) and calls it with both, and
+the object it returns is validated as a file is (`warpline.floor.work_of`). It reads no rate and no card: the card's facts
+reach the price through warpline's pricing ([the pricing primitive](#the-pricing-primitive)), its situations through the
+work's declared `warpgroups` and `chain`, its SMs' slots through `ctas_per_sm`, a `footprint` or `persistent`
+([CTA classes](#cta-classes)). Its amounts are numbers it computed; the format's expressions
 are there for the file form. The FILE FORM, for a project that writes no Python, is the same object as JSON, its amounts
 numbers or expressions over its declared `parameters`, the cell's numbers. `tests/tile_work.py` is a work function and
 `tests/floor/tile.work.json` the same work as a file.
@@ -72,7 +87,10 @@ numbers or expressions over its declared `parameters`, the cell's numbers. `test
   - `l2`: a list of `{"pattern": "own", "bytes": B}` (lines each SM reads alone, past L1) and `{"pattern": "shared",
     "footprint": F, "bytes": B}` (lines every CTA reads, from a table of F bytes);
   - `shared`: `read`, `write`, bytes;
-  - `tensor`: a list of `{"shape", "dtype", "count"}`, warp-level MMA instructions;
+  - `tensor`: a list of `{"shape", "dtype", "count"}`, MMA warp instructions (a warpgroup MMA's step one of each of its 4
+    warps'), each with the SITUATION it runs in where the design fixes it (`warpgroups`, the warpgroups of an SM issuing it
+    at once; `chain`, whether each warp's steps form a dependent chain): priced at the points that match ([points by
+    situation](#points-by-situation));
   - `issue`: warp instructions by class: the checker's instruction classes (`warpline.checker.model.INSTRUCTION_CLASSES`)
     spelled as a loop's `class/<name>` figures are ([the manifest](../checker/manifest.md#a-kernels-figures)): `float`,
     `integer_address`, `shared_load`, ... The MMAs are the `tensor` kind, never an issue class `tensor` (refused: the
@@ -84,6 +102,40 @@ numbers or expressions over its declared `parameters`, the cell's numbers. `test
 - `serial`: a phase that runs alone, with the reason no overlapped form exists. It is priced like any other; the
   [idle check](#the-bound-and-the-idle-check) admits it.
 - `kernel`: the pattern the bound names (`--kernel` overrides it); `about`: a note.
+
+<a id="cta-classes"></a>
+
+#### CTA classes
+
+A launch whose CTAs differ (Blake, 2026-12-02: one searcher beside N writers; a fixed grid, or a persistent one of resident
+CTAs pulling N units) declares CTA CLASSES in place of `phases`, `overlap` and `serial`, each class its own:
+
+```json
+{"format": "warpline-work/1", "kernel": "^my::kernel<", "parameters": ["writers"], "ctas_per_sm": 1,
+ "classes": [{"name": "searcher", "count": 1, "phases": [{"role": "search", "phase": "phase.walk", "work": {
+                "tensor": [{"shape": "m64n8k16", "dtype": "bf16.f32", "count": 4096, "warpgroups": 1, "chain": true}]}}]},
+             {"name": "writer", "count": "writers", "phases": [{"role": "write", "phase": "phase.store", "work": {
+                "hbm": {"write": 65536}}}]}]}
+```
+
+- A class's `count` is its CTAs (an expression, a whole number); its phases' work is ONE CTA's. A phase is one class's (no
+  key twice); an overlap set's phases are one class's.
+- THE SLOTS: a fixed grid's are its SMs x the CTAs an SM holds at once, `ctas_per_sm` (an expression) or its `footprint`
+  (`{"threads", "registers", "shared"}`: a CTA's threads, registers a thread and shared bytes, placed by the card's facts:
+  the least of the SM's CTAs, threads, registers and shared memory over the CTA's, `pricing::resident`, the registers
+  unrounded so never fewer CTAs than the hardware holds; `--rates` then names a card, not a bare table); a persistent
+  launch's are its resident CTAs (`persistent`, an expression), its classes' counts the units they pull.
+- THE FLOOR SCHEDULES THE CLASSES (`floor._classed`): each class's CTA priced alone, on one SM, by the pricing primitive (its
+  CYCLES, its groups' floors on the SM's own streams at its declared situations, in sequence; and its PEAK, its work on each
+  row at the fastest situation), and THE LIST SCHEDULER (`pricing::schedule`, the primitive's) places the classes' CTAs in
+  their order, each on the slot that frees first (a tie the lower slot; slot i on SM i mod the SMs, so a wave fills one slot
+  of every SM before the next), its slot busy its cycles. An SM takes the larger of its last slot's end and its CTAs' summed
+  peak on one row (CTAs resident at once share the SM's pipes: a tensor CTA beside a shared-memory one overlaps, two tensor
+  CTAs sum); the launch's SMs' side is the BUSIEST SM's: its waves, its tail and its classes' unevenness in one number
+  (`Result.schedule`: its cycles, its SM, its slots' end, its row, the CTAs, slots and waves). No CTA is simulated cycle by
+  cycle. HBM and the L2 stay LAUNCH-WIDE: the device's term prices every CTA's work at once (each class's x its count), and
+  the counters count the same. The binding row is the busiest SM's summed row where it binds, else the slowest class's
+  chain's.
 
 Declaring less work than the kernel does lowers its floor; [the counters](#the-counters) refuse it on a profiled run.
 Declaring work no rate row prices is refused (a stream with no probe is a gap, never a zero).
@@ -139,6 +191,24 @@ streams and the work each covers:
   it (on an H100, an own slice past L1 measured about 31 bytes a cycle an SM on 132 SMs and about 52 on 66).
 - An MMA is priced by its `tensor` row (which must exist) and by the `issue` row, whose slot it takes.
 
+<a id="points-by-situation"></a>
+
+#### Points by situation
+
+A RATE THAT DEPENDS ON THE SITUATION IS A LIST OF (SITUATION, PRICE) POINTS, as a clock-dependent one is (Blake,
+2026-12-02): a row's `points` each hold a rate and the situation it was measured in, the SM clock its launches ran at and
+the stream's situation keys (the facts' schema's `situations`, a stream's `situated_by`, [the rates](../facts/hardware-facts.md#the-rates)).
+The `tensor` rows are keyed by the instruction's shape (the row's key) and situated by the warpgroups of an SM issuing it
+at once (`warpgroups`, a warpgroup 4 warps) and whether its steps form a dependent chain (`chain`): the probe keeps its
+whole sweep of situations, every point, not only its best (a step of m64n8k16 is 18 cycles in one warpgroup's chain, its
+4 warp instructions 0.222 a cycle; four warpgroups' independent accumulators reach the pipe's peak). THE FLOOR PRICES A
+STEP AT THE POINT MATCHING WHAT THE KERNEL DECLARES: a work's `tensor` quantity states the situation the design runs it in
+(`{"shape": "m64n8k16", "dtype": "bf16.f32", "count": ..., "warpgroups": 1, "chain": true}`), and its row's rate there is,
+of each situation that matches it (a key the quantity does not declare matches any; a key a point does not state, any
+declared), the faster of its two points nearest the clock, and the fastest of those (`Rate.rate_at`, `speeds`). A
+quantity that declares none is priced at the fastest situation's, the pipe's peak: a lower bound for any; a situation no
+point matches is refused (`holds no point at warpgroups 2`: a gap, never another situation's rate).
+
 ### The floor
 
 - THE FLOOR IS A FUNCTION OF THE SM CLOCK: `floor` is asked at a clock (`--clock GHZ`, `floor.floor(..., clock_ghz)`: a
@@ -163,6 +233,37 @@ streams and the work each covers:
 launch, the floor at any clock (C and N) and the crossover, which phases the
 binding stream's family is busy in (IDLE where neither its own work nor a declared overlap is, nor a `serial`), each
 counted stream's expected count and band, and the metrics to profile with; `--json` gives the same.
+
+<a id="the-pricing-primitive"></a>
+
+### The pricing primitive
+
+WARPLINE OWNS PRICING AS ONE C++ PRIMITIVE, CALLABLE ON THE HOST AND THE DEVICE (Blake, 2026-12-02):
+`include/warpline/pricing.hpp` (`@warpline//:pricing`), header-only, no allocation and no standard library. A kernel
+library's planning pass passes its computed USAGE per resource, each tagged with its SITUATION (`Usage`: a kind of work,
+`hbm.read` to `issue`, its key, `{warpgroups, chain}`, its amount), and gets back the COST and WHAT BINDS (`price`: each row's
+cycles and nanoseconds into the caller's arrays where given, the largest of every row's, of the SM's own streams' and of
+the device's, each with its binding row; or the first usage refused, `kNoRow`, a stream with no probe, or `kNoSituation`, a
+situation no point holds). It reads THE CARD'S GENERATED FACTS HEADER: `warpline card-header <card> -o FILE`, in the build
+`defs.bzl`'s `warpline_card_header(name, card)` (a cc_library, `#include "warpline/cards/<slug>.hpp"`, never checked in), the
+card's facts as `constexpr int`s and its rows and points as one `constexpr` value (`card()`, its `view()` the primitive's
+`Card`), kept wherever the caller likes (a local, `__constant__` memory):
+
+    #include "warpline/cards/h100_80gb_hbm3.hpp"
+    namespace h100 = warpline::cards::h100_80gb_hbm3;
+    constexpr h100::Facts k = h100::card();
+    const warpline::pricing::Usage use[] = {{warpline::pricing::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1}, steps * 4}};
+    const warpline::pricing::Price p = warpline::pricing::price(k.view(), use, 1, h100::sm_count, 1, 1.8);  // one CTA's, at 1.8 GHz
+
+The primitive is THE ONE IMPLEMENTATION: which rows price a usage (`prices`: every row whose stream covers its kind at its
+key, a shared L2 usage the row of the largest footprint at most its own), a row's rate at a clock and a situation
+(`rate_at`, [points by situation](#points-by-situation)), its speed (`speed`: a row of two streams at the best of it and its
+parts), and the cost. WARPLINE'S PYTHON FLOOR BINDS THE SAME C++ (`warpline/pricing.py`, by ctypes over
+`//:warpline/_pricing.so`, built from `warpline/pricing.cc`; `WARPLINE_PRICING_LIB` names another): `floor`'s phases, groups,
+the device's term, the counters' bands and the streams the counters show are priced through it, and `//tests/pricing:test_pricing`
+holds the H100's generated header, priced at compile time (a `static_assert`) and at run time, to the binding's prices over
+the card's facts file, the header's streams, scopes and covers to the facts' schema, and the facts reader's
+`Rate.rate_at` to the primitive's; `//tests/pricing:device` compiles the header and the primitive as device code (sm_90a).
 
 ### The counters
 
@@ -260,7 +361,7 @@ a run stamped in more detail is a detail run, read beside the coarse ones and no
 ### In the build graph
 
 `defs.bzl`'s `warpline_floor_bound` is the floor as a build action: the work (`work`, a declaration's file, or
-`work_function`, `module.path:function`, with the `deps` its module is in), the rates (a file: the project's own table, or a
+`work_function`, `module.path:function`, with the `deps` its module is in, and the kernel's `descriptor`, a JSON file), the rates (a file: the project's own table, or a
 shipped card's facts, `@warpline//:warpline/facts/cards/h100-80gb-hbm3.json`), the SM clock the floor is asked at
 (`clock_ghz`: the bound judges each run at its own, and this one prices the counters' bands), the cell (`parameters`, a
 JSON file, and `params`, a name to a value's text), the project's `factor`, the counters' `tolerance`, the twin's
@@ -294,7 +395,7 @@ parameters, or says why it is not measurable there:
     constexpr Answer kSm90a[] = {
         {"hbm.read", global_stream(Global::read)},
         {"l2.shared", l2_stream(L2::shared, 131072), l2_stream(L2::shared, 1048576), ...},
-        {"tensor", mma_rate(), wgmma_rate()},
+        {"tensor", mma_rate(), wgmma_rate(8), wgmma_rate(16), wgmma_rate(32), wgmma_rate(64)},
         {"sm_count", attribute("cudaDevAttrMultiProcessorCount")},
         {"shared", not_measurable("no primitive measures a mix of shared-memory loads and stores yet: ...")},
         ...};
@@ -311,8 +412,8 @@ primitives:
 | `global_stream(read \| write \| copy)` | `stream.cuh` | the `hbm.read`, `hbm.write`, `hbm` rows: a CTA its own slice of a 1 GiB table once, swept over 2, 4, 8, 16 loads (stores) a thread a trip |
 | `l2_stream(own)`, `l2_stream(shared, F)` | `stream.cuh` | `l2.own` (a CTA its own slice past L1, every SM's slice in the L2) and `l2.shared` at footprint F (every CTA one table past L1; a footprint the L2 does not hold is no row), swept over 2, 4, 8, 16, 24 loads a thread a trip (24, the most a thread's registers hold: at 16 the 128 KB footprint's rate still rose), a trip longer than the footprint reading it again |
 | `shared_stream(read \| write)` | `shared.cuh` | `shared.read`, `shared.write`: conflict-free 16-byte accesses, swept over 1, 2, 3, 6 a thread a trip (8 KB a CTA each) |
-| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`, swept over 2, 4, 8, 16, 24 independent accumulators a warp, 24 the most 16 warps' registers hold; fragments read once before the loop; the pipe's peak is 2/3 MMA a cycle an SM, 1.5 cycles each, which no NVIDIA documentation states: it is the floor test's own loop's 0.9998 x 2/3, and the probe's rate must reach it), `issue` (FFMA and LOP3 chains on two pipes, swept over 2, 4, 8 chains a pipe), `issue.float` (512 FFMA a trip, swept over 4, 8, 16, 32 chains) |
-| `wgmma_rate()`, `wgmma_step(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64n64k16 bf16.f32 (4 warpgroups, A from registers, swept over 2, 4, 8 steps a commit group), and the `wgmma.step` cost of m64nNk16 (a latency chain: one warpgroup an SM, groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) |
+| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`) at each situation, 4, 8, 12 and 16 warps a CTA (`warpgroups` 1 to 4), each `chain` false (swept over 2, 4, 8, 16, 24 independent accumulators a warp, 24 the most 16 warps' registers hold) and `chain` true (one accumulator a warp, each MMA into the one before it: one count, `in_flight` 1, its own plateau); fragments read once before the loop; the pipe's peak is 2/3 MMA a cycle an SM, 1.5 cycles each, which no NVIDIA documentation states: it is the floor test's own loop's 0.9998 x 2/3, and the probe's rate must reach it), `issue` (FFMA and LOP3 chains on two pipes, swept over 2, 4, 8 chains a pipe), `issue.float` (512 FFMA a trip, swept over 4, 8, 16, 32 chains) |
+| `wgmma_rate(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64nNk16 bf16.f32, N 8, 16, 32, 64, both operands shared tiles of ones, at each situation, 1 to 4 warpgroups a CTA (`warpgroups`): `chain` false (each warpgroup's steps alternately into 2 accumulators, swept over 2, 4, 8 steps a commit group) and `chain` true (each warpgroup's steps into one accumulator: a group of 8 steps less a group of 4, over 4, the group's round trip apart; W warpgroups' 4 warp instructions over a step's cycles, the 8-step launch's clock its evidence) |
 | `shared_port(op)` | `port.cuh` | the `shared.port` cost of `ld.global.cg`, `cp.async.cg`, `cp.async.ca`: 8 warps of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds, and the ldmatrix warps alone (a card whose L2 or a CTA's shared memory is smaller has none) |
 | `reduce_rate(form, lines)` | `reduce.cuh` | the `global.reduce` cost of `red.global.add.f32` and the sm_90 `red.global.add.v2.f32`, into 64 lines of each CTA's own or 1,024 lines every CTA shares, swept over 4, 8, 16 reductions a warp a trip |
 | `attribute(name)`, `compute_capability()` | `attribute.cuh` | a fact the card states of itself, a runtime attribute (`sm_count`, `l2_bytes`, and the architecture's `warp_size`, `regs_per_cta`, ...) |
@@ -392,17 +493,22 @@ locks the clock), each output a directory holding its table and the lock it aske
 writes them into the checkout's card (`probes/record/record_card.py`): the card facts the probe measured as the card's
 own, the architecture facts it measured held to the architecture's file (a card that differs is refused), the recordings'
 probe commit held to the checkout's (`-dirty` where `probes/` differs from its HEAD), a recording with an invalid row or
-cost refused, named with the reason it gave, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording,
-its count that did the most work in time there, the SM clock that count's launch actually ran at (a card under tensor load
-runs below its lock: the point is where it ran) and its rate there in its native unit; the costs the highest lock's
-recording's. THE CARD HOLDS FACTS ONLY: a point is its `clock_ghz` and `rate` (the floor reads no lock: the clock a point
-ran at is the one it prices by), a row its stream, key, SMs and rate or points (a fact whose points are all one rate is that
-`rate`), a cost its cycles, and one provenance line, the table's `source` and `about` (the probe's file and commit, the
+cost refused, named with the reason it gave, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording
+and a situation (the probe writes a row a situation: [points by situation](#points-by-situation)), its count that did the
+most work in time there, the SM clock that count's launch actually ran at (a card under tensor load runs below its lock:
+the point is where it ran) and its rate there in its native unit; the costs the highest lock's recording's. THE CARD HOLDS
+FACTS ONLY: a point is its situation keys, its `clock_ghz` and its `rate` (the floor reads no lock: the clock a point ran
+at is the one it prices by), a row its stream, key, SMs and rate or points (a situation whose points are all one rate is
+one point of no clock, and a row of one such and no situation that `rate`; a row timed at no clock, a chain's step in the
+SM's own cycles, must read alike at every lock), a cost its cycles, and one provenance line, the table's `source` and `about` (the probe's file and commit, the
 locks); the runs, sweep, count in flight, plateau, lock, the probe's words and its check stay in the recordings
 (`rates.json`). No model is fitted and no scope is tested.
 
     bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
     bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*
+
+`--legacy` writes the card from recordings of the probe before situations (`record_card.LEGACY`, e6b937d: the H100's
+shipped card), each read as that probe ran it (`record_card.legacy`), their commit kept as the card's source.
 
 On a machine with the card, `bazel run //probes/record:card -- --probe-bin probes/sm90a.bin` runs the probe at the clock
 the card runs at and writes it at once (a row of one rate each). The tables

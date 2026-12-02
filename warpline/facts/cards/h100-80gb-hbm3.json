@@ -21,32 +21,8 @@
    "card": "NVIDIA H100 80GB HBM3",
    "probe": "e6b937de205e3233ef308d5bf09a601fd99c4a71"
   },
-  "about": "probes/sm90a.cu at e6b937de205e, recorded at 8 locked SM clocks (900, 1050, 1200, 1350, 1500, 1650, 1800, 1980 MHz): a row a list of points (the SM clock its launch ran at, its rate there), the costs the 1980 MHz recording's",
+  "about": "probes/sm90a.cu at e6b937de205e, recorded at 8 locked SM clocks (900, 1050, 1200, 1350, 1500, 1650, 1800, 1980 MHz): a row a list of points (each its situation: the SM clock its launch ran at, where it moves with it, and the stream's situation keys; and its rate there), the costs the 1980 MHz recording's",
   "costs": [
-   {
-    "cost": "wgmma.step",
-    "shape": "m64n8k16",
-    "dtype": "bf16.f32",
-    "cycles": 18
-   },
-   {
-    "cost": "wgmma.step",
-    "shape": "m64n16k16",
-    "dtype": "bf16.f32",
-    "cycles": 20
-   },
-   {
-    "cost": "wgmma.step",
-    "shape": "m64n32k16",
-    "dtype": "bf16.f32",
-    "cycles": 23.9996
-   },
-   {
-    "cost": "wgmma.step",
-    "shape": "m64n64k16",
-    "dtype": "bf16.f32",
-    "cycles": 31.9996
-   },
    {
     "cost": "shared.port",
     "op": "ld.global.cg",
@@ -479,34 +455,50 @@
     "sms": 132,
     "points": [
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 0.9,
       "rate": 0.664456
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.0499,
       "rate": 0.664503
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.1999,
       "rate": 0.664525
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.3649,
       "rate": 0.664514
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.4989,
       "rate": 0.662066
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.6497,
       "rate": 0.66417
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.8142,
       "rate": 0.663226
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.8298,
       "rate": 0.664504
      }
@@ -519,36 +511,57 @@
     "sms": 132,
     "points": [
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 0.9001,
       "rate": 0.124988
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.05,
       "rate": 0.124997
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.2,
       "rate": 0.124998
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.365,
       "rate": 0.124998
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.5,
       "rate": 0.124997
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.6498,
       "rate": 0.12493
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.8145,
       "rate": 0.124795
      },
      {
+      "warpgroups": 4,
+      "chain": false,
       "clock_ghz": 1.8299,
       "rate": 0.124998
+     },
+     {
+      "warpgroups": 1,
+      "chain": true,
+      "rate": 0.12500156251953148
      }
     ]
    },
@@ -625,6 +638,45 @@
      {
       "clock_ghz": 1.8298,
       "rate": 3.9549
+     }
+    ]
+   },
+   {
+    "stream": "tensor",
+    "shape": "m64n8k16",
+    "dtype": "bf16.f32",
+    "sms": 132,
+    "points": [
+     {
+      "warpgroups": 1,
+      "chain": true,
+      "rate": 0.2222222222222222
+     }
+    ]
+   },
+   {
+    "stream": "tensor",
+    "shape": "m64n16k16",
+    "dtype": "bf16.f32",
+    "sms": 132,
+    "points": [
+     {
+      "warpgroups": 1,
+      "chain": true,
+      "rate": 0.2
+     }
+    ]
+   },
+   {
+    "stream": "tensor",
+    "shape": "m64n32k16",
+    "dtype": "bf16.f32",
+    "sms": 132,
+    "points": [
+     {
+      "warpgroups": 1,
+      "chain": true,
+      "rate": 0.1666694444907415
      }
     ]
    }

@@ -4,6 +4,7 @@ check). Synthetic declarations, rates and run manifests: no GPU."""
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -105,6 +106,20 @@ class WorkFunction(unittest.TestCase):
         declared = floor.floor(floor.work_of(str(tile), {"n": 10}), rates, {"n": 10}, 1.0)
         self.assertEqual(floor.declarations(made, "^t\\(", 1.15), floor.declarations(declared, "^t\\(", 1.15))
 
+    def test_a_work_function_takes_the_descriptor_and_the_cell(self):
+        """It mirrors the kernel's input: the descriptor (none given: {}) and the cell, each its own copy."""
+        seen = []
+        module = type(sys)("descriptor_work")
+        module.work = lambda descriptor, cell: seen.append((descriptor, cell)) or {
+            "format": "warpline-work/1", "phases": [{"role": "a", "phase": "x", "work": {"shared": {"read": cell["n"]}}}]}
+        sys.modules["descriptor_work"] = module
+        floor.work_of("descriptor_work:work", {"n": 4}, {"sms": 132, "dv": 64})
+        floor.work_of("descriptor_work:work", {"n": 4})
+        self.assertEqual(seen, [({"sms": 132, "dv": 64}, {"n": 4}), ({}, {"n": 4})])
+        with self.assertRaises(floor.FloorError) as e:
+            floor.work_of("descriptor_work:work", {"n": 4}, [1])
+        self.assertIn("the descriptor is a JSON object", str(e.exception))
+
     def test_refusals(self):
         for name, needle in (("no form", "neither a file nor a work function"), ("tile_work:none", "cannot be imported"),
                              ("no_such_module:work", "cannot be imported")):
@@ -180,6 +195,27 @@ class Floors(unittest.TestCase):
         with self.assertRaises(facts.FactsError):
             facts.load_rates(json.dumps({**rates, "rows": [{"stream": "issue", "rate": 1, "points": points}]}))
 
+    def test_a_step_is_priced_at_the_point_its_situation_matches(self):
+        """A tensor quantity declares its situation (the warpgroups issuing at once, whether its steps form a chain): its row
+        prices it at the points that match; none declared, at the fastest of every situation's; a situation no point
+        matches is refused, never priced at another's."""
+        rates = {**RATES, "rows": [r for r in RATES["rows"] if r["stream"] != "tensor"] + [
+            {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "points": [
+                {"warpgroups": 4, "chain": False, "rate": 0.5}, {"warpgroups": 1, "chain": True, "rate": 0.125}]}]}
+
+        def mma(**situation):
+            return {**WORK, "phases": [{"role": "c", "phase": "mma", "work": {"tensor": [
+                {"shape": "m16n8k16", "dtype": "f16.f32", "count": 4000, **situation}]}}], "overlap": []}
+        self.assertEqual(result(mma(), rates).cycles, 4000 / (0.5 * 4))
+        self.assertEqual(result(mma(warpgroups=1, chain=True), rates).cycles, 4000 / (0.125 * 4))
+        self.assertEqual(result(mma(chain=True), rates).cycles, 4000 / (0.125 * 4))
+        with self.assertRaises(floor.FloorError) as e:
+            result(mma(warpgroups=2), rates)
+        self.assertIn("holds no point at warpgroups 2", str(e.exception))
+        with self.assertRaises(floor.FloorError) as e:
+            result(mma(chain="yes"), rates)
+        self.assertIn("chain: true or false", str(e.exception))
+
     def test_a_row_of_two_streams_prices_at_the_best_of_it_and_its_parts(self):
         rates = {**RATES, "rows": [{**r, "rate": 8} if r["stream"] == "hbm" else r for r in RATES["rows"]]}
         self.assertEqual(result(None, rates).phases[0].by_row["hbm"], 16000.0)    # the copy's 8 a cycle, the read's 16
@@ -217,6 +253,95 @@ class Floors(unittest.TestCase):
         with self.assertRaises(floor.FloorError) as e:
             result(None, None, m=1)
         self.assertIn("parameter 'n' is not given", str(e.exception))
+
+
+#: the tests' card with a tensor row of two situations: 4 warpgroups' independent steps 0.5 a cycle, one warpgroup's chain 0.125
+SITUATED = {**RATES, "rows": [r for r in RATES["rows"] if r["stream"] != "tensor"] + [
+    {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "points": [
+        {"warpgroups": 4, "chain": False, "rate": 0.5}, {"warpgroups": 1, "chain": True, "rate": 0.125}]}]}
+
+
+def chain(steps):
+    """A CTA's work of `steps` MMAs in one warpgroup's chain: alone, steps / 0.125 cycles; at the pipe's peak, steps / 0.5."""
+    return {"tensor": [{"shape": "m16n8k16", "dtype": "f16.f32", "count": steps, "warpgroups": 1, "chain": True}]}
+
+
+def classed(*classes, **launch):
+    """A work of CTA classes: each `(name, count, work)` one phase of its own role, its work one CTA's."""
+    return {"format": "warpline-work/1", "kernel": "^k\\(", **launch,
+            "classes": [{"name": n, "count": c, "phases": [{"role": n, "phase": "run", "work": w}]} for n, c, w in classes]}
+
+
+class Classes(unittest.TestCase):
+    """A work of CTA CLASSES (docs/specs/floor/floor.md#cta-classes): each class's CTA priced alone (its chain at its declared
+    situation) and at the pipe's peak, placed in order by the primitive's list scheduler on the SMs' slots; the SMs' side is
+    the busiest SM's, the larger of its last slot's end and its CTAs' summed work on one row."""
+
+    def floor_of(self, work, card=None):
+        return floor.floor(floor.load_work(json.dumps(work)), facts.load_rates(json.dumps(SITUATED)), {}, 2.0, card)
+
+    def test_a_lone_searcher_binds_where_the_writers_spread(self):
+        """1 searcher (a chain of 125 steps alone: 1000 cycles) beside 8 writers (100 cycles each) on 4 SMs a CTA each: the
+        searcher's SM is the busiest, the writers fill the other three in 3 waves; spread evenly they would take 450."""
+        r = self.floor_of(classed(("searcher", 1, chain(125)), ("writer", 8, {"shared": {"read": 12800}}), ctas_per_sm=1))
+        self.assertEqual((r.schedule.cycles, r.schedule.busiest, r.schedule.slots, r.schedule.waves), (1000.0, 0, 4, 3))
+        self.assertEqual((r.chain_cycles, r.binding.label), (1000.0, "tensor m16n8k16 f16.f32"))
+        self.assertEqual([f.cycles for f in r.phases], [1000.0, 100.0])        # a CTA's own: the searcher's chain, a writer's
+
+    def test_a_tail_wave(self):
+        """9 CTAs of 800 cycles alone on 4 SMs of 2 slots: the first wave fills the 8 slots, the ninth runs after on SM 0."""
+        r = self.floor_of(classed(("tile", 9, chain(100)), ctas_per_sm=2))
+        self.assertEqual((r.schedule.cycles, r.schedule.busiest, r.schedule.waves, r.schedule.slot_cycles), (1600.0, 0, 2, 1600.0))
+        self.assertEqual(r.schedule.peak_cycles, 3 * 200.0)                    # its 3 CTAs at the pipe's peak: 600, under
+
+    def test_uneven_classes_share_an_sms_rows(self):
+        """CTAs resident at once share the SM's pipes: a tensor CTA beside a shared-memory one overlap (each SM 100 cycles),
+        two tensor CTAs on one SM sum on the tensor row (200, the row binds)."""
+        tensor = {"tensor": [{"shape": "m16n8k16", "dtype": "f16.f32", "count": 50}]}
+        mixed = self.floor_of(classed(("t", 4, tensor), ("s", 4, {"shared": {"read": 12800}}), ctas_per_sm=2))
+        self.assertEqual(mixed.schedule.cycles, 100.0)
+        alike = self.floor_of(classed(("t", 8, tensor), ctas_per_sm=2))
+        self.assertEqual((alike.schedule.cycles, alike.schedule.slot_cycles, alike.schedule.peak_row.label),
+                         (200.0, 100.0, "tensor m16n8k16 f16.f32"))
+        self.assertEqual(alike.binding.label, "tensor m16n8k16 f16.f32")
+
+    def test_a_persistent_launch_pulls_its_units(self):
+        """4 resident CTAs pull 10 units of 100 cycles: 3 waves of units, 300 on the busiest; 2 resident CTAs, 500."""
+        units = ("unit", 10, {"shared": {"read": 12800}})
+        self.assertEqual(self.floor_of(classed(units, persistent=4)).schedule.cycles, 300.0)
+        two = self.floor_of(classed(units, persistent=2)).schedule
+        self.assertEqual((two.cycles, two.slots, two.ctas), (500.0, 2, 10))
+
+    def test_the_device_term_and_the_counters_are_the_launchs(self):
+        """The device's streams price every CTA's work at once (each CTA's x its count), and the counters count it."""
+        r = self.floor_of(classed(("w", 8, {"hbm": {"read": 12800}}), ctas_per_sm=1))
+        self.assertEqual(r.device_ns, 8 * 12800 / 128)
+        self.assertEqual(next(e.work for e in floor.expected(r) if e.counter.stream == "hbm.read"), 8 * 12800)
+
+    def test_a_footprint_is_placed_by_the_cards_facts(self):
+        h100 = facts.card("h100-80gb-hbm3")
+        work = lambda **f: classed(("tile", 16, chain(100)), footprint={"threads": 128, "registers": 64, "shared": 50000, **f})
+        self.assertEqual(self.floor_of(work(), h100).schedule.slots, 4 * 4)                    # 233472 / 50000 shared: 4
+        self.assertEqual(self.floor_of(work(threads=384, registers=168), h100).schedule.slots, 4)  # 65536 / (384 x 168): 1
+        for bad, needle in ((work(), "the card's facts"), (work(shared=300000), "does not fit an SM")):
+            with self.assertRaises(floor.FloorError) as e:
+                self.floor_of(bad, h100 if "shared" in needle or "fit" in needle else None)
+            self.assertIn(needle, str(e.exception))
+
+    def test_refusals(self):
+        def refused(doc, needle):
+            with self.assertRaises(floor.FloorError) as e:
+                floor.load_work(json.dumps(doc))
+            self.assertIn(needle, str(e.exception))
+        one = ("a", 1, {"shared": {"read": 1}})
+        refused({**classed(one, ctas_per_sm=1), "phases": []}, "phases is a class's")
+        refused(classed(one), "declares the CTAs an SM holds at once")
+        refused(classed(one, one, ctas_per_sm=1), "a name of its own")
+        refused({**WORK, "persistent": 4}, "declare `classes`")
+        refused(classed(one, footprint={"threads": 1}), "footprint states threads, registers, shared")
+        with self.assertRaises(floor.FloorError) as e:
+            self.floor_of(classed(("a", 1.5, {"shared": {"read": 1}}), ctas_per_sm=1))
+        self.assertIn("a whole count", str(e.exception))
 
 
 class Bound(unittest.TestCase):

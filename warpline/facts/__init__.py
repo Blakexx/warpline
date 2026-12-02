@@ -15,9 +15,11 @@ its runner read it as any other consumer does (`@warpline//:facts`, or the files
   probe run's; the probe's own `facts` beside them (the card's runtime attributes) are written into the card's facts, not
   its rates (probes/record/record_card.py). A rate is in its stream's NATIVE UNIT: an SM's own stream's work a cycle an SM,
   a device's stream's work a nanosecond (every SM of its row at once); a floor reconciles them at the SM clock it is asked
-  at (warpline.floor). A CLOCK-DEPENDENT FACT IS A LIST OF POINTS: a row a card's recording measured at several locked SM
-  clocks holds `points`, each the clock its launches ran at and the rate there, and its rate at a clock is the faster of
-  the two points nearest it (`Rate.rate_at`); a fact that does not move with the clock shows equal points. A
+  at (warpline.floor). A FACT THAT DEPENDS ON ITS SITUATION IS A LIST OF POINTS (`Point`): a row holds `points`, each its
+  rate in a situation, the SM clock its launches ran at (a card's recording at several locked SM clocks) and the stream's
+  situation keys (the schema's `situations`: a tensor row's warpgroups issuing at once and whether its steps form a chain),
+  and its rate at a declared situation is, of each situation that matches it, the faster of its two points nearest the
+  clock, and the fastest of those (`Rate.rate_at`); a fact that does not move with the clock shows equal points. A
   `warpline-rates/1` table (rates a cycle an SM at a clock) is read as its `/2` equal (`_from_v1`).
 - A FACT is `{"value": <int>, <provenance>: <text>}`, exactly one provenance of the schema's (`measured_by`, `validated_by`,
   `documented_by`, `declared_by`). A fact the schema does not name is refused, so is a required one absent.
@@ -85,6 +87,18 @@ class Stream:
     scope: str
     unit: str
     keyed_by: tuple[str, ...] = ()
+    #: the keys of the situation its rate depends on past the SM clock (the schema's `situations`): a tensor row's
+    #: warpgroups issuing at once and whether its steps form a dependent chain
+    situated_by: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SituationSpec:
+    """A key of a rate's situation (the schema's `situations`): its name, its type (`count`, an integer above 0; `flag`, true
+    or false) and what it is."""
+    name: str
+    type: str
+    doc: str
 
 
 @dataclass(frozen=True)
@@ -107,6 +121,8 @@ class Schema:
     sources: dict[str, tuple[str, ...]]
     #: the costs a rates table may state
     costs: dict[str, CostSpec] = field(default_factory=dict)
+    #: the keys a rate's situation may state past the SM clock, by name
+    situations: dict[str, SituationSpec] = field(default_factory=dict)
 
 
 def load_schema(text: str) -> Schema:
@@ -116,12 +132,17 @@ def load_schema(text: str) -> Schema:
                           for f in doc[side]}
     rates = doc["rates"]
     _need(rates.get("format") == RATES_FORMAT, f"schema: its rates are {RATES_FORMAT!r}")
-    streams = {s["name"]: Stream(s["name"], tuple(s["covers"]), s["scope"], s["unit"], tuple(s.get("keyed_by", ())))
+    situations = {x["name"]: SituationSpec(x["name"], x["type"], x["doc"]) for x in rates.get("situations", [])}
+    _need(all(x.type in ("count", "flag") for x in situations.values()), "schema: a situation's type is count or flag")
+    streams = {s["name"]: Stream(s["name"], tuple(s["covers"]), s["scope"], s["unit"], tuple(s.get("keyed_by", ())),
+                                 tuple(s.get("situated_by", ())))
                for s in rates["streams"]}
     _need(all(s.scope in SCOPES for s in streams.values()), "schema: a stream's scope is sm or device")
+    _need(all(k in situations for s in streams.values() for k in s.situated_by), "schema: a stream is situated by the "
+                                                                                 "schema's situations")
     costs = {c["name"]: CostSpec(c["name"], c["unit"], tuple(c["keyed_by"]), c["doc"]) for c in rates.get("costs", [])}
     return Schema(tuple(doc["provenance"]), specs("architecture"), specs("card"), streams,
-                  {k: tuple(v) for k, v in rates["sources"].items()}, costs)
+                  {k: tuple(v) for k, v in rates["sources"].items()}, costs, situations)
 
 
 #: THE SCHEMA warpline ships (`schema.json`)
@@ -177,20 +198,39 @@ class Architecture:
 # ------------------------------------------------------------------------------------------------ rates
 
 @dataclass(frozen=True)
+class Point:
+    """A POINT of a row (docs/specs/facts/hardware-facts.md#the-rates): its rate in the stream's native unit and the SITUATION it was
+    measured in, the SM clock its launches ran at (`clock_ghz`, GHz; None: a rate that holds at every clock) and the stream's
+    other situation's keys it states (`situation`, `(name, value)` pairs in name order, the schema's `situations`: a tensor
+    row's warpgroups issuing at once and whether its steps form a dependent chain). A key the point does not state is any
+    value's: the point holds whatever a kernel declares there."""
+    rate: float
+    clock_ghz: float | None = None
+    situation: tuple[tuple[str, object], ...] = ()
+
+    def matches(self, declared: dict) -> bool:
+        """Whether the point holds in the DECLARED situation (a key to its value): every key it states is the declared one's,
+        where declared."""
+        mine = dict(self.situation)
+        return all(mine[k] == v for k, v in declared.items() if k in mine)
+
+
+@dataclass(frozen=True)
 class Rate:
-    """A row of a rates table: the stream it prices, its rate in its scope's native unit (an SM's own stream's work a cycle
-    an SM; a device's stream's work a nanosecond, the row's SMs all at once), the SMs it was measured on, its key (an L2
-    footprint, a tensor shape and dtype, an issue class) and the probe's own words. A CLOCK-DEPENDENT row is a LIST OF
-    POINTS (`points`: each the SM clock its launches ran at, GHz, and the rate there, in the native unit): its rate at a
-    clock is the faster of the two points nearest it (`rate_at`), so the floor stays a lower bound; `rate` is then its
-    fastest point's. A row of one rate holds at every clock."""
+    """A row of a rates table: the stream it prices, the SMs it was measured on, its key (an L2 footprint, a tensor shape and
+    dtype, an issue class) and its POINTS (`Point`), each a rate in the stream's native unit (an SM's own stream's work a
+    cycle an SM; a device's stream's work a nanosecond, the row's SMs all at once) in a SITUATION: the SM clock its launches
+    ran at and the stream's other keys (the schema's `situations`). A SITUATION-DEPENDENT RATE IS A LIST OF POINTS
+    (`rate_at`): at a declared situation, each of its situations the declared one matches gives the faster of its two
+    points nearest the clock (one rate of no clock holds at every clock), and the row the fastest of those, so the floor
+    stays a lower bound; `rate` is its fastest point's. A row of one rate is one point of no situation."""
     stream: str
     rate: float
     sms: int
     key: tuple = ()
     probe: str = ""
     check: str = ""
-    points: tuple[tuple[float, float], ...] = ()
+    points: tuple[Point, ...] = ()
 
     @property
     def label(self) -> str:
@@ -212,30 +252,62 @@ class Rate:
         """`device` (every SM's at once: a rate a nanosecond) or `sm` (an SM's own: a rate a cycle an SM), the schema's."""
         return SCHEMA.streams[self.stream].scope
 
-    def nearest(self, clock_ghz: float) -> tuple[tuple[float, float], ...]:
-        """The two points nearest the SM clock `clock_ghz` (the one, of a row of one point; none, of a row of one rate)."""
-        return tuple(sorted(self.points, key=lambda p: (abs(p[0] - clock_ghz), p[0]))[:2])
+    def _points(self) -> tuple[Point, ...]:
+        return self.points or (Point(self.rate),)
 
-    def rate_at(self, clock_ghz: float) -> float:
-        """Its rate, in its native unit, at the SM clock `clock_ghz`: the faster of the two points nearest it (each read at
-        that clock: in its native unit, the larger), or its one rate."""
-        return max(r for _, r in self.nearest(clock_ghz)) if self.points else self.rate
+    def situations(self) -> tuple[tuple[tuple[str, object], ...], ...]:
+        """Its points' situations past the clock, each once, in the order of its points."""
+        return tuple(dict.fromkeys(p.situation for p in self._points()))
+
+    def _groups(self, situation: dict | None) -> list[tuple[Point, ...]]:
+        declared = dict(situation or {})
+        unknown = sorted(set(declared) - set(SCHEMA.streams[self.stream].situated_by))
+        _need(not unknown, f"rates: {self.label}: {', '.join(unknown)} is no situation of {self.stream} (its: "
+                           f"{', '.join(SCHEMA.streams[self.stream].situated_by) or 'the clock alone'})")
+        groups = [tuple(p for p in self._points() if p.situation == s) for s in self.situations()]
+        found = [g for g in groups if g[0].matches(declared)]
+        _need(bool(found), f"rates: {self.label} holds no point at {_said(declared)} (its situations: "
+                           f"{'; '.join(_said(dict(s)) for s in self.situations())}): a situation no probe measured is a "
+                           f"gap, never another's rate")
+        return found
+
+    def nearest(self, clock_ghz: float, situation: dict | None = None) -> tuple[Point, ...]:
+        """The points a rate at the SM clock `clock_ghz` and the declared situation is read from: of each situation the
+        declared one matches, its two points nearest the clock (its one, of a situation of one point; its rate of no clock)."""
+        out = []
+        for g in self._groups(situation):
+            out += sorted(g, key=lambda p: (0.0, 0.0) if p.clock_ghz is None else (abs(p.clock_ghz - clock_ghz), p.clock_ghz))[:2]
+        return tuple(out)
+
+    def rate_at(self, clock_ghz: float, situation: dict | None = None) -> float:
+        """Its rate, in its native unit, at the SM clock `clock_ghz` in the DECLARED situation (a key of the stream's
+        `situated_by` to its value; a key not declared, any value): the fastest of its points nearest that clock in each
+        situation the declared one matches (`nearest`), so the floor stays a lower bound."""
+        return max(p.rate for p in self.nearest(clock_ghz, situation))
 
     def boundaries(self) -> tuple[float, ...]:
-        """The SM clocks at which its two nearest points change: with its points' clocks sorted, between points i and i + 2
-        (where i + 2 comes nearer than i), so its rate is one value between two neighbouring boundaries."""
-        clocks = sorted(c for c, _ in self.points)
-        return tuple((clocks[i] + clocks[i + 2]) / 2 for i in range(len(clocks) - 2))
+        """The SM clocks at which some situation's two nearest points change: with a situation's clocks sorted, between
+        points i and i + 2 (where i + 2 comes nearer than i), so its rate is one value between two neighbouring boundaries."""
+        out = set()
+        for s in self.situations():
+            clocks = sorted(p.clock_ghz for p in self._points() if p.situation == s and p.clock_ghz is not None)
+            out |= {(clocks[i] + clocks[i + 2]) / 2 for i in range(len(clocks) - 2)}
+        return tuple(sorted(out))
 
-    def per_ns_an_sm(self, clock_ghz: float) -> float:
+    def per_ns_an_sm(self, clock_ghz: float, situation: dict | None = None) -> float:
         """Its work a nanosecond an SM at the SM clock `clock_ghz` (an SM's own stream's scales with it; a device's does not)."""
-        rate = self.rate_at(clock_ghz)
+        rate = self.rate_at(clock_ghz, situation)
         return rate * clock_ghz if self.scope == "sm" else rate / self.sms
 
-    def per_cycle_an_sm(self, clock_ghz: float) -> float:
+    def per_cycle_an_sm(self, clock_ghz: float, situation: dict | None = None) -> float:
         """Its work a cycle an SM at the SM clock `clock_ghz`."""
-        rate = self.rate_at(clock_ghz)
+        rate = self.rate_at(clock_ghz, situation)
         return rate if self.scope == "sm" else rate / self.sms / clock_ghz
+
+
+def _said(situation: dict) -> str:
+    """A situation in words: `warpgroups 1, chain true`, or `any situation`."""
+    return ", ".join(f"{k} {str(v).lower()}" for k, v in sorted(situation.items())) or "any situation"
 
 
 @dataclass(frozen=True)
@@ -346,19 +418,55 @@ def _from_v1(doc: dict) -> dict:
     return {**{k: v for k, v in doc.items() if k != "clock_ghz"}, "format": RATES_FORMAT, "rows": rows}
 
 
-def _points(r: dict, where: str) -> tuple[tuple[float, float], ...]:
-    """A row's POINTS, where it is a list of them (`points`: each `{"clock_ghz", "rate", ...}`, the SM clock its launches
-    ran at and its rate there, in the native unit; the rest its evidence), in the order of their clocks: a row states one
-    of `rate` and `points`, and no two points one clock."""
+def _situation(node: dict, stream: str, where: str) -> tuple[tuple[str, object], ...]:
+    """The situation keys an object states past the clock (the stream's `situated_by`, each of its schema type), in name
+    order; a situation key the stream is not situated by is refused."""
+    names = [k for k in node if k in SCHEMA.situations]
+    other = [k for k in names if k not in SCHEMA.streams[stream].situated_by]
+    _need(not other, f"rates: {where}: {', '.join(other)} is no situation of {stream} (its: "
+                     f"{', '.join(SCHEMA.streams[stream].situated_by) or 'the clock alone'})")
+    out = []
+    for k in sorted(names):
+        v = node[k]
+        if SCHEMA.situations[k].type == "flag":
+            _need(isinstance(v, bool), f"rates: {where}: {k} is true or false, not {v!r}")
+        else:
+            _need(isinstance(v, int) and not isinstance(v, bool) and v > 0, f"rates: {where}: {k} is a count above 0, not {v!r}")
+        out.append((k, v))
+    return tuple(out)
+
+
+def _points(r: dict, stream: str, where: str) -> tuple[Point, ...]:
+    """A row's POINTS: its `points` (each `{"clock_ghz", "rate", <situation keys>}`: the SM clock its launches ran at and
+    its rate there, in the native unit, in its situation; a point of no clock holds at every clock; the rest its evidence),
+    or its one `rate`; a situation the row states is each point's. In the order of their situations and clocks: a row states
+    one of `rate` and `points`, a situation one rate of no clock or points at distinct clocks."""
+    base = _situation(r, stream, where)
     if "points" not in r:
-        return ()
+        return (Point(_positive(r.get("rate"), f"{where}'s rate"), None, base),)
     _need("rate" not in r, f"rates: {where} states a rate and points: a row is one rate, or a list of points")
     given = r["points"]
     _need(isinstance(given, list) and given and all(isinstance(p, dict) for p in given),
           f"rates: {where}: points is a list of {{\"clock_ghz\", \"rate\"}}, one at least")
-    out = sorted((_positive(p.get("clock_ghz"), f"{where}'s point's clock_ghz"), _positive(p.get("rate"), f"{where}'s point's rate"))
-                 for p in given)
-    _need(len({c for c, _ in out}) == len(out), f"rates: {where} states two points at one clock")
+    out = []
+    for p in given:
+        own = _situation(p, stream, f"{where}'s point")
+        _need(all(dict(base).get(k, v) == v for k, v in own), f"rates: {where}: a point states a situation its row states "
+                                                              f"otherwise")
+        clock = None if "clock_ghz" not in p else _positive(p["clock_ghz"], f"{where}'s point's clock_ghz")
+        out.append(Point(_positive(p.get("rate"), f"{where}'s point's rate"), clock, tuple(sorted({**dict(base), **dict(own)}.items()))))
+    return tuple(out)
+
+
+def _checked(points: tuple[Point, ...], where: str) -> tuple[Point, ...]:
+    """A row's points in the order of their situations and clocks, each situation one rate of no clock or points at
+    distinct clocks."""
+    out = sorted(points, key=lambda p: (tuple((k, str(v)) for k, v in p.situation), p.clock_ghz or 0.0))
+    for s in dict.fromkeys(p.situation for p in out):
+        clocks = [p.clock_ghz for p in out if p.situation == s]
+        said = _said(dict(s))
+        _need(None not in clocks or len(clocks) == 1, f"rates: {where} states {said} as a rate of no clock and again")
+        _need(len(set(clocks)) == len(clocks), f"rates: {where} states two points at one clock ({said})")
     return tuple(out)
 
 
@@ -377,7 +485,9 @@ def rates_from(doc) -> Rates:
                                   "SM's own a cycle an SM, a device's a nanosecond), a clock-dependent one a list of points "
                                   "each at its clock, reconciled at the clock a floor is asked at")
     source = _source(doc.get("source"))
-    rows, seen = [], set()
+    #: A ROW A (stream, key, SMs): the rows of a table that state one in different situations (a probe's table writes a
+    #: row a situation, each with its own sweep) are one row of their points
+    rows: dict[tuple, Rate] = {}
     for i, r in enumerate(doc.get("rows") or []):
         where = f"row {i}"
         _need(isinstance(r, dict), f"rates: {where} is an object")
@@ -388,11 +498,17 @@ def rates_from(doc) -> Rates:
         _need("clock_ghz" not in r, f"rates: {where} states a clock: a rate is in its stream's native unit, a clock is "
                                     f"its points' (`points`)")
         ident = (stream, key, row_sms)
-        _need(ident not in seen, f"rates: {where} prices {stream} {key or ''} on {row_sms} SMs a second time")
-        seen.add(ident)
-        points = _points(r, where)
-        rate = max(x for _, x in points) if points else _positive(r.get("rate"), f"{where}'s rate")
-        rows.append(Rate(stream, rate, row_sms, key, str(r.get("probe", "")), str(r.get("check", "")), points))
+        points = _points(r, stream, where)
+        had = rows.get(ident)
+        if had is not None:
+            _need(not {p.situation for p in points} & {p.situation for p in had.points},
+                  f"rates: {where} prices {stream} {key or ''} on {row_sms} SMs a second time")
+            points = had.points + points
+        points = _checked(points, where)
+        rows[ident] = Rate(stream, max(p.rate for p in points), row_sms, key,
+                           had.probe if had else str(r.get("probe", "")), had.check if had else str(r.get("check", "")),
+                           points)
+    rows = list(rows.values())
     _need(bool(rows), "rates: no rows")
     costs, named = [], set()
     for i, c in enumerate(doc.get("costs") or []):

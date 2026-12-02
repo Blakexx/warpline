@@ -16,11 +16,14 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
 - `warpline floor <work> --rates FILE|DEVICE --clock GHZ [--param NAME=VALUE]... [--parameters FILE] [--json] [-o FILE] [--bound FILE
   --factor F [--tolerance T] [--twin-tolerance T] [--kernel REGEX] [--figure launch/grid_ns|launch/ns|launch/cycles] [--reason TEXT]]`: a kernel's
   FLOOR (`floor.py`, docs/specs/floor/floor.md), its work (a declaration's file, or a work function `module.path:function` called with
-  the cell the parameters make) over a card's rates (a rates table's file, a card's facts file, or a shipped card's name:
+  the kernel's descriptor, `--descriptor FILE`, and the cell the parameters make) over a card's rates (a rates table's file, a card's facts file, or a shipped card's name:
   `facts.rates_of`, docs/specs/facts/hardware-facts.md), at the SM clock `--clock` (the floor is a function of it: the chain's cycles, the
   device's nanoseconds and the clock they cross at are printed beside it), by phase, the stream that binds it and the
   counters it expects; with `--bound`, the declarations a run's manifests are judged by (`compare`): the time against the
   floor at each run's own clock, each counter (its band at `--clock`) and every stamped run's twin, written to FILE.
+- `warpline card-header <card> [--source TEXT] [-o FILE]`: a card's GENERATED FACTS HEADER (`pricing.header`,
+  docs/specs/floor/floor.md#the-pricing-primitive): its facts and rates as the pricing primitive (`include/warpline/pricing.hpp`) reads
+  them, a `constexpr` value callable on the host and the device.
 
 A module gives what it can through its `cli`: `RUN_GIVES`, a flag of `run-manifest` to a function `(paths, place) ->
 manifest.RunPart` (the `SELECTED` input's also takes `launch`, `--launch I`); `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); and `rule_names(ledger)`, the rule
@@ -35,7 +38,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import checkers, declare, facts, floor as floor_mod, manifest as manifest_mod, run as run_mod
+from . import checkers, declare, facts, floor as floor_mod, manifest as manifest_mod, pricing, run as run_mod
 
 HEADING = "common: a run of a task, its manifest, a kernel's floor, and manifests judged against the project's declarations"
 #: the inputs of the common verbs, each read by one module: a flag of an absent module is refused by name
@@ -49,7 +52,7 @@ NOT_GIVEN = {"--record": "note: no record given: the run's figures are not measu
 #: gives that launch's record)
 SELECTED = "--profile"
 _USER_ERRORS = (declare.DeclarationError, checkers.CheckerError, manifest_mod.ManifestError, manifest_mod.InputError,
-                run_mod.RunError, floor_mod.FloorError, facts.FactsError, OSError)
+                run_mod.RunError, floor_mod.FloorError, facts.FactsError, pricing.PricingError, OSError)
 
 
 class _Refused(Exception):
@@ -212,12 +215,36 @@ def _given(a) -> dict:
     return given
 
 
+def _descriptor(a) -> dict | None:
+    """`--descriptor FILE`: the kernel's descriptor, a JSON object, the work function's first argument."""
+    if not a.descriptor:
+        return None
+    try:
+        doc = json.loads(Path(a.descriptor).read_text())
+    except ValueError as e:
+        raise floor_mod.FloorError(f"{a.descriptor}: not JSON ({e})") from e
+    if not isinstance(doc, dict):
+        raise floor_mod.FloorError(f"{a.descriptor}: the descriptor is a JSON object")
+    return doc
+
+
+def _card_of(given: str) -> facts.Card | None:
+    """The card `--rates` names, where it names one (a card's facts file, or a shipped card): its facts place a footprint's
+    CTAs (`floor.Work.footprint`); a rates table alone has none."""
+    path = Path(given)
+    if path.is_file():
+        doc = json.loads(path.read_text())
+        found = facts.load(path.read_text(), given) if isinstance(doc, dict) and doc.get("format") == facts.FORMAT else None
+        return found if isinstance(found, facts.Card) else None
+    return facts.card(given)
+
+
 def write_floor(a) -> int:
     """`floor`: the floor of the work declared at the rates, printed (or `--json`); with `--bound`, the declarations written."""
     try:
         cell = _given(a)
-        work = floor_mod.work_of(a.work, cell)
-        result = floor_mod.floor(work, facts.rates_of(a.rates), cell, a.clock)
+        work = floor_mod.work_of(a.work, cell, _descriptor(a))
+        result = floor_mod.floor(work, facts.rates_of(a.rates), cell, a.clock, _card_of(a.rates))
         if a.bound:
             kernel = a.kernel or work.kernel
             if not kernel:
@@ -232,6 +259,26 @@ def write_floor(a) -> int:
         else:
             sys.stdout.write(text)
     except (_Refused, *_USER_ERRORS) as e:
+        return _fail(e)
+    return 0
+
+
+def write_card_header(a) -> int:
+    """`card-header`: a card's GENERATED FACTS HEADER (`pricing.header`): its facts and rates as the pricing primitive reads
+    them, on the host or the device."""
+    try:
+        path = Path(a.card)
+        if path.is_file():
+            doc = json.loads(path.read_text())
+            given = facts.load(path.read_text(), a.card) if doc.get("format") == facts.FORMAT else facts.rates_from(doc)
+        else:
+            given = facts.card(a.card)
+        text = pricing.header(given, a.source or a.card)
+        if a.out:
+            Path(a.out).write_text(text)
+        else:
+            sys.stdout.write(text)
+    except (_Refused, *_USER_ERRORS, ValueError) as e:
         return _fail(e)
     return 0
 
@@ -284,7 +331,7 @@ def register(sub) -> None:
     fl = sub.add_parser("floor", help="a kernel's FLOOR: its declared work over a device's measured rates, by phase, the "
                                       "stream that binds (--bound: the declarations a run manifest is judged by)")
     fl.add_argument("work", help="the kernel's work: a declaration's file (`warpline-work/1`, docs/specs/floor/floor.md), or a work "
-                                 "function `module.path:function` called with the cell")
+                                 "function `module.path:function` called with the descriptor and the cell")
     fl.add_argument("--rates", metavar="FILE|DEVICE", required=True,
                     help="the card's rates: a rates table's file (`warpline-rates/2`, the probes'), a card's facts file "
                          f"(`warpline-facts/1` with its rates), or a shipped card's name ({', '.join(facts.cards()) or 'none'})")
@@ -293,6 +340,8 @@ def register(sub) -> None:
                          "judges each run at its own, and this clock prices the counters' bands)")
     fl.add_argument("--param", metavar="NAME=VALUE", action="append", help="a field of the cell (a number where it reads as one)")
     fl.add_argument("--parameters", metavar="FILE", help="the cell, a JSON object (the --param fields after it)")
+    fl.add_argument("--descriptor", metavar="FILE", help="the kernel's descriptor, a JSON object: a work function's first "
+                                                         "argument, beside the cell (default {})")
     fl.add_argument("--json", action="store_true", help="the floor as data")
     fl.add_argument("-o", "--out", metavar="FILE", help="write the floor (text, or --json) here (default: stdout)")
     fl.add_argument("--bound", metavar="FILE", help="write the bound declarations here (`compare` judges a run manifest by them)")
@@ -308,3 +357,10 @@ def register(sub) -> None:
                     help="the run manifest's figure the bound is on (default launch/grid_ns: every scope's launch at once)")
     fl.add_argument("--reason", metavar="TEXT", help="the project's words, written after the floor's in each bound's reason")
     fl.set_defaults(fn=write_floor)
+    ch = sub.add_parser("card-header", help="a card's GENERATED FACTS HEADER: its facts and rates as the pricing primitive "
+                                            "(include/warpline/pricing.hpp) reads them, on the host or the device")
+    ch.add_argument("card", help="a card's facts file (`warpline-facts/1`), a rates table, or a shipped card's name "
+                                 f"({', '.join(facts.cards()) or 'none'})")
+    ch.add_argument("--source", metavar="TEXT", help="the name the header's first line gives its source (default: CARD)")
+    ch.add_argument("-o", "--out", metavar="FILE", help="write the header here (default: stdout)")
+    ch.set_defaults(fn=write_card_header)
