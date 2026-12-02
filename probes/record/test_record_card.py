@@ -1,4 +1,4 @@
-"""A RECORDING SAYS WHETHER EACH OUTPUT IS VALID, AND A CARD HOLDS FACTS ONLY (docs/floor.md#the-probes): the table a probe
+"""A RECORDING SAYS WHETHER EACH OUTPUT IS VALID, AND A CARD HOLDS FACTS ONLY (docs/specs/floor/floor.md#the-probes): the table a probe
 writes (`table_test.bin`, the probes' own writer over made-up sweeps) reads as a rates table, each row and cost stating
 `valid` (its exact check held and, swept, its sweep reached its plateau) and, invalid, why; the card's writer refuses a
 recording with an invalid output, naming it; a card is written with each row its rate or its points (`clock_ghz`, `rate`),

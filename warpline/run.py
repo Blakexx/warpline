@@ -1,5 +1,5 @@
 """THE RUNNER, `warpline run`: the user's own command run once, instrumented, and what it produced collected into one
-directory beside the run manifest (docs/run-layer.md). The readers run nothing; this is the one place a run is started.
+directory beside the run manifest (docs/guides/run-layer.md). The readers run nothing; this is the one place a run is started.
 
     warpline run [--stamps] [--profile SPEC]... [--place NAME] -o DIR -- <command> [<argument>...]
 
@@ -9,7 +9,7 @@ takes `--stamps` (it tells the task where to write its records and collects them
 command under the profiler and exports what the profiler captured). The runner composes them: the task's environment gains each
 instrument's variables, the command runs under the instrument's prefix, and after it each instrument collects its files; those
 files are the inputs of `run-manifest` (`Takes.gives`), and the manifest is written from them by the same code. This file imports
-neither module (docs/modules.md).
+neither module (docs/specs/platform/modules.md).
 
 THE DIRECTORY `DIR` is the run's: it is made, and refused when it exists and holds anything, so nothing of another run is
 collected. A command that fails (a nonzero exit) is not a run: nothing is collected and the runner exits 2.

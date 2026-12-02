@@ -1,4 +1,4 @@
-"""The record: one JSON document of stamps and the facts declared about the kernel (see docs/format.md).
+"""The record: one JSON document of stamps and the facts declared about the kernel (see docs/specs/record/format.md).
 
 Loading validates the schema and raises `RecordError`, whose `code` names what is wrong. `classify` is the reader's
 only knowledge of meaning: the naming convention.

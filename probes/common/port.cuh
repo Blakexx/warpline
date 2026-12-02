@@ -1,4 +1,4 @@
-// probes/common/port.cuh -- THE SHARED-MEMORY PORT (docs/floor.md#the-probes): a load's cycles of the port a 128 bytes, where
+// probes/common/port.cuh -- THE SHARED-MEMORY PORT (docs/specs/floor/floor.md#the-probes): a load's cycles of the port a 128 bytes, where
 // the L2 holds the table and a CTA holds the port's shared memory. 8 warps of `ldmatrix.x4` over their own conflict-free rows,
 // alone and beside 8 warps of the load (`ld.global.cg`, `cp.async.cg`, `cp.async.ca`, 16 bytes a lane) from a table the L2
 // holds: the cycles the ldmatrix warps lose, over the bytes the load moves, a 128. `shared_port`: one load's (a

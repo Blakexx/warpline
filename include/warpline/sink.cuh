@@ -5,7 +5,7 @@
 // with `m` constant) -- and rematerializes a value it can recompute at every use. Two pieces, each usable alone:
 //   sink(out, v)   a thread's fold of everything it computed, stored unconditionally at its own slot of `out`
 //   held(v)        `v` kept in a register as it is: an empty asm hides its derivation, and emits no instruction
-// A fold must not cancel: XOR-ing one value in twice folds to zero, and the work behind it is deleted. See docs/guide.md.
+// A fold must not cancel: XOR-ing one value in twice folds to zero, and the work behind it is deleted. See docs/guides/stamping.md.
 #pragma once
 #include <cstdint>
 

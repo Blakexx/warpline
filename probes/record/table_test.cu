@@ -1,4 +1,4 @@
-// probes/record/table_test.cu -- THE TABLE A PROBE WRITES, with no card (docs/floor.md#the-probes): the sweeps of
+// probes/record/table_test.cu -- THE TABLE A PROBE WRITES, with no card (docs/specs/floor/floor.md#the-probes): the sweeps of
 // `probes/common/core.cuh` over made-up counts (no launch: each count's result is given), written by the program's own
 // writer (`write_table`), for `test_record_card.py` to read as the card's writer does. The rows and costs:
 //   hbm.read                     2, 4, 8 in flight, best at 4 and 8 alike: a plateau

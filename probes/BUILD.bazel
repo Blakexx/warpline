@@ -1,4 +1,4 @@
-"""THE PROBES (docs/floor.md#the-probes): `common/` holds the measurement primitives (each a header of kernels and the host
+"""THE PROBES (docs/specs/floor/floor.md#the-probes): `common/` holds the measurement primitives (each a header of kernels and the host
 code that times and checks them, a primitive an architecture lacks guarded to the ones that have it), and each architecture's
 descriptor (`sm90a.cu`, `sm80.cu`) maps every fact of warpline's facts list to the primitives that measure it, with their
 parameters, or says why it is not measurable there; the program refuses to compile where a fact is left unanswered. A

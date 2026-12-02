@@ -41,9 +41,9 @@ CUT_EXECROOT = " | sed -E 's#\"[^\"]*/(execroot/[^/\"]+|buildbuddy-execroot)/#\"
 
 def kernel_outputs(name, src, arch, lines = False, hdrs = [], includes = [], **kwargs):
     """The checker's saved tool outputs of one example kernel, regenerated: `<name>.cubin` (the binary `warpline_check`
-    reads), `<name>.sass`, `.cfg.dot`, `.res`, `.names` and `.ptxas` (the same recipe docs/checker-model.md gives by hand).
+    reads), `<name>.sass`, `.cfg.dot`, `.res`, `.names` and `.ptxas` (the same recipe docs/specs/checker/model.md gives by hand).
     With `lines`, the kernel is compiled with `--generate-line-info` and `<name>.lines` is `nvdisasm --print-line-info` of
-    the cubin: the disassembly with source-line marks (`--lines`, docs/checker-model.md). `hdrs` and `includes`: the headers
+    the cubin: the disassembly with source-line marks (`--lines`, docs/specs/checker/model.md). `hdrs` and `includes`: the headers
     the kernel includes and the directories they are found under."""
     cuobjdump = "$(execpath @cuda_tools//:bin/cuobjdump)"
     info = (" --generate-line-info" if lines else "") + "".join([" -I" + i for i in includes])

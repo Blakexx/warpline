@@ -6,7 +6,7 @@
 //   Cursor<CAP>                            an optional cursor over a row; a user may address entries themselves
 //   dump(to, from, count)                  copy a shared-memory ring's entries to a global row
 // There is NO on/off switch here: a stamp you do not want is a stamp you do not write. Put your own `if constexpr` or
-// macro around the call (examples/two_roles.cu) and nothing is compiled. See docs/guide.md.
+// macro around the call (examples/two_roles.cu) and nothing is compiled. See docs/guides/stamping.md.
 #pragma once
 #include <cstdint>
 
@@ -71,7 +71,7 @@ __device__ __forceinline__ void mark(Entry* at, uint32_t id) {
 }
 
 // Both predicated stores sit in one asm block. ptxas may still choose to branch around the pair (seen on a mark outside
-// any loop, in the micro-build; inside the example's window loop it predicated them): see docs/guide.md, "what a stamp is".
+// any loop, in the micro-build; inside the example's window loop it predicated them): see docs/guides/stamping.md, "what a stamp is".
 __device__ __forceinline__ void mark_if(Entry* at, uint32_t id, uint32_t on) {
   const uint32_t now = clock_lo();
   const uint32_t ns = time_lo();

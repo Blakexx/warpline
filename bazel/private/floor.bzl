@@ -1,4 +1,4 @@
-"""`warpline_floor_bound`: a kernel's FLOOR as a build action (docs/floor.md): its work (a declaration's file, or a work function
+"""`warpline_floor_bound`: a kernel's FLOOR as a build action (docs/specs/floor/floor.md): its work (a declaration's file, or a work function
 called with the cell) at a card's rates, written as the bound declarations its run manifests are judged by
 (`warpline_compare_test`, `bazel/private/checker.bzl`): the time within the project's factor of the floor, each counter the work
 expects within its band, and every stamped run within its tolerance of its plain twin. A project's gate is floor, then bound, then check, with no number copied by hand. Its default output

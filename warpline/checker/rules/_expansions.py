@@ -1,6 +1,6 @@
 """THE COMPILER'S EXPANSIONS, shared by the `expansion_*` rules: each place a one-line operation of the source became a hidden
 sequence, found by the signature the toolkit's output gives it (13.5: its `sm_90a` output of the fixtures, the 64-bit
-multiply also its `sm_80` output; docs/checker-rules.md#compiler-expansions), anywhere in a kernel (dead `@!PT` code aside),
+multiply also its `sm_80` output; docs/guides/writing-a-rule.md#compiler-expansions), anywhere in a kernel (dead `@!PT` code aside),
 one EXPANSION an operation:
 
 - A SLOW-PATH CALL, a `CALL` that is no convergence subroutine (`model.Call.subroutine`): the expansion is the call, the

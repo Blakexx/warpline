@@ -1,4 +1,4 @@
-// probes/common/instruction.cuh -- THE TIMED INSTRUCTION LOOPS (docs/floor.md#the-probes): a CTA an SM, 16 warps, each a
+// probes/common/instruction.cuh -- THE TIMED INSTRUCTION LOOPS (docs/specs/floor/floor.md#the-probes): a CTA an SM, 16 warps, each a
 // loop of independent instructions whose count a trip is a constant the SASS check holds, the count of independent ones
 // swept. `mma_rate`: the warp-level MMA (`mma.sync` m16n8k16, f16 into f32), ACC accumulators a warp. `issue_rate`: the
 // issue of a mix of two pipes (every warp instruction priced), or of the float pipe alone (`issue.float`), CHAINS chains a

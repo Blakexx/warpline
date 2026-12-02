@@ -1,4 +1,4 @@
-"""A CARD'S RECORDING (docs/floor.md#the-probes, docs/facts.md#a-card): its architecture's probe program run on the card, its
+"""A CARD'S RECORDING (docs/specs/floor/floor.md#the-probes, docs/specs/facts/hardware-facts.md#a-card): its architecture's probe program run on the card, its
 table and the facts the probe measured written into the card's facts file (`record_card.py`). Dev only: the recording is a
 device action routed by fsla-devtools' rules (a development dependency), so a workspace that depends on warpline never loads
 this package. Nothing here needs a GPU to build but a card's recording."""

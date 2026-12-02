@@ -1,4 +1,4 @@
-"""THE PROBES' FACTS LIST (docs/floor.md#the-probes): `probes/common/facts.cuh`, the list every architecture's descriptor
+"""THE PROBES' FACTS LIST (docs/specs/floor/floor.md#the-probes): `probes/common/facts.cuh`, the list every architecture's descriptor
 must answer (the program refuses to compile where one leaves a fact unanswered), is the facts' schema's every fact, in its
 order: an architecture's, a card's, the rates' streams and the costs. A fact the schema gains is then a fact every
 descriptor answers, measured or not measurable with why.

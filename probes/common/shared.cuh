@@ -1,4 +1,4 @@
-// probes/common/shared.cuh -- THE SHARED-MEMORY STREAMS (docs/floor.md#the-probes): each thread TRIP 16-byte accesses a trip
+// probes/common/shared.cuh -- THE SHARED-MEMORY STREAMS (docs/specs/floor/floor.md#the-probes): each thread TRIP 16-byte accesses a trip
 // at fixed conflict-free addresses (a warp's 512 bytes contiguous: 4 wavefronts), TRIP x 8 KB a CTA, TRIP swept over 1, 2, 3
 // and 6 (the 48 KB a CTA's static shared memory holds). `shared_stream`: the loads or the stores, a row each.
 #pragma once

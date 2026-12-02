@@ -1,4 +1,4 @@
-// probes/common/stream.cuh -- THE COPY STREAMS of global memory (docs/floor.md#the-probes): a CTA an SM moving 16-byte units,
+// probes/common/stream.cuh -- THE COPY STREAMS of global memory (docs/specs/floor/floor.md#the-probes): a CTA an SM moving 16-byte units,
 // TRIP a thread in flight a trip, swept. `global_stream`: HBM read, write or copy, a CTA its own slice of a 1 GiB table
 // once, TRIP 2, 4, 8, 16 (`global_sweep`). `l2_stream`: past L1 (`ld.global.cg`), a CTA its own slice (OWN) or every CTA one
 // table of a footprint (SHARED), walked again until 8 MB a CTA, the footprints the card's L2 holds, TRIP 2, 4, 8, 16, 24.

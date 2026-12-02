@@ -1,7 +1,7 @@
 """A profiler's time-sampled counters: read, find the window's period, check the assumptions, fold.
 
 A file is one RUN: the export of the sampled counters of one kernel run at one CTA, one value a sample (see
-docs/sampling.md). Each sampled series (name `pmsampling:...`) was collected in its own PASS of the kernel, so each
+docs/specs/record/sampling.md). Each sampled series (name `pmsampling:...`) was collected in its own PASS of the kernel, so each
 has its own start. Everything here is computed from the series alone:
 
   START      the first nonzero sample of the series' PASS (the series that share a sample count were collected

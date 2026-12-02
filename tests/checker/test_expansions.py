@@ -1,4 +1,4 @@
-"""THE COMPILER'S EXPANSIONS (docs/checker-rules.md#compiler-expansions): on the toolkit's own output of
+"""THE COMPILER'S EXPANSIONS (docs/guides/writing-a-rule.md#compiler-expansions): on the toolkit's own output of
 `examples/checker/expansions/`, each kind of expansion is found by its rule alone, at its source line; refused undeclared;
 passing when a declaration opts it in at its site, and only there; and the clean forms (a shift, a multiply-high, a 32-bit
 index, the fast intrinsics) are flagged by no rule."""

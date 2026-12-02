@@ -1,7 +1,7 @@
-"""RECORD THE FLOOR'S TEST RUNS on a card (docs/floor.md#the-floors-tests): for each kernel of `floor_kernels.cu` a stamped
+"""RECORD THE FLOOR'S TEST RUNS on a card (docs/specs/floor/floor.md#the-floors-tests): for each kernel of `floor_kernels.cu` a stamped
 run's manifest and a profiled run's counters, into `tests/floor/fixtures/<device>/` of the checkout, where
 `//tests/floor:fixtures_<device>` holds the floor and the counters against them at the card's facts, with no GPU. The card's
-facts are recorded apart, by its probe (`//probes/record:card`, docs/facts.md#a-card).
+facts are recorded apart, by its probe (`//probes/record:card`, docs/specs/facts/hardware-facts.md#a-card).
 
     bazel build //tests/floor:h100_recording                          # on an H100 the router places it on
     bazel run //tests/floor:record -- --from .bazel/bin/tests/floor/h100_recording   # into the checkout's fixtures

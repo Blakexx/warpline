@@ -3,6 +3,7 @@
     ".bazeliskrc",
     ".bazelrc",
     ".bazelversion",
+    ".claude",
     ".githooks",
     ".github",
     ".gitignore",
@@ -20,5 +21,6 @@
     "toolchain",
     "warpline"
   ],
-  "allow": {}
+  "allow": {},
+  "agent_files": false
 }

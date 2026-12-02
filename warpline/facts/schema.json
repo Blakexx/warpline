@@ -1,6 +1,6 @@
 {
  "format": "warpline-facts/1",
- "about": "THE SCHEMA of warpline's hardware facts (docs/facts.md): the facts an ARCHITECTURE file states (`architectures/<sm_XY>.json`) and a CARD file states (`cards/<slug>.json`), each an integer with its unit, the provenances a fact may cite, and the streams a card's rates table (`warpline-rates/1`) may price. A fact a file states that this schema does not name is refused; a fact marked `optional` may be absent (the architecture has no such part); every other is required.",
+ "about": "THE SCHEMA of warpline's hardware facts (docs/specs/facts/hardware-facts.md): the facts an ARCHITECTURE file states (`architectures/<sm_XY>.json`) and a CARD file states (`cards/<slug>.json`), each an integer with its unit, the provenances a fact may cite, and the streams a card's rates table (`warpline-rates/1`) may price. A fact a file states that this schema does not name is refused; a fact marked `optional` may be absent (the architecture has no such part); every other is required.",
  "provenance": {
   "measured_by": "a measurement on the hardware: the program and its commit",
   "validated_by": "a check that holds the value against the hardware where it is read",

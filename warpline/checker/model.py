@@ -1,5 +1,5 @@
 """LAYER 2, THE KERNEL MODEL: one plain data structure a kernel, built from the readers' data. Rules read this and
-never text. See docs/checker.md for each field.
+never text. See docs/guides/checking.md for each field.
 
 A kernel has its instructions (each with its class, the registers it writes and reads, its address operand and its
 branch target), its basic blocks (from the control-flow graph, each with whether a converged warp reaches it), its

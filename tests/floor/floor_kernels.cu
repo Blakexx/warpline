@@ -1,4 +1,4 @@
-// tests/floor/floor_kernels.cu -- THE FLOOR'S TEST KERNELS (docs/floor.md#the-floors-tests): four kernels, each with its
+// tests/floor/floor_kernels.cu -- THE FLOOR'S TEST KERNELS (docs/specs/floor/floor.md#the-floors-tests): four kernels, each with its
 // work declared beside it (`<name>.work.json`), stamped so a run manifest measures its launch and its phases, and run on a
 // card by `tests/floor/record.py`. Their runs are what holds the floor: never above a measured time but where a run refutes
 // its card's row (`REFUTED`), close to it, and naming the stream the counters show (`tests/floor/test_floor_fixtures.py`).

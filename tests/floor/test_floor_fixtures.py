@@ -1,4 +1,4 @@
-"""THE FLOOR ON A CARD'S RUNS (docs/floor.md#the-floors-tests): for each kernel of `tests/floor/floor_kernels.cu`, its floor
+"""THE FLOOR ON A CARD'S RUNS (docs/specs/floor/floor.md#the-floors-tests): for each kernel of `tests/floor/floor_kernels.cu`, its floor
 at the card's shipped facts, at the run's own SM clock (its stamped run manifest's `launch/clock_ghz`), is never above its
 measured launch (`launch/grid_ns`) but where the runs refute a row (`REFUTED`), and the launch is close to it (at most
 `CLOSE` times it); the stream it names is the one its counters show (its

@@ -1,0 +1,24 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/declaring.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/run-layer.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/writing-a-rule.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "cf118b5e20541b7b", "target": "docs/guides/writing-a-rule.md#loop_held"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "e82ffe62c8b88aeb", "target": "docs/guides/writing-a-rule.md#the-stage-3-rules"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/manifest.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "b19d2cd751893831", "target": "docs/specs/checker/manifest.md#as-build-actions"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/model.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "c01068814bad111a", "target": "docs/specs/checker/model.md#register-liveness"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "fc6b9b171bdc8668", "target": "docs/specs/checker/model.md#step-kinds"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "d719f70ae65c54ed", "target": "docs/specs/checker/model.md#the-example-kernel-and-its-saved-outputs"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/notices.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/profile.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/platform/modules.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "2baf984e044d9e80", "target": "docs/specs/run/run-manifest.md#in-the-build-graph"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checker"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "b25ec3e46454ee76", "target": "warpline/checker/manifest.py::rule_names"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checkers.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/declare.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/manifest.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/recorder"}

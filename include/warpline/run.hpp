@@ -2,7 +2,7 @@
 // launches its kernels (it needs cuda_runtime.h and cuda_profiler_api.h, and links the runtime, as any CUDA host code).
 //
 // Two pieces the user composes around their own launch, beside host.hpp's Record. Neither launches anything and neither
-// switches a stamp: the kernel, its stamps and their switch are the user's (stamp.cuh, docs/guide.md).
+// switches a stamp: the kernel, its stamps and their switch are the user's (stamp.cuh, docs/guides/stamping.md).
 //
 //   Rows<CAP>   THE STAMP BUFFER: `n` rows of kHead + CAP entries on the device, cleared. `device()` is what the user's
 //               kernel takes (`Cursor<CAP>::bind(rows, i)` binds row i); `collect(rec, lane_of)` copies the rows back
@@ -12,7 +12,7 @@
 //               Compute with `--profile-from-start off`, so the kernels launched inside a region are profiled and no other.
 //               Outside a profiler both calls do nothing.
 //   twin(plain, stamped, n)  THE TWIN: the plain variant's time and the stamped one's in this session, for Record::twin, so a
-//               stamped run is judged against its plain kernel (the `twin` check, docs/checker.md): `n` rounds of one plain
+//               stamped run is judged against its plain kernel (the `twin` check, docs/guides/checking.md): `n` rounds of one plain
 //               launch then one stamped, each timed by events, each variant's best round, in nanoseconds.
 //
 // What a user writes (examples/two_roles.cu is a whole program):

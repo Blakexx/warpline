@@ -1,4 +1,4 @@
-// probes/sm90a.cu -- THE SM_90A DESCRIPTOR (docs/floor.md#the-probes): how a card of compute capability 9.0 (the H100) measures
+// probes/sm90a.cu -- THE SM_90A DESCRIPTOR (docs/specs/floor/floor.md#the-probes): how a card of compute capability 9.0 (the H100) measures
 // each fact of warpline's facts list, by the primitives of `probes/common/` with their parameters, or why it cannot. The
 // program (`probes/common/program.cuh`) refuses to compile where a fact is left unanswered, and writes the card's table:
 //

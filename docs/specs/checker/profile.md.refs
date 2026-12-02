@@ -1,0 +1,8 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/run-layer.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "e1771257858b5352", "target": "docs/specs/floor/floor.md#the-floors-tests"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ae2f802f371558e2", "target": "docs/specs/run/run-manifest.md#one-launch"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/fixtures/exports/metrics_only"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "8fd1b76a8eb4704e", "target": "warpline/checker/manifest.py::same_kernel"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "d29c6f96205e2e28", "target": "warpline/checker/ncu.py::kernel_key"}

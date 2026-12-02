@@ -1,0 +1,16 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/stamping.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "28425fea810f41d6", "target": "docs/specs/checker/profile.md#the-exports-ncupy"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "03c40c88d5ba463e", "target": "docs/specs/floor/floor.md#the-twin-check"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/platform/modules.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ae2f802f371558e2", "target": "docs/specs/run/run-manifest.md#one-launch"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/two_roles.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/host.hpp::Record"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/run.hpp"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/run_stub.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/test_run.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checker/ncu.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/cli.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/run.py"}

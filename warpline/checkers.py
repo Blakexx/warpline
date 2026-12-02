@@ -37,7 +37,7 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
   `phase#2`, a phase a window holds twice, is `phase`'s) is one of `busy`, the phases the binding stream `stream` is busy in,
   or of `serial`, the phases declared to run alone, each with its reason; a phase `busy` or `serial` names that no run
   manifest measures is refused, and so is a kernel whose run manifests measure no phase. The floor writes it from the work
-  declared (`floor.declarations`, docs/floor.md): no phase idles the binding stream, over the DECLARED overlap (a run
+  declared (`floor.declarations`, docs/specs/floor/floor.md): no phase idles the binding stream, over the DECLARED overlap (a run
   manifest's phases carry no start on one frame, so whether two roles' phases ran at once is not measured here). It covers
   no field.
 - `twin`: every STAMPED run manifest of the kernels `kernel` matches (one holding a record's figures, `manifest.RECORDED`)
@@ -45,9 +45,9 @@ of rule counts (`declare.py`), in the same spirit (a place pattern, the argument
   kernel with its stamps compiled out, timed in the same session) and each twin's recorded/plain is within `tolerance` of 1:
   a stamped run that much slower (or faster) than its plain twin is another kernel, and its figures judge nothing. A
   stamped run with no twin is refused (unchecked is never passing), and so is a kernel with no stamped run manifest. It
-  covers the twin's fields. The floor writes it (`floor.declarations`, docs/floor.md).
+  covers the twin's fields. The floor writes it (`floor.declarations`, docs/specs/floor/floor.md).
 - `floor`: a kernel's launch FIGURE (`launch/grid_ns`, `launch/ns` or `launch/cycles`) against a floor that is a function
-  of the SM clock (warpline.floor, docs/floor.md), evaluated at each run's own effective clock (`manifest.clock_of`: its
+  of the SM clock (warpline.floor, docs/specs/floor/floor.md), evaluated at each run's own effective clock (`manifest.clock_of`: its
   `launch/clock_ghz`): its `pieces`, in the order of the clock, each the SMs' chain's `cycles` and the device's `ns` below
   its `to_ghz` (the last, every clock above), the floor on the run's piece max(cycles / clock, ns) in nanoseconds
   (max(cycles, ns x clock) in cycles), the figure `at_most` or `at_least` that factor times it (`at_most` 1.1, the target;
@@ -545,7 +545,7 @@ def judge_twins(manifests, twins: tuple[Twin, ...]) -> list[Refused]:
                         out.append(Refused(kernel, "twin", f"{which}: recorded {recorded:.6g} / plain {plain:.6g} = {ratio:.4f}, "
                                                            f"more than {c.tolerance} from 1 ({c.reason})",
                                            ("fix: the stamps distort the kernel: stamp less (coarse marks, one detail a run, "
-                                            "docs/guide.md), or measure again where the two times are noise",)))
+                                            "docs/guides/stamping.md), or measure again where the two times are noise",)))
     return out
 
 

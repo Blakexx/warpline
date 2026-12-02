@@ -1,4 +1,4 @@
-"""THE RECORDER'S VERBS (docs/commands.md): `warpline verify|summary|diff|sql|path|step|perfetto|window|rates|merge <record>`,
+"""THE RECORDER'S VERBS (docs/guides/commands.md): `warpline verify|summary|diff|sql|path|step|perfetto|window|rates|merge <record>`,
 `fold|overlay <csv>`, `set <manifest>`. `register` adds them to the one command (`warpline/command.py`). The recorder gives
 the common verb `run-manifest` (`warpline/cli.py`) a run's figures from its record(s) (`--record`, `RUN_GIVES`), and the
 common verb `run` (`warpline/run.py`) its stamps (`--stamps`, `RUN_TAKES`): the task is told where its records go
@@ -466,7 +466,7 @@ def register(sub) -> None:
     sm.add_argument("--tolerance", type=float, default=summary.TOLERANCE * 100,
                     help="several records: percent of the window's period their period and phases may differ by "
                          "(or 2 combined standard errors, the larger)")
-    sm.add_argument("--json", action="store_true", help="the same as data (docs/commands.md)")
+    sm.add_argument("--json", action="store_true", help="the same as data (docs/guides/commands.md)")
     sm.set_defaults(fn=cmd_summary)
     df = sub.add_parser("diff", help="ONE SCREEN: what changed between two runs of one kernel, each change marked "
                                      "outside the spread (*) or not (~)")

@@ -1,4 +1,4 @@
-"""THE PROBES AS ANY WORKSPACE BUILDS THEM (docs/floor.md#the-probes): `warpline_rates_probe` compiles an architecture's
+"""THE PROBES AS ANY WORKSPACE BUILDS THEM (docs/specs/floor/floor.md#the-probes): `warpline_rates_probe` compiles an architecture's
 descriptor (`probes/sm90a.cu`) with the primitives it includes (`probes/common/`) for that architecture alone, with the CUDA
 toolchain the building workspace registers for `@warpline//probes:cuda_toolchain_type` (`warpline_cuda_toolchain`: its
 `nvcc` and the toolkit's files), nvcc's host compiler the workspace's own C++ toolchain (`-ccbin`). warpline's own build
