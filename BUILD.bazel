@@ -336,13 +336,14 @@ warpline_floor_bound(
 ) for test, bound in [("run_manifest_floor_test", ":tile_floor_bound"), ("run_manifest_floor_function_test", ":tile_floor_function_bound")]]
 
 #: THE PROBES' FACTS LIST (`tests/test_probes.py`, docs/specs/floor/floor.md#the-probes): the list every descriptor answers
-#: (`probes/common/facts.cuh`) is the schema's facts, in its order. No GPU, no toolkit.
+#: (`probes/common/facts.cuh`) is the schema's facts, in its order, and sm_90a's `tensor` answer holds the value step's widths and the
+#: integer step. No GPU, no toolkit.
 py_test(
     name = "test_probes",
     size = "small",
     srcs = ["tests/test_probes.py"],
-    args = ["$(rootpaths //probes:common)"],
-    data = ["//probes:common"],
+    args = ["$(rootpaths //probes:common)", "$(rootpath //probes:sm90a.cu)"],
+    data = ["//probes:common", "//probes:sm90a.cu"],
     main = "tests/test_probes.py",
     deps = [":facts"],
 )
