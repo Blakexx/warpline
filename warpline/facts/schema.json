@@ -51,6 +51,10 @@
   "costs": [
    {"name": "shared.port", "unit": "cycles a 128 bytes", "keyed_by": ["op"], "doc": "the shared-memory port's cycles a 128 bytes that a load hitting the L2 holds it (`op`: `ld.global.cg`, `cp.async.cg`, `cp.async.ca`, 16 bytes a lane): the cycles an ldmatrix stream beside it (8 warps beside the load's 8) loses, over the bytes the load moves"},
    {"name": "global.reduce", "unit": "cycles a 128 bytes", "keyed_by": ["op", "rows"], "doc": "an SM's cycles a 128 bytes of fp32 reductions into global memory (`op`: `red.global.add.f32`, `red.global.add.v2.f32`), every SM reducing, into lines of its CTA's own (`rows`: `own`) or lines every CTA shares (`spread`)"}
-  ]
+  ],
+  "measures": [
+   {"name": "hbm.scatter", "unit": "bytes a nanosecond", "keyed_by": {"read_bytes": "count", "grain": "count"}, "values": ["dram_bytes_per_read"], "doc": "independent reads of `read_bytes` (16, 32, 64) at random addresses of a footprint far past the L2, every SM issuing them, with the runtime's L2 fetch granularity (`cudaLimitMaxL2FetchGranularity`) set to `grain` bytes (32, 64, 128): its `rate` the read bytes (useful, not the DRAM's) a nanosecond, every SM at once; `dram_bytes_per_read`, where the profiler's DRAM counter was read, the DRAM bytes a read moved. Decides whether a smaller fetch grain moves fewer bytes a scattered read"},
+   {"name": "l2.atomic", "unit": "atomic operations a nanosecond", "keyed_by": {"op": "text", "lanes": "count", "counters": "count"}, "values": [], "doc": "same-address atomic adds (`op`: `atom.global.add.u32`, returning, `red.global.add.u32`, not), `lanes` of a warp (1 or 32) issuing each, `counters` counters in 128-byte lines of their own that the warps spread over, the row's `sms` SMs contending: its `rate` the operations (a lane's) a nanosecond, the SMs together. Decides what a counter many warps share costs as contenders grow and whether spreading helps"}
+ ]
  }
 }

@@ -4,7 +4,7 @@ its runner read it as any other consumer does (`@warpline//:facts`, or the files
 
 - THE SCHEMA (`schema.json`, `SCHEMA`): the facts an architecture states and those a card states, each an integer with its
   unit; the provenances a fact cites; the streams a rates table prices, each with the quantities it covers and its scope (an
-  SM's own, or the device's: every SM's at once); the costs it states, each with its unit and key. Its `format` is the files' (`FORMAT`, `warpline-facts/1`): a change that
+  SM's own, or the device's: every SM's at once); the costs it states, each with its unit and key; the measures (facts no floor prices yet, `Measure`), each with its unit and key. Its `format` is the files' (`FORMAT`, `warpline-facts/1`): a change that
   breaks a reader is a new version.
 - AN ARCHITECTURE (`architectures/<sm_XY>.json`, `architecture`): `{"format", "architecture": "sm_90", "facts": {...}}`, a
   compute capability's facts, whatever card has it; `sm_90a` names `sm_90` (a feature suffix is a build's, not hardware).
@@ -119,6 +119,18 @@ class CostSpec:
 
 
 @dataclass(frozen=True)
+class MeasureSpec:
+    """A MEASURE a rates table may state (the schema's `measures`): a fact no floor prices (yet), one rate in a placement: its
+    name, its unit, its key (`keyed_by`: each name with its type, `count` an integer above 0 or `text`), the optional values it
+    may state beside its `rate` and what it is."""
+    name: str
+    unit: str
+    keyed_by: tuple[tuple[str, str], ...]
+    values: tuple[str, ...]
+    doc: str
+
+
+@dataclass(frozen=True)
 class Schema:
     provenance: tuple[str, ...]
     architecture: dict[str, FactSpec]
@@ -130,6 +142,8 @@ class Schema:
     costs: dict[str, CostSpec] = field(default_factory=dict)
     #: the keys a rate's situation may state past the SM clock, by name
     situations: dict[str, SituationSpec] = field(default_factory=dict)
+    #: the measures a rates table may state: facts no floor prices
+    measures: dict[str, MeasureSpec] = field(default_factory=dict)
 
 
 def load_schema(text: str) -> Schema:
@@ -148,8 +162,11 @@ def load_schema(text: str) -> Schema:
     _need(all(k in situations for s in streams.values() for k in s.situated_by), "schema: a stream is situated by the "
                                                                                  "schema's situations")
     costs = {c["name"]: CostSpec(c["name"], c["unit"], tuple(c["keyed_by"]), c["doc"]) for c in rates.get("costs", [])}
+    measures = {m["name"]: MeasureSpec(m["name"], m["unit"], tuple(m["keyed_by"].items()), tuple(m.get("values", ())), m["doc"])
+                for m in rates.get("measures", [])}
+    _need(all(t in ("count", "text") for m in measures.values() for _, t in m.keyed_by), "schema: a measure's key is a count or a text")
     return Schema(tuple(doc["provenance"]), specs("architecture"), specs("card"), streams,
-                  {k: tuple(v) for k, v in rates["sources"].items()}, costs, situations)
+                  {k: tuple(v) for k, v in rates["sources"].items()}, costs, situations, measures)
 
 
 #: THE SCHEMA warpline ships (`schema.json`)
@@ -302,6 +319,28 @@ class Cost:
 
 
 @dataclass(frozen=True)
+class Measure:
+    """A MEASURE of a rates table (`SCHEMA.measures`): a fact no floor prices (yet), one rate in a placement: its name, its key
+    (the schema's `keyed_by`, in its order), the SMs it was measured on, its `rate` in the measure's unit, and the optional
+    values it states beside it (`values`, by name: `dram_bytes_per_read`)."""
+    name: str
+    key: tuple
+    sms: int
+    rate: float
+    values: tuple[tuple[str, float], ...] = ()
+    probe: str = ""
+    check: str = ""
+
+    @property
+    def label(self) -> str:
+        return " ".join((self.name, *map(str, self.key)))
+
+    def value(self, name: str) -> float | None:
+        """A value the measure states beside its rate, None where it does not."""
+        return dict(self.values).get(name)
+
+
+@dataclass(frozen=True)
 class Rates:
     """A rates table: its device, its SMs, its rows (each one rate, or a list of points at the clocks it was measured at)
     and costs in their native units (the table's own no clock: a floor reconciles them at the SM clock it is asked at) and
@@ -313,6 +352,8 @@ class Rates:
     #: `{"kind": "spec", "from": ...}`
     source: dict = field(default_factory=dict)
     costs: tuple[Cost, ...] = ()
+    #: the measures (`Measure`): facts no floor prices
+    measures: tuple[Measure, ...] = ()
 
     @property
     def said(self) -> str:
@@ -337,6 +378,14 @@ class Rates:
         costs as the row of an SM's own stream (`Cost.row`): a cost is an operation's measured cycles, priced as a stream of
         its bytes (`COST_BYTES`) on every SM of the table."""
         return self.rows + tuple(c.row(self.sms) for c in self.costs)
+
+    def measure(self, name: str, *key, sms: int | None = None) -> Measure:
+        """The measure `name` at `key` (the schema's `keyed_by`, in its order) on `sms` SMs (the table's): refused where the
+        table states none."""
+        on = self.sms if sms is None else sms
+        found = [m for m in self.measures if m.name == name and m.key == tuple(key) and m.sms == on]
+        _need(bool(found), f"rates: {self.device} states no measure {' '.join(map(str, (name, *key)))} on {on} SMs")
+        return found[0]
 
     def cost(self, name: str, *key) -> Cost:
         """The cost `name` at `key`: refused where the table states none."""
@@ -453,6 +502,33 @@ def _checked(points: tuple[Point, ...], where: str) -> tuple[Point, ...]:
     return tuple(out)
 
 
+def _measures(node, sms: int) -> tuple[Measure, ...]:
+    """A table's `measures`: each its `measure` (a name of the schema's), the key the schema names for it (a count above 0 or a
+    text), its `sms` (1 to the table's) and `rate` above 0, and the values the schema allows beside it, each above 0; no
+    measure stated twice at one key and SM count."""
+    _need(node is None or isinstance(node, list), "rates: measures is a list")
+    out, named = [], set()
+    for i, m in enumerate(node or []):
+        where = f"measure {i}"
+        _need(isinstance(m, dict), f"rates: {where} is an object")
+        spec = SCHEMA.measures.get(m["measure"]) if isinstance(m.get("measure"), str) else None
+        _need(spec is not None, f"rates: {where}: no measure {m.get('measure')!r} (the measures: {', '.join(SCHEMA.measures)})")
+        key = []
+        for k, t in spec.keyed_by:
+            v = m.get(k)
+            ok = isinstance(v, str) and v if t == "text" else (isinstance(v, int) and not isinstance(v, bool) and v > 0)
+            _need(ok, f"rates: {where}: a {spec.name} measure names its {k} ({'text' if t == 'text' else 'a count above 0'}), not {v!r}")
+            key.append(v)
+        on = m.get("sms", sms)
+        _need(not isinstance(on, bool) and isinstance(on, int) and 0 < on <= sms, f"rates: {where}: sms is the SMs it was measured on, 1 to {sms}")
+        _need((spec.name, tuple(key), on) not in named, f"rates: {where} states {spec.name} {' '.join(map(str, key))} on {on} SMs a second time")
+        named.add((spec.name, tuple(key), on))
+        values = tuple((v, _positive(m[v], f"{where}'s {v}")) for v in spec.values if v in m)
+        out.append(Measure(spec.name, tuple(key), on, _positive(m.get("rate"), f"{where}'s rate"), values, str(m.get("probe", "")),
+                           str(m.get("check", ""))))
+    return tuple(out)
+
+
 def rates_from(doc) -> Rates:
     """The rates table of a parsed document (`warpline-rates/2`, or `/1` read as its equal, `_from_v1`), validated: the
     device, its SMs, its source, no clock of its own (a rate is in its stream's native unit), each row's stream (one of the schema's
@@ -506,7 +582,7 @@ def rates_from(doc) -> Rates:
         named.add((spec.name, key))
         costs.append(Cost(spec.name, key, _positive(c.get("cycles"), f"{where}'s cycles"), str(c.get("probe", "")),
                           str(c.get("check", ""))))
-    return Rates(str(doc.get("device", "")), sms, tuple(rows), source, tuple(costs))
+    return Rates(str(doc.get("device", "")), sms, tuple(rows), source, tuple(costs), _measures(doc.get("measures"), sms))
 
 
 def load_rates(text: str) -> Rates:

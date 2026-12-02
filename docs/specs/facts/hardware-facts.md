@@ -133,6 +133,15 @@ model of a kernel prices its parts with and the floor reads as kinds of work (`r
 
     "costs": [{"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.29}]
 
+A table also holds MEASURES (`"measures"`, the schema's `measures`): facts a floor does not price (yet), each one rate in a placement, keyed as the schema says, on the `sms` it was measured on, in its unit; a card keeps a measure's key, its `sms`, its `rate` and the optional values the schema allows beside it. They are what a decision between designs reads (a measure that decides one is priced by a stream or cost of its own once it is a ruled form); `Rates.measure(name, *key, sms=)` reads one.
+
+| measure | key | the rate |
+| --- | --- | --- |
+| `hbm.scatter` | `read_bytes` (16, 32, 64), `grain` (the L2 fetch granularity, 32, 64, 128) | the read bytes a nanosecond of independent reads at random addresses of a footprint far past the L2, every SM at once; `dram_bytes_per_read`, where the profiler's DRAM counter was read, the DRAM bytes a read moved |
+| `l2.atomic` | `op` (`atom.global.add.u32`, `red.global.add.u32`), `lanes` (1, 32), `counters` | the atomic operations (a lane's) a nanosecond of the `sms` SMs contending, over `counters` counters in lines of their own |
+
+    "measures": [{"measure": "hbm.scatter", "read_bytes": 16, "grain": 32, "sms": 132, "rate": 900.0, "dram_bytes_per_read": 32.0}]
+
 Every row and cost of a table is its probe run's (or, for a `spec` table, the sheet's): a table holds no number another
 program measured. THE CARD RECORDS FACTS ONLY: a row is its stream and key, its `sms` and its `rate` (a fact whose points
 are one rate) or its `points`; a cost its name, key and `cycles`; and one provenance line, the table's `source` (the probe's

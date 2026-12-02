@@ -7,6 +7,7 @@
 //   issue                        2, 4, 8, 8 above 4 by less than 4's runs reach: a plateau
 //   shared.read                  1, 2, 3, 6, the check of 3 failed: written invalid (the table's status 1)
 //   global.reduce v2 spread      4, 8, 16, still falling at 16: no plateau
+//   measures: hbm.scatter 16 B at grain 32, 4, 8, 16, best at 4 (a plateau); l2.atomic atom 32 lanes, 1 counter, 66 SMs, 2, 4, 8, best at 4 (a plateau)
 //
 //   table_test.bin OUT.json
 #include "probes/common/program.cuh"
@@ -65,6 +66,14 @@ int main(int argc, char** argv) {
     c.runs = {cycles, cycles * 1.001};
     c.ok = true;
     return c;
+  }));
+  d.measures.push_back(*sweep<4, 8, 16>([&](auto n) -> std::optional<Row> {
+    return row("hbm.scatter", ", \"read_bytes\": 16, \"grain\": 32, \"grain_read_back\": 32", rate(n, 700.0, 910.0, 905.0), 0.002);
+  }));
+  d.measures.push_back(*sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+    Row r = row("l2.atomic", ", \"op\": \"atom.global.add.u32\", \"lanes\": 32, \"counters\": 1", rate(n, 1.5, 1.6, 1.6), 0.002);
+    r.sms = 66;
+    return r;
   }));
   d.facts.push_back({"sm_count", "made up", 132});
   return write_table(argv[1], d, "0123456789abcdef", "probes/record/table_test.cu");

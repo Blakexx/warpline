@@ -11,12 +11,14 @@
 #include <string>
 #include <string_view>
 
+#include "atomic.cuh"
 #include "attribute.cuh"
 #include "core.cuh"
 #include "descriptor.cuh"
 #include "instruction.cuh"
 #include "port.cuh"
 #include "reduce.cuh"
+#include "scatter.cuh"
 #include "shared.cuh"
 #include "stream.cuh"
 #include "wgmma.cuh"
@@ -84,6 +86,7 @@ std::string valid_text(const R& r) {
 inline int write_table(const char* path, const Device& d, const std::string& commit, const std::string& file) {
   bool all = true, any = false;
   for (const Cost& c : d.costs) all = all && c.ok;
+  for (const Row& r : d.measures) all = all && r.ok;
   for (const Row& r : d.rows) {
     all = all && r.ok;
     any = any || r.ok;
@@ -122,6 +125,15 @@ inline int write_table(const char* path, const Device& d, const std::string& com
   }
   std::fprintf(f, "%s", first ? "" : "]");
   first = true;
+  for (const Row& r : d.measures) {
+    std::fprintf(f, "%s\n  {\"measure\": \"%s\"%s,%s \"rate\": %.6g, \"sms\": %d, \"runs\": [%s],%s\n   \"probe\": %s, \"check\": %s}",
+                 first ? ",\n \"measures\": [" : ",", r.stream.c_str(), r.extra.c_str(), valid_text(r).c_str(), r.rate, r.sms,
+                 runs_text(r.runs).c_str(), sweep_text(r, "rate", device_scope(r.stream)).c_str(), json_text(r.probe).c_str(),
+                 json_text(r.check).c_str());
+    first = false;
+  }
+  std::fprintf(f, "%s", first ? "" : "]");
+  first = true;
   for (const Fact& x : d.facts) {
     std::fprintf(f, "%s\n  %s: {\"value\": %lld, \"measured_by\": %s}", first ? ",\n \"facts\": {" : ",",
                  json_text(x.name).c_str(), x.value, json_text(x.measured_by).c_str());
@@ -129,7 +141,7 @@ inline int write_table(const char* path, const Device& d, const std::string& com
   }
   std::fprintf(f, "%s}\n", first ? "" : "}");
   std::fclose(f);
-  std::printf("wrote %s: %zu rows, %zu costs, %zu facts\n", path, d.rows.size(), d.costs.size(), d.facts.size());
+  std::printf("wrote %s: %zu rows, %zu costs, %zu measures, %zu facts\n", path, d.rows.size(), d.costs.size(), d.measures.size(), d.facts.size());
   return all ? 0 : 1;
 }
 
@@ -162,6 +174,13 @@ int run(int argc, char** argv, Program program) {
   fill<<<S * 4, 256>>>(d.src, kUnits);
   CK(cudaDeviceSynchronize());
 
+  //: THE PROFILER'S RUN (`WARPLINE_PROBE_COUNTERS=1`, scatter.cuh): only the scattered reads, one launch a (read size, grain), no table
+  if (counters_mode()) {
+    for (const Answer& a : D)
+      if (a.fact == "hbm.scatter")
+        for (int i = 0; i < a.count; ++i) a.by[i].run(d, a.fact, a.by[i]);
+    return 0;
+  }
   for (const Answer& a : D) {
     if (!a.count)
       std::printf("not measurable here: %.*s: %.*s\n", static_cast<int>(a.fact.size()), a.fact.data(),

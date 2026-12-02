@@ -173,6 +173,8 @@ struct Device {
   uint32_t* outi = nullptr;
   std::vector<Row> rows;
   std::vector<Cost> costs;
+  //: the MEASURES (the schema's `measures`: facts no floor prices yet), each a row of its own: a stream's rate in a placement, keyed
+  std::vector<Row> measures;
   std::vector<Fact> facts;
 };
 
