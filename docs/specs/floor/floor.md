@@ -25,7 +25,9 @@ and the stream that binds. It predicts nothing: it is a lower bound, and a proje
 - the card's RATES, a table (`warpline-rates/2`, [the hardware facts](../facts/hardware-facts.md)' form): measured by the probes on the card
   ([the probes](#the-probes)), a card's whose facts warpline ships ([the rates](#the-rates-warpline-rates2)), or
   hand-written from a spec sheet;
-- the CELL itself: `--parameters cell.json` (a JSON object) and `--param NAME=VALUE` (a number where it reads as one).
+- the CELL itself: `--parameters cell.json` (a JSON object) and `--param NAME=VALUE` (a number where it reads as one), and
+  the kernel's DESCRIPTOR a work function takes beside it (`--descriptor descriptor.json`, [the work
+  function](#work-function-inputs)).
 
 ```
 python -m warpline floor my.kernels:work --rates h100-80gb-hbm3 --clock 1.98 --parameters cell.json [-o FILE]  # the floor
@@ -50,9 +52,16 @@ compute the design requires of it, as a function of the cell. What happens insid
 choice, bounded only by the rules a project sets on how it must behave; the implementation's objective is a CTA whose
 counters match the work's expected counters and whose time comes within the factor of the floor.
 
-A WORK FUNCTION is a Python callable from the cell (a dict) to the work (a `warpline-work/1` object, below), named
-`module.path:function`: `floor` imports it (`warpline.floor.work_function`) and calls it with the cell, and the object it
-returns is validated as a file is (`warpline.floor.work_of`). Its amounts are numbers it computed; the format's expressions
+<a id="work-function-inputs"></a>
+
+A WORK FUNCTION TAKES THE DESCRIPTOR AND THE CELL, MIRRORING THE KERNEL'S INPUT, AND MODELS ONLY THE WORK DONE (Blake,
+2026-12-02): a Python callable `work(descriptor, cell)`, each a dict (the kernel's descriptor, what it is launched with:
+`--descriptor FILE`, the build's `descriptor`, `{}` where none is given; and the cell), to the work (a `warpline-work/1`
+object, below), named `module.path:function`: `floor` imports it (`warpline.floor.work_function`) and calls it with both, and
+the object it returns is validated as a file is (`warpline.floor.work_of`). It reads no rate and no card: the card's facts
+reach the price through warpline's pricing ([the pricing primitive](#the-pricing-primitive)), its situations through the
+work's declared `warpgroups` and `chain`, its SMs' slots through `ctas_per_sm`, a `footprint` or `persistent`
+([CTA classes](#cta-classes)). Its amounts are numbers it computed; the format's expressions
 are there for the file form. The FILE FORM, for a project that writes no Python, is the same object as JSON, its amounts
 numbers or expressions over its declared `parameters`, the cell's numbers. `tests/tile_work.py` is a work function and
 `tests/floor/tile.work.json` the same work as a file.
@@ -352,7 +361,7 @@ a run stamped in more detail is a detail run, read beside the coarse ones and no
 ### In the build graph
 
 `defs.bzl`'s `warpline_floor_bound` is the floor as a build action: the work (`work`, a declaration's file, or
-`work_function`, `module.path:function`, with the `deps` its module is in), the rates (a file: the project's own table, or a
+`work_function`, `module.path:function`, with the `deps` its module is in, and the kernel's `descriptor`, a JSON file), the rates (a file: the project's own table, or a
 shipped card's facts, `@warpline//:warpline/facts/cards/h100-80gb-hbm3.json`), the SM clock the floor is asked at
 (`clock_ghz`: the bound judges each run at its own, and this one prices the counters' bands), the cell (`parameters`, a
 JSON file, and `params`, a name to a value's text), the project's `factor`, the counters' `tolerance`, the twin's

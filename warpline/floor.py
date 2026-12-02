@@ -429,9 +429,10 @@ def _phases(doc: dict, at: str, parameters: tuple, cta: str | None) -> tuple[lis
     return phases, overlap, dict(serial)
 
 
-def work_function(name: str) -> Callable[[dict], dict]:
-    """The WORK FUNCTION `module.path:function` (`_FUNCTION`), imported: a callable from a cell (a JSON object: the sizes and
-    names that pick the kernel's instance) to the kernel's work (a `warpline-work/1` object)."""
+def work_function(name: str) -> Callable[[dict, dict], dict]:
+    """The WORK FUNCTION `module.path:function` (`_FUNCTION`), imported: a callable from the kernel's DESCRIPTOR and its CELL
+    (JSON objects, mirroring the kernel's input: what the kernel is launched with, and the sizes and names that pick its
+    instance) to the work it does (a `warpline-work/1` object; docs/specs/floor/floor.md#work-function-inputs)."""
     if not _FUNCTION.match(name):
         raise FloorError(f"work: {name!r} is neither a file nor a work function (`module.path:function`)")
     module, _, attr = name.partition(":")
@@ -446,12 +447,16 @@ def work_function(name: str) -> Callable[[dict], dict]:
     return found
 
 
-def work_of(spec: str, cell: dict) -> Work:
+def work_of(spec: str, cell: dict, descriptor: dict | None = None) -> Work:
     """A kernel's work for a cell: `spec` a work declaration's file (its expressions read the cell's numbers), or a work
-    function's name, called with the cell (`work_function`), its object validated as a file's is (`load_work`)."""
+    function's name, called with the kernel's descriptor (none given: `{}`) and the cell (`work_function`), its object
+    validated as a file's is (`load_work`). The work function models only the work: the card's facts reach the price through
+    the pricing primitive, never through its arguments."""
     if Path(spec).is_file():
         return load_work(Path(spec).read_text())
-    doc = work_function(spec)(dict(cell))
+    if descriptor is not None and not isinstance(descriptor, dict):
+        raise FloorError(f"work: the descriptor is a JSON object, not {type(descriptor).__name__}")
+    doc = work_function(spec)(dict(descriptor or {}), dict(cell))
     if not isinstance(doc, dict):
         raise FloorError(f"work: the work function {spec!r} returned {type(doc).__name__}, not a `{WORK_FORMAT}` object")
     return load_work(doc)

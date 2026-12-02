@@ -4,6 +4,7 @@ check). Synthetic declarations, rates and run manifests: no GPU."""
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -104,6 +105,20 @@ class WorkFunction(unittest.TestCase):
         made = floor.floor(floor.work_of("tile_work:work", {"n": 10}), rates, {"n": 10}, 1.0)
         declared = floor.floor(floor.work_of(str(tile), {"n": 10}), rates, {"n": 10}, 1.0)
         self.assertEqual(floor.declarations(made, "^t\\(", 1.15), floor.declarations(declared, "^t\\(", 1.15))
+
+    def test_a_work_function_takes_the_descriptor_and_the_cell(self):
+        """It mirrors the kernel's input: the descriptor (none given: {}) and the cell, each its own copy."""
+        seen = []
+        module = type(sys)("descriptor_work")
+        module.work = lambda descriptor, cell: seen.append((descriptor, cell)) or {
+            "format": "warpline-work/1", "phases": [{"role": "a", "phase": "x", "work": {"shared": {"read": cell["n"]}}}]}
+        sys.modules["descriptor_work"] = module
+        floor.work_of("descriptor_work:work", {"n": 4}, {"sms": 132, "dv": 64})
+        floor.work_of("descriptor_work:work", {"n": 4})
+        self.assertEqual(seen, [({"sms": 132, "dv": 64}, {"n": 4}), ({}, {"n": 4})])
+        with self.assertRaises(floor.FloorError) as e:
+            floor.work_of("descriptor_work:work", {"n": 4}, [1])
+        self.assertIn("the descriptor is a JSON object", str(e.exception))
 
     def test_refusals(self):
         for name, needle in (("no form", "neither a file nor a work function"), ("tile_work:none", "cannot be imported"),
