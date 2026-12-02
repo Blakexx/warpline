@@ -215,12 +215,23 @@ def _given(a) -> dict:
     return given
 
 
+def _card_of(given: str) -> facts.Card | None:
+    """The card `--rates` names, where it names one (a card's facts file, or a shipped card): its facts place a footprint's
+    CTAs (`floor.Work.footprint`); a rates table alone has none."""
+    path = Path(given)
+    if path.is_file():
+        doc = json.loads(path.read_text())
+        found = facts.load(path.read_text(), given) if isinstance(doc, dict) and doc.get("format") == facts.FORMAT else None
+        return found if isinstance(found, facts.Card) else None
+    return facts.card(given)
+
+
 def write_floor(a) -> int:
     """`floor`: the floor of the work declared at the rates, printed (or `--json`); with `--bound`, the declarations written."""
     try:
         cell = _given(a)
         work = floor_mod.work_of(a.work, cell)
-        result = floor_mod.floor(work, facts.rates_of(a.rates), cell, a.clock)
+        result = floor_mod.floor(work, facts.rates_of(a.rates), cell, a.clock, _card_of(a.rates))
         if a.bound:
             kernel = a.kernel or work.kernel
             if not kernel:

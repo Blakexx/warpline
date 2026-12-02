@@ -328,6 +328,26 @@ WARPLINE_PRICING_FN constexpr Price price(const Card& card, const Usage* use, in
   return out;
 }
 
+//: AN SM'S LIMITS, the architecture's facts a CTA's residency reads (a generated facts header's `max_ctas_per_sm`, ...)
+struct Limits {
+  long long max_ctas_per_sm, max_threads_per_sm, max_threads_per_cta, regs_per_sm, regs_per_cta, regs_per_thread, smem_per_sm,
+      smem_per_cta_optin;
+};
+
+//: THE CTAS AN SM HOLDS AT ONCE of a FOOTPRINT (a CTA's threads, its registers a thread, its shared memory's bytes): the
+//: least of the SM's CTAs, threads, registers and shared memory over the CTA's, the registers unrounded to their allocation's
+//: granularity (never fewer CTAs than the hardware holds: the floor stays a lower bound); 0 where one CTA does not fit
+WARPLINE_PRICING_FN constexpr long long resident(long long threads, long long registers, long long shared, const Limits& at) {
+  if (threads <= 0 || registers < 0 || shared < 0 || threads > at.max_threads_per_cta || registers > at.regs_per_thread ||
+      threads * registers > at.regs_per_cta || shared > at.smem_per_cta_optin)
+    return 0;
+  long long n = at.max_ctas_per_sm;
+  if (at.max_threads_per_sm / threads < n) n = at.max_threads_per_sm / threads;
+  if (registers > 0 && at.regs_per_sm / (threads * registers) < n) n = at.regs_per_sm / (threads * registers);
+  if (shared > 0 && at.smem_per_sm / shared < n) n = at.smem_per_sm / shared;
+  return n;
+}
+
 //: A CTA CLASS: `count` CTAs of one work (in a persistent launch, `count` units its resident CTAs pull): a CTA's CYCLES alone
 //: on an SM, its own floor at the situations it declares (its phases' chain), and its PEAK, its cycles on each of the card's
 //: rows at the fastest situation, the pipe's (`n_rows` values; an SM's own rows are read, a device row's are not: the device's

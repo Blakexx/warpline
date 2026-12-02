@@ -78,7 +78,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import pricing
-from .facts import SCHEMA, Rate, Rates
+from .facts import SCHEMA, Card, Rate, Rates
 
 WORK_FORMAT = "warpline-work/1"
 #: the work a phase may declare, by kind
@@ -90,6 +90,8 @@ FUNCTIONS = {"min": min, "max": max, "ceil": math.ceil, "floor": math.floor}
 _OPERATORS = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b,
               ast.Div: lambda a, b: a / b, ast.FloorDiv: lambda a, b: a // b, ast.Mod: lambda a, b: a % b,
               ast.Pow: lambda a, b: a ** b}
+#: A FOOTPRINT, a CTA's: its threads, its registers a thread and its shared memory's bytes (`resident`)
+FOOTPRINT = ("threads", "registers", "shared")
 #: a work function's name: `module.path:function`
 _FUNCTION = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$")
 #: the run figures a bound may be written on: the grid's span in nanoseconds (every scope's launch edges: the work declared
@@ -213,6 +215,8 @@ class Phase:
     role: str
     phase: str
     work: tuple[Quantity, ...]
+    #: the CTA CLASS it is a phase of (`Klass`), where the work declares classes: its work is then one CTA's
+    cta: str | None = None
 
     @property
     def key(self) -> str:
@@ -220,15 +224,30 @@ class Phase:
 
 
 @dataclass(frozen=True)
+class Klass:
+    """A CTA CLASS (docs/specs/floor/floor.md#cta-classes): `count` CTAs of one work (in a persistent launch, `count` units its
+    resident CTAs pull), its phases (`Phase.cta`) each one CTA's."""
+    name: str
+    count: Amount
+
+
+@dataclass(frozen=True)
 class Work:
     """A kernel's declared work: its phases in order, the overlap sets, the serial phases with their reasons, the parameters
-    its expressions read and, where it gives one, the kernel pattern its bound names."""
+    its expressions read and, where it gives one, the kernel pattern its bound names. Where it declares CTA CLASSES
+    (`classes`), each phase is one of a class's CTAs', and the launch's CTAs an SM holds at once (`ctas_per_sm`, or its
+    `footprint`: threads, registers a thread and shared bytes a CTA, against the card's facts) or its resident CTAs
+    (`persistent`) are the slots the floor's list scheduler places them on."""
     phases: tuple[Phase, ...]
     overlap: tuple[tuple[str, ...], ...] = ()
     serial: dict[str, str] = field(default_factory=dict)
     parameters: tuple[str, ...] = ()
     kernel: str | None = None
     sms: Amount | None = None
+    classes: tuple[Klass, ...] = ()
+    ctas_per_sm: Amount | None = None
+    footprint: dict[str, Amount] = field(default_factory=dict)
+    persistent: Amount | None = None
 
 
 def _mapping(node, where: str, keys: tuple[str, ...]) -> dict:
@@ -308,7 +327,8 @@ def load_work(text) -> Work:
         doc = text
     if not isinstance(doc, dict) or doc.get("format") != WORK_FORMAT:
         raise FloorError(f"work: not a work declaration (format {WORK_FORMAT!r})")
-    _mapping(doc, "work", ("format", "kernel", "parameters", "sms", "phases", "overlap", "serial", "about"))
+    _mapping(doc, "work", ("format", "kernel", "parameters", "sms", "phases", "overlap", "serial", "about", "classes",
+                           "ctas_per_sm", "footprint", "persistent"))
     parameters = doc.get("parameters", [])
     if not isinstance(parameters, list) or not all(isinstance(p, str) and p.isidentifier() and p not in FUNCTIONS
                                                    for p in parameters):
@@ -320,14 +340,65 @@ def load_work(text) -> Work:
             re.compile(kernel)
         except (re.error, TypeError) as e:
             raise FloorError(f"work: kernel is not a regex ({e})") from e
+    phases, overlap, serial, classes = [], [], {}, []
+    launch = {}
+    if "classes" in doc:
+        stray = [k for k in ("phases", "overlap", "serial") if k in doc]
+        if stray:
+            raise FloorError(f"work: {', '.join(stray)} is a class's where the work declares classes")
+        given = doc["classes"]
+        if not isinstance(given, list) or not given:
+            raise FloorError("work: classes is a list of CTA classes, one at least")
+        for i, c in enumerate(given):
+            c = _mapping(c, f"work: class {i}", ("name", "count", "phases", "overlap", "serial", "about"))
+            name = c.get("name")
+            if not isinstance(name, str) or not name or name in {k.name for k in classes}:
+                raise FloorError(f"work: class {i} needs a name of its own")
+            classes.append(Klass(name, _amount(c.get("count"), f"work: class {name}/count", parameters)))
+            got = _phases(c, f"work: class {name}", parameters, name)
+            phases += got[0]
+            overlap += got[1]
+            serial.update(got[2])
+        keys = [p.key for p in phases]
+        if len(set(keys)) != len(keys):
+            raise FloorError(f"work: a phase is declared twice ({sorted(k for k in keys if keys.count(k) > 1)[0]}): a phase "
+                             f"is one class's")
+        if "persistent" in doc:
+            launch["persistent"] = _amount(doc["persistent"], "work: persistent", parameters)
+        elif ("ctas_per_sm" in doc) == ("footprint" in doc):
+            raise FloorError("work: a launch of CTA classes declares the CTAs an SM holds at once, as one of `ctas_per_sm` and "
+                             "`footprint` (threads, registers a thread, shared bytes a CTA), or its resident CTAs "
+                             "(`persistent`)")
+        if "ctas_per_sm" in doc:
+            launch["ctas_per_sm"] = _amount(doc["ctas_per_sm"], "work: ctas_per_sm", parameters)
+        if "footprint" in doc:
+            f = _mapping(doc["footprint"], "work: footprint", FOOTPRINT)
+            missing = [k for k in FOOTPRINT if k not in f]
+            if missing:
+                raise FloorError(f"work: footprint states {', '.join(FOOTPRINT)}: not {', '.join(missing)}")
+            launch["footprint"] = {k: _amount(f[k], f"work: footprint/{k}", parameters) for k in FOOTPRINT}
+    else:
+        stray = [k for k in ("ctas_per_sm", "footprint", "persistent") if k in doc]
+        if stray:
+            raise FloorError(f"work: {', '.join(stray)} places CTA classes: declare `classes`")
+        phases, overlap, serial = _phases(doc, "work", parameters, None)
+    sms = doc.get("sms")
+    return Work(tuple(phases), tuple(overlap), dict(serial), parameters, kernel,
+                None if sms is None else _amount(sms, "work: sms", parameters), tuple(classes),
+                launch.get("ctas_per_sm"), launch.get("footprint", {}), launch.get("persistent"))
+
+
+def _phases(doc: dict, at: str, parameters: tuple, cta: str | None) -> tuple[list, list, dict]:
+    """A block's phases (a work's, or a CTA class's), its overlap sets (disjoint, of its phases, two or more each, no two of
+    one role) and its serial phases (its own, each with a reason)."""
     phases = []
     for i, p in enumerate(doc.get("phases") or []):
-        where = f"work: phase {i}"
+        where = f"{at}: phase {i}"
         p = _mapping(p, where, ("role", "phase", "work", "about"))
         if not all(isinstance(p.get(k), str) and p[k] and "/" not in p[k] for k in ("role", "phase")):
             raise FloorError(f"{where}: needs a role and a phase, names without `/` (the run manifest's `roles/<role>/phases/<phase>`)")
         phases.append(Phase(p["role"], p["phase"], tuple(_quantities(p.get("work", {}), f"work: {p['role']}/{p['phase']}",
-                                                                      parameters))))
+                                                                      parameters)), cta))
     if not phases:
         raise FloorError("work: no phases: a work declaration has at least one")
     keys = [p.key for p in phases]
@@ -355,9 +426,7 @@ def load_work(text) -> Work:
             raise FloorError(f"work: serial names {k!r}, which is no declared phase")
         if not isinstance(reason, str) or not reason.strip():
             raise FloorError(f"work: the serial phase {k!r} needs its reason (why no overlapped form exists)")
-    sms = doc.get("sms")
-    return Work(tuple(phases), tuple(overlap), dict(serial), parameters, kernel,
-                None if sms is None else _amount(sms, "work: sms", parameters))
+    return phases, overlap, dict(serial)
 
 
 def work_function(name: str) -> Callable[[dict], dict]:
@@ -478,6 +547,8 @@ class Result:
     clock_ghz: float = 1.0
     #: the floor at every clock: its pieces, in the order of the clock (one, where no row's rate moves with it)
     pieces: tuple[Piece, ...] = ()
+    #: a work of CTA classes: the list scheduler's busiest SM, its slots and waves (`pricing.schedule`)
+    schedule: pricing.Scheduled | None = None
 
     @property
     def chain_cycles(self) -> float:
@@ -517,16 +588,18 @@ def parameters_of(given: dict, work: Work) -> dict[str, float]:
 
 
 def _floor(keys: tuple[str, ...], quantities: list[Quantity], values, rates: Rates, sms: int,
-           clock_ghz: float, spread: float | None = None) -> tuple[Floor, dict]:
-    """The quantities' floor on the rows measured on `sms` SMs, their work spread over `spread` SMs (the launch's: `sms`),
-    PRICED BY THE PRIMITIVE (`pricing.price`, include/warpline/pricing.hpp): each pricing row's cycles and nanoseconds, the
-    largest in nanoseconds binding; and each quantity's amount by its label."""
+           clock_ghz: float, spread: float | None = None, scale: dict | None = None,
+           peak: bool = False) -> tuple[Floor, dict]:
+    """The quantities' floor on the rows measured on `sms` SMs, their work spread over `spread` SMs (the launch's: `sms`; a
+    CTA's own: 1), each scaled by its key's `scale` (a CTA class's count), at its declared situation (`peak`: at none, the
+    fastest), PRICED BY THE PRIMITIVE (`pricing.price`, include/warpline/pricing.hpp): each pricing row's cycles and
+    nanoseconds, the largest in nanoseconds binding; and each quantity's amount by its label."""
     amounts: dict[str, float] = {}
     uses = []
     for q, key in quantities:
-        amount = q.amount.of(values, f"{key}: {q.label}")
+        amount = q.amount.of(values, f"{key}: {q.label}") * (scale or {}).get(key, 1)
         amounts[q.label] = amounts.get(q.label, 0.0) + amount
-        uses.append(usage(q, amount))
+        uses.append(usage(replace(q, situation=()) if peak else q, amount))
     got = pricing.price(rates, uses, sms, sms if spread is None else spread, clock_ghz)
     if got.refused >= 0:
         q, key = quantities[got.refused]
@@ -544,11 +617,13 @@ def _floor(keys: tuple[str, ...], quantities: list[Quantity], values, rates: Rat
     return Floor(keys, got.cycles, got.binding, by_row, got.ns, by_ns, rows), amounts
 
 
-def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float | None = None) -> Result:
+def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float | None = None,
+          card: Card | None = None) -> Result:
     """The floor of the declared work at the rates, the parameters given (`parameters_of`), at the SM clock `clock_ghz`
     (GHz: the clock a run ran at, or the one a design is asked at): the larger of the SMs' chain and the device's (the
     module's text). The SMs the launch occupies are the declaration's `sms` (an expression) where it gives one, else the
-    table's; every row that prices its work must have been measured on that many."""
+    table's; every row that prices its work must have been measured on that many. A work of CTA classes is scheduled onto
+    them (`_classed`); its `footprint` reads the `card`'s facts."""
     if isinstance(clock_ghz, bool) or not isinstance(clock_ghz, (int, float)) or not math.isfinite(clock_ghz) \
             or clock_ghz <= 0:
         raise FloorError(f"the floor is a function of the SM clock: give the clock it is asked at, GHz (a run's own: its "
@@ -558,7 +633,7 @@ def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float 
     if sms != int(sms) or not 0 < sms <= rates.sms:
         raise FloorError(f"work: sms is {sms}: a count of SMs, 1 to the device's {rates.sms}")
     sms = int(sms)
-    result = _launch(work, rates, values, sms, float(clock_ghz))
+    result = _launch(work, rates, values, sms, float(clock_ghz), card)
     #: THE PIECES: between the clocks where some row's two nearest points change, every rate is one; the floor on each
     #: stretch is the launch's at a clock inside it, and neighbours with one floor are one piece
     bounds = sorted({b for r in rates.rows for b in r.boundaries()})
@@ -566,7 +641,7 @@ def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float 
     inside += [(a + b) / 2 for a, b in zip(bounds, bounds[1:])] + ([bounds[-1] * 2] if bounds else [])
     pieces: list[Piece] = []
     for i, f in enumerate(inside):
-        at = result if not bounds else _launch(work, rates, values, sms, f)
+        at = result if not bounds else _launch(work, rates, values, sms, f, card)
         piece = Piece(bounds[i] if i < len(bounds) else None, at.chain_cycles, at.device_ns)
         if pieces and (pieces[-1].cycles, pieces[-1].ns) == (piece.cycles, piece.ns):
             pieces[-1] = piece
@@ -575,11 +650,25 @@ def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float 
     return replace(result, pieces=tuple(pieces))
 
 
-def _launch(work: Work, rates: Rates, values: dict[str, float], sms: int, clock_ghz: float) -> Result:
+def _launch(work: Work, rates: Rates, values: dict[str, float], sms: int, clock_ghz: float,
+            card: Card | None = None) -> Result:
     """The floor of the work at the rates at one SM clock (`floor`'s, without its pieces)."""
+    if work.classes:
+        return _classed(work, rates, values, sms, clock_ghz, card)
     phases, amounts = {}, {}
     for p in work.phases:
         phases[p.key], amounts[p.key] = _floor((p.key,), [(q, p.key) for q in p.work], values, rates, sms, clock_ghz)
+    groups = _groups(work, phases, values, rates, sms, clock_ghz, sms)
+    own = [g.only(device=False) for g in groups]
+    lead = max(own, key=lambda g: g.ns)
+    chain = Floor(tuple(k for g in groups for k in g.keys), sum(g.cycles for g in own), lead.binding, {}, sum(g.ns for g in own))
+    device = _floor(tuple(p.key for p in work.phases), [(q, p.key) for p in work.phases for q in p.work], values, rates,
+                    sms, clock_ghz)[0].only(device=True)
+    return _result(work, rates, values, sms, clock_ghz, phases, amounts, groups, chain, device, {})
+
+
+def _groups(work: Work, phases: dict, values, rates: Rates, sms: int, clock_ghz: float, spread: float) -> list[Floor]:
+    """The groups the phases run in, in order: a phase alone, or an overlap set priced at its members' summed work."""
     groups, placed = [], set()
     sets = {k: g for g in work.overlap for k in g}
     for p in work.phases:
@@ -591,12 +680,73 @@ def _launch(work: Work, rates: Rates, values: dict[str, float], sms: int, clock_
             groups.append(phases[p.key])
             continue
         members = [q for k in group for q in next(x for x in work.phases if x.key == k).work]
-        groups.append(_floor(group, [(q, " + ".join(group)) for q in members], values, rates, sms, clock_ghz)[0])
-    own = [g.only(device=False) for g in groups]
-    lead = max(own, key=lambda g: g.ns)
-    chain = Floor(tuple(k for g in groups for k in g.keys), sum(g.cycles for g in own), lead.binding, {}, sum(g.ns for g in own))
+        groups.append(_floor(group, [(q, " + ".join(group)) for q in members], values, rates, sms, clock_ghz, spread)[0])
+    return groups
+
+
+def _count(amount: Amount, values, where: str, least: int = 0) -> int:
+    v = amount.of(values, where)
+    if v != int(v) or v < least:
+        raise FloorError(f"{where}: {amount.text!r} is {v}: a whole count, {least} or more")
+    return int(v)
+
+
+def _classed(work: Work, rates: Rates, values: dict[str, float], sms: int, clock_ghz: float,
+             card: Card | None) -> Result:
+    """THE FLOOR OF CTA CLASSES (docs/specs/floor/floor.md#cta-classes): each class's CTA priced alone (its phases' chain on the
+    SM's own streams at its declared situations: its `cycles`; and its work on each row at the fastest situation: its
+    `peak`), the classes' CTAs placed in order by the primitive's list scheduler (`pricing.schedule`) on the launch's SMs x
+    the CTAs an SM holds at once (`ctas_per_sm`, or its `footprint` against the card's facts), or on its resident CTAs
+    (`persistent`): the SMs' side the busiest SM's cycles; the device's the classes' whole work, each CTA's x its count,
+    over the device's rates. The binding row: the busiest SM's summed row where it binds, else the slowest class's chain's."""
+    counts = {k.name: _count(k.count, values, f"work: class {k.name}/count") for k in work.classes}
+    if work.persistent is not None:
+        slots = _count(work.persistent, values, "work: persistent", 1)
+    elif work.ctas_per_sm is not None:
+        slots = sms * _count(work.ctas_per_sm, values, "work: ctas_per_sm", 1)
+    else:
+        if card is None:
+            raise FloorError("work: a footprint is placed by the card's facts (its SMs' threads, registers and shared memory): "
+                             "give the card's facts file or a shipped card's name, not a rates table, or declare `ctas_per_sm`")
+        f = {k: _count(v, values, f"work: footprint/{k}") for k, v in work.footprint.items()}
+        per_sm = pricing.resident(card, f["threads"], f["registers"], f["shared"])
+        if per_sm < 1:
+            raise FloorError(f"work: one CTA of footprint {f} does not fit an SM of {card.device} (its limits: "
+                             f"{card['max_threads_per_cta']} threads, {card['regs_per_thread']} registers a thread, "
+                             f"{card['regs_per_cta']} a CTA, {card['smem_per_cta_optin']} shared bytes)")
+        slots = sms * per_sm
+    phases, amounts = {}, {}
+    for p in work.phases:
+        phases[p.key], amounts[p.key] = _floor((p.key,), [(q, p.key) for q in p.work], values, rates, sms, clock_ghz, 1)
+    groups = _groups(work, phases, values, rates, sms, clock_ghz, 1)
+    cta_of = {p.key: p.cta for p in work.phases}
+    index = {id(r): i for i, r in enumerate(rates.rows)}
+    classed, chains = [], {}
+    for k in work.classes:
+        own = [g.only(device=False) for g in groups if cta_of[g.keys[0]] == k.name]
+        mine = [p for p in work.phases if p.cta == k.name]
+        top = _floor(tuple(p.key for p in mine), [(q, p.key) for p in mine for q in p.work], values, rates, sms, clock_ghz, 1,
+                     peak=True)[0]
+        peak = [0.0] * len(rates.rows)
+        for label, cycles in top.by_row.items():
+            peak[index[id(top.rows[label])]] = cycles
+        classed.append(pricing.Classed(sum(g.cycles for g in own), tuple(peak), counts[k.name]))
+        chains[k.name] = (sum(g.cycles for g in own), max(own, key=lambda g: g.ns).binding)
+    sched = pricing.schedule(rates, classed, sms, slots)
+    slowest = max((chains[k.name] for k in work.classes if counts[k.name]), key=lambda c: c[0], default=(0.0, None))
+    binding = sched.peak_row if sched.peak_cycles >= sched.slot_cycles and sched.peak_row is not None else slowest[1]
+    chain = Floor(tuple(p.key for p in work.phases), sched.cycles, binding if sched.cycles else None, {},
+                  sched.cycles / clock_ghz)
+    scale = {p.key: counts[p.cta] for p in work.phases}
     device = _floor(tuple(p.key for p in work.phases), [(q, p.key) for p in work.phases for q in p.work], values, rates,
-                    sms, clock_ghz)[0].only(device=True)
+                    sms, clock_ghz, scale=scale)[0].only(device=True)
+    return _result(work, rates, values, sms, clock_ghz, phases, amounts, groups, chain, device, scale, sched)
+
+
+def _result(work: Work, rates: Rates, values, sms: int, clock_ghz: float, phases: dict, amounts: dict, groups: list,
+            chain: Floor, device: Floor, scale: dict, sched: pricing.Scheduled | None = None) -> Result:
+    """The launch's floor from its SMs' chain and the device's: the larger, its binding row, the phases its family is busy
+    in, and the launch's work by quantity (each phase's x its class's count)."""
     top = max((chain, device), key=lambda f: f.ns)
     cycles, ns, binding = max(chain.cycles, device.cycles), top.ns, top.binding
     family = {r.label: r.family for r in rates.rows}
@@ -609,9 +759,10 @@ def _launch(work: Work, rates: Rates, values: dict[str, float], sms: int, clock_
     for p in work.phases:
         for q in p.work:
             had = totals.get((q.kind, q.key), (q, 0.0))[1]
-            totals[(q.kind, q.key)] = (q, had + q.amount.of(values, f"{p.key}: {q.label}"))
+            totals[(q.kind, q.key)] = (q, had + q.amount.of(values, f"{p.key}: {q.label}") * scale.get(p.key, 1))
     return Result(tuple(phases[p.key] for p in work.phases), tuple(groups), cycles, ns, binding, tuple(busy),
-                  dict(work.serial), sms, rates, amounts, chain, device, tuple(totals.values()), float(clock_ghz))
+                  dict(work.serial), sms, rates, amounts, chain, device, tuple(totals.values()), float(clock_ghz),
+                  schedule=sched)
 
 
 # ------------------------------------------------------------------------------------------------ the bound
@@ -814,6 +965,11 @@ def report(result: Result) -> str:
     for name, f, what in (("chain", result.chain, "the SMs' own streams, the groups in sequence"),
                           ("device", result.device, "the launch's work on HBM and L2")):
         out.append(f"  {name}: {f.ns:.6g} ns, {f.cycles:.6g} cycles ({what})" + (f", {f.binding.label} binds" if f.binding else ""))
+    if result.schedule is not None:
+        sc = result.schedule
+        row = f", its CTAs' {sc.peak_row.label} {sc.peak_cycles:.6g}" if sc.peak_row is not None else ""
+        out.append(f"  schedule: {sc.ctas} CTAs on {sc.slots} slots ({sc.waves} waves): the busiest SM {sc.busiest}, "
+                   f"{sc.cycles:.6g} cycles (its last slot's end {sc.slot_cycles:.6g}{row})")
     binds = result.binding.label if result.binding else "no stream"
     out.append(f"  launch: {result.ns:.6g} ns, {result.cycles:.6g} cycles, {binds} binds")
     cross = (f"at this clock's rates the chain binds below {result.crossover_ghz:.4g} GHz, the device above"
@@ -850,4 +1006,9 @@ def to_data(result: Result) -> dict:
             "serial": result.serial,
             "counters": {e.counter.stream: {"metric": e.counter.metric, "per": e.counter.per, "work": e.work,
                                             "least": e.least, "most": e.most, "priced": e.priced} for e in expected(result)},
-            "metrics": metrics(result)}
+            "metrics": metrics(result),
+            "schedule": None if result.schedule is None else {
+                "cycles": result.schedule.cycles, "busiest": result.schedule.busiest,
+                "slot_cycles": result.schedule.slot_cycles, "peak_cycles": result.schedule.peak_cycles,
+                "peak_row": result.schedule.peak_row.label if result.schedule.peak_row is not None else None,
+                "ctas": result.schedule.ctas, "slots": result.schedule.slots, "waves": result.schedule.waves}}

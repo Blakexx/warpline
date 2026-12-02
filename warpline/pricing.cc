@@ -28,6 +28,10 @@ void warpline_pricing_price(const p::Card* card, const p::Usage* use, int count,
   *out = p::price(*card, use, count, sms, spread, clock_ghz, row_cycles, row_ns, row_used);
 }
 
+long long warpline_pricing_resident(long long threads, long long registers, long long shared, const p::Limits* at) {
+  return p::resident(threads, registers, shared, *at);
+}
+
 void warpline_pricing_schedule(const p::Card* card, const p::CtaClass* classes, int n, int sms, int slots,
                                double* ends_and_peaks, int* heap, p::Schedule* out) {
   *out = p::schedule(*card, classes, n, sms, slots, ends_and_peaks, heap);

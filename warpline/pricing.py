@@ -73,6 +73,12 @@ class _CtaClass(ctypes.Structure):
     _fields_ = [("cycles", ctypes.c_double), ("peak", ctypes.POINTER(ctypes.c_double)), ("count", ctypes.c_longlong)]
 
 
+class _Limits(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_longlong) for name in ("max_ctas_per_sm", "max_threads_per_sm", "max_threads_per_cta",
+                                                         "regs_per_sm", "regs_per_cta", "regs_per_thread", "smem_per_sm",
+                                                         "smem_per_cta_optin")]
+
+
 class _Schedule(ctypes.Structure):
     _fields_ = [("cycles", ctypes.c_double), ("busiest", ctypes.c_int), ("slot_cycles", ctypes.c_double),
                 ("peak_cycles", ctypes.c_double), ("peak_row", ctypes.c_int), ("ctas", ctypes.c_longlong),
@@ -103,6 +109,8 @@ def library() -> ctypes.CDLL:
     lib.warpline_pricing_price.argtypes = [ctypes.POINTER(_Card), ctypes.POINTER(_Usage), ctypes.c_int, ctypes.c_int,
                                            ctypes.c_double, ctypes.c_double, ctypes.POINTER(ctypes.c_double),
                                            ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(_Price)]
+    lib.warpline_pricing_resident.restype = ctypes.c_longlong
+    lib.warpline_pricing_resident.argtypes = [ctypes.c_longlong, ctypes.c_longlong, ctypes.c_longlong, ctypes.POINTER(_Limits)]
     lib.warpline_pricing_schedule.argtypes = [ctypes.POINTER(_Card), ctypes.POINTER(_CtaClass), ctypes.c_int, ctypes.c_int,
                                               ctypes.c_int, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_int),
                                               ctypes.POINTER(_Schedule)]
@@ -280,6 +288,12 @@ class Scheduled:
     ctas: int
     slots: int
     waves: int
+
+
+def resident(card: Card, threads: int, registers: int, shared: int) -> int:
+    """The CTAs of a footprint an SM of the card holds at once (`warpline::pricing::resident`): 0 where one does not fit."""
+    limits = _Limits(*(card[name] for name, _ in _Limits._fields_))
+    return int(library().warpline_pricing_resident(threads, registers, shared, ctypes.byref(limits)))
 
 
 def schedule(rates: Rates, classes: list[Classed], sms: int, slots: int) -> Scheduled:

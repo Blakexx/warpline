@@ -94,6 +94,40 @@ numbers or expressions over its declared `parameters`, the cell's numbers. `test
   [idle check](#the-bound-and-the-idle-check) admits it.
 - `kernel`: the pattern the bound names (`--kernel` overrides it); `about`: a note.
 
+<a id="cta-classes"></a>
+
+#### CTA classes
+
+A launch whose CTAs differ (Blake, 2026-12-02: one searcher beside N writers; a fixed grid, or a persistent one of resident
+CTAs pulling N units) declares CTA CLASSES in place of `phases`, `overlap` and `serial`, each class its own:
+
+```json
+{"format": "warpline-work/1", "kernel": "^my::kernel<", "parameters": ["writers"], "ctas_per_sm": 1,
+ "classes": [{"name": "searcher", "count": 1, "phases": [{"role": "search", "phase": "phase.walk", "work": {
+                "tensor": [{"shape": "m64n8k16", "dtype": "bf16.f32", "count": 4096, "warpgroups": 1, "chain": true}]}}]},
+             {"name": "writer", "count": "writers", "phases": [{"role": "write", "phase": "phase.store", "work": {
+                "hbm": {"write": 65536}}}]}]}
+```
+
+- A class's `count` is its CTAs (an expression, a whole number); its phases' work is ONE CTA's. A phase is one class's (no
+  key twice); an overlap set's phases are one class's.
+- THE SLOTS: a fixed grid's are its SMs x the CTAs an SM holds at once, `ctas_per_sm` (an expression) or its `footprint`
+  (`{"threads", "registers", "shared"}`: a CTA's threads, registers a thread and shared bytes, placed by the card's facts:
+  the least of the SM's CTAs, threads, registers and shared memory over the CTA's, `pricing::resident`, the registers
+  unrounded so never fewer CTAs than the hardware holds; `--rates` then names a card, not a bare table); a persistent
+  launch's are its resident CTAs (`persistent`, an expression), its classes' counts the units they pull.
+- THE FLOOR SCHEDULES THE CLASSES (`floor._classed`): each class's CTA priced alone, on one SM, by the pricing primitive (its
+  CYCLES, its groups' floors on the SM's own streams at its declared situations, in sequence; and its PEAK, its work on each
+  row at the fastest situation), and THE LIST SCHEDULER (`pricing::schedule`, the primitive's) places the classes' CTAs in
+  their order, each on the slot that frees first (a tie the lower slot; slot i on SM i mod the SMs, so a wave fills one slot
+  of every SM before the next), its slot busy its cycles. An SM takes the larger of its last slot's end and its CTAs' summed
+  peak on one row (CTAs resident at once share the SM's pipes: a tensor CTA beside a shared-memory one overlaps, two tensor
+  CTAs sum); the launch's SMs' side is the BUSIEST SM's: its waves, its tail and its classes' unevenness in one number
+  (`Result.schedule`: its cycles, its SM, its slots' end, its row, the CTAs, slots and waves). No CTA is simulated cycle by
+  cycle. HBM and the L2 stay LAUNCH-WIDE: the device's term prices every CTA's work at once (each class's x its count), and
+  the counters count the same. The binding row is the busiest SM's summed row where it binds, else the slowest class's
+  chain's.
+
 Declaring less work than the kernel does lowers its floor; [the counters](#the-counters) refuse it on a profiled run.
 Declaring work no rate row prices is refused (a stream with no probe is a gap, never a zero).
 
