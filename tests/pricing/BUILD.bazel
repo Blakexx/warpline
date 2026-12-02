@@ -24,6 +24,28 @@ cc_binary(
     deps = [":h100"],
 )
 
+cc_binary(
+    name = "compose_floor",
+    srcs = ["compose_floor.cc"],
+    copts = ["-std=c++17"],
+    deps = [
+        ":h100",
+        "//:compose",
+    ],
+)
+
+#: THE COMPOSERS ACROSS BOTH (docs/specs/floor/floor.md#composing-the-work): `compose.hpp` priced on the H100's header is the
+#: Python floor's floor of the same work composed with `warpline.compose`
+py_test(
+    name = "test_compose_floor",
+    size = "small",
+    srcs = ["test_compose_floor.py"],
+    args = ["$(rootpath :compose_floor)"],
+    data = [":compose_floor"],
+    main = "test_compose_floor.py",
+    deps = ["//:shared"],
+)
+
 py_test(
     name = "test_pricing",
     size = "small",

@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "warpline/cards/h100_80gb_hbm3.hpp"
+#include "warpline/compose.hpp"
 #include "warpline/pricing.hpp"
 
 namespace p = warpline::pricing;
@@ -18,12 +19,28 @@ __host__ __device__ double priced(double steps, double clock) {
   return p::price(k.view(), use, 4, h100::sm_count, 1, clock).cycles;
 }
 
-__global__ void price_kernel(double* out, double steps, double clock) { out[threadIdx.x] = priced(steps, clock); }
+//: the device-side composers (`warpline/compose.hpp`): two pieces at once, then one alone, composed and priced
+__host__ __device__ double composed(double steps, double clock) {
+  const h100::Facts k = h100::card();
+  const p::Usage a[] = {{p::kUseHbmRead, nullptr, nullptr, nullptr, 0, {0, -1}, steps * 4096}};
+  const p::Usage b[] = {{p::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1}, steps * 4}};
+  const p::Usage s[] = {{p::kUseHbmWrite, nullptr, nullptr, nullptr, 0, {0, -1}, steps * 256}};
+  const warpline::compose::Piece at_once[] = {warpline::compose::piece(a, 1), warpline::compose::piece(b, 1)};
+  const warpline::compose::Piece last = warpline::compose::serial(warpline::compose::piece(s, 1), "the store has no overlapped form");
+  const warpline::compose::Group sequence[] = {warpline::compose::overlap(at_once, 2), warpline::compose::alone(&last)};
+  p::Usage scratch[3] = {};
+  return warpline::compose::then(k.view(), sequence, 2, h100::sm_count, clock, scratch, 3).ns;
+}
+
+__global__ void price_kernel(double* out, double steps, double clock) {
+  out[threadIdx.x] = priced(steps, clock);
+  out[threadIdx.x + 1] = composed(steps, clock);
+}
 
 int main() {
-  std::printf("%g\n", priced(1000, 1.8));
+  std::printf("%g %g\n", priced(1000, 1.8), composed(1000, 1.8));
   double* out = nullptr;
-  if (cudaMalloc(&out, sizeof(double)) != cudaSuccess) return 0;
+  if (cudaMalloc(&out, 2 * sizeof(double)) != cudaSuccess) return 0;
   price_kernel<<<1, 1>>>(out, 1000, 1.8);
   return cudaDeviceSynchronize() == cudaSuccess ? 0 : 1;
 }

@@ -46,6 +46,7 @@ py_library(
         "warpline/checkers.py",
         "warpline/cli.py",
         "warpline/command.py",
+        "warpline/compose.py",
         "warpline/declare.py",
         "warpline/floor.py",
         "warpline/manifest.py",
@@ -66,6 +67,16 @@ cc_library(
     name = "pricing",
     hdrs = ["include/warpline/pricing.hpp"],
     includes = ["include"],
+)
+
+#: THE DEVICE-SIDE COMPOSERS (`include/warpline/compose.hpp`, docs/specs/floor/floor.md#composing-the-work): `piece`, `overlap`,
+#: `serial` and `then` over the pricing primitive, header-only, for a composer that runs on the device; the Python's are
+#: `warpline/compose.py`.
+cc_library(
+    name = "compose",
+    hdrs = ["include/warpline/compose.hpp"],
+    includes = ["include"],
+    deps = [":pricing"],
 )
 
 cc_binary(
@@ -259,6 +270,18 @@ py_test(
     deps = [":shared", ":tile_work"],
 )
 
+#: COMPOSING THE WORK (`tests/test_compose.py`, docs/specs/floor/floor.md#composing-the-work): the helpers build the object a hand-written
+#: declaration is (floor.md's examples, the graph's tile as its file and its work function), and refuse as the schema does.
+py_test(
+    name = "test_compose",
+    size = "small",
+    srcs = ["tests/test_compose.py", "tests/__init__.py"],
+    data = ["//tests/floor:tile.rates.json", "//tests/floor:tile.work.json"],
+    imports = ["tests"],
+    main = "tests/test_compose.py",
+    deps = [":shared", ":tile_work"],
+)
+
 #: THE FLOOR IN THE GRAPH (`bazel/private/floor.bzl`, docs/specs/floor/floor.md#in-the-build-graph): the graph's stamped run of `sample::tile()` and a
 #: profiled one (its counters, `tests/floor/tile.counters.csv`) judged by the bound the floor of its work writes as a build
 #: action: the work's file (`tests/floor/tile.work.json`) and its work function (`tests/tile_work.py`), at
@@ -292,6 +315,7 @@ py_library(
     name = "tile_work",
     srcs = ["tests/tile_work.py"],
     imports = ["tests"],
+    deps = [":shared"],
 )
 
 warpline_floor_bound(

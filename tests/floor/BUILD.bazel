@@ -83,6 +83,17 @@ py_test(
     deps = [":record_lib"],
 )
 
+#: COMPOSING THE WORK (docs/specs/floor/floor.md#composing-the-work): each kernel's declaration is what the helpers build
+py_test(
+    name = "test_compose_kernels",
+    size = "small",
+    srcs = ["test_compose_kernels.py"],
+    args = ["$(rootpath :%s.work.json)" % kernel for kernel in _KERNELS],
+    data = ["%s.work.json" % kernel for kernel in _KERNELS],
+    main = "test_compose_kernels.py",
+    deps = ["//:warpline"],
+)
+
 #: THE DEVICE TEST: the H100 recording's runs judged at the H100's facts as the build has them (`--fresh`: a refuted floor
 #: held by name): `bazel test //tests/floor:h100_test` runs the kernels on an H100 the router places the recording on
 py_test(
