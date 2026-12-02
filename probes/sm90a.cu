@@ -50,6 +50,10 @@ constexpr Answer kSm90a[] = {
     {"shared.port", shared_port(Port::ld_global_cg), shared_port(Port::cp_async_cg), shared_port(Port::cp_async_ca)},
     {"global.reduce", reduce_rate(Reduce::f32, Lines::own), reduce_rate(Reduce::f32, Lines::spread),
      reduce_rate(Reduce::v2_f32, Lines::own), reduce_rate(Reduce::v2_f32, Lines::spread)},
+    // the measures: facts no floor prices yet
+    {"hbm.scatter", scatter_reads(16), scatter_reads(32), scatter_reads(64)},
+    {"l2.atomic", atomic_rate(Atomic::atom, 1), atomic_rate(Atomic::atom, 32), atomic_rate(Atomic::red, 1),
+     atomic_rate(Atomic::red, 32)},
 };
 
 }  // namespace

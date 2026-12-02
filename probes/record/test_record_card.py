@@ -47,6 +47,15 @@ class Written(unittest.TestCase):
         self.assertEqual(rates.row("hbm.read").rate, 12.0)
         self.assertEqual(rates.cost("global.reduce", "red.global.add.v2.f32", "spread").cycles, 11.5)
 
+    def test_the_measures_are_written_beside_the_rows_and_read_with_their_key(self):
+        """THE MEASURES (the schema's): a fact no floor prices, a row of `measures` with its key, its SMs and its sweep."""
+        self.assertEqual([(m["measure"], m["valid"], m["in_flight"]) for m in self.table["measures"]],
+                         [("hbm.scatter", True, 4), ("l2.atomic", True, 4)])
+        rates = facts.rates_from(self.table)
+        self.assertEqual(rates.measure("hbm.scatter", 16, 32).rate, 910.0)
+        self.assertEqual(rates.measure("l2.atomic", "atom.global.add.u32", 32, 1, sms=66).rate, 1.6)
+        self.assertEqual(record_card.invalid({"measures": [self.table["measures"][0]]}), [])
+
     def test_each_count_writes_the_cards_own_sm_clock_beside_the_probes(self):
         """THE LIGHT LOAD'S CLOCK (docs/specs/probes/clocks.md#light-load): a count that carries the SM clock NVML reported
         while its launches ran writes it (`nvml_sm_ghz`) beside the probe's own (`clock_ghz`), each count of each sweep."""
@@ -87,6 +96,56 @@ class Written(unittest.TestCase):
         self.assertTrue(bad[2].startswith("global.reduce red.global.add.v2.f32 spread"), bad)
         self.assertEqual(record_card.invalid({"rows": [{"stream": "hbm.read"}]}),
                          ["hbm.read (the recording does not say it is valid)"])
+
+
+def measured(read, grain, rate, **more):
+    """A recording's `hbm.scatter` measure: its key, its rate, its probe's words (not the card's)."""
+    return {"measure": "hbm.scatter", "read_bytes": read, "grain": grain, "grain_read_back": grain, "valid": True, "rate": rate,
+            "sms": 132, "runs": [rate], "in_flight": 8, "plateau": True, "sweep": [], "probe": "made up", "check": "exact", **more}
+
+
+#: the profiler's run around the probe: its `scatter-launch` lines and ncu's CSV (`--csv --print-units base`), in order
+PROFILED = """scatter-launch 0 read_bytes 16 grain 32 reads 1000
+scatter-launch 1 read_bytes 16 grain 64 reads 1000
+==PROF== Connected to process 7
+"ID","Process ID","Process Name","Kernel Name","Section Name","Metric Name","Metric Unit","Metric Value"
+"0","7","probe","scatter_read","Command line profiler metrics","dram__bytes_read.sum","byte","32,000"
+"1","7","probe","scatter_read","Command line profiler metrics","dram__bytes_read.sum","byte","64000"
+"""
+
+
+class Measures(unittest.TestCase):
+    """THE MEASURES (`hbm.scatter`, `l2.atomic`): a card keeps each its key, its SMs and its rate (and the DRAM bytes a read
+    moved, where the profiler's counter was read), no more."""
+
+    def test_the_card_keeps_a_measures_key_rate_and_dram_bytes_only(self):
+        table = recording(1980)
+        table["measures"] = [measured(16, 32, 900.0), measured(16, 64, 800.0)]
+        out = record_card.merged([table])
+        self.assertEqual(out["measures"][0], {"measure": "hbm.scatter", "read_bytes": 16, "grain": 32, "sms": 132, "rate": 900.0})
+        profiled = record_card.with_counters(table, PROFILED)
+        out = record_card.merged([profiled])
+        self.assertEqual([m["dram_bytes_per_read"] for m in out["measures"]], [32.0, 64.0])
+        rates = facts.rates_from({**out, "rows": [{"stream": "hbm.read", "sms": 132, "rate": 1.0}]})
+        self.assertEqual(rates.measure("hbm.scatter", 16, 64).value("dram_bytes_per_read"), 64.0)
+        self.assertIsNone(rates.measure("hbm.scatter", 16, 32).value("nothing"))
+
+    def test_the_dram_bytes_come_from_any_recording_at_any_lock(self):
+        low, high = recording(1200), recording(1980)
+        low["measures"] = [record_card.with_counters({"measures": [measured(16, 32, 1.0), measured(16, 64, 1.0)]}, PROFILED)["measures"][0],
+                           record_card.with_counters({"measures": [measured(16, 32, 1.0), measured(16, 64, 1.0)]}, PROFILED)["measures"][1]]
+        high["measures"] = [measured(16, 32, 900.0), measured(16, 64, 800.0)]
+        out = record_card.merged([low, high])
+        self.assertEqual([(m["rate"], m["dram_bytes_per_read"]) for m in out["measures"]], [(900.0, 32.0), (800.0, 64.0)])
+
+    def test_the_profilers_run_pairs_launches_and_counters_one_to_one(self):
+        self.assertEqual(record_card.dram_per_read(PROFILED), {(16, 32): 32.0, (16, 64): 64.0})
+        with self.assertRaises(SystemExit) as e:
+            record_card.dram_per_read(PROFILED.replace('"1","7","probe","scatter_read"', '"1","7","probe","other"'))
+        self.assertIn("2 scatter launches and 1", str(e.exception))
+        with self.assertRaises(SystemExit) as e:
+            record_card.with_counters({"measures": [measured(32, 32, 1.0)]}, PROFILED)
+        self.assertIn("no counter for hbm.scatter read 32 grain 32", str(e.exception))
 
 
 class Refused(unittest.TestCase):

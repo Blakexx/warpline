@@ -7,6 +7,11 @@ A recording states per row and per cost whether it is VALID (`"valid"`: its exac
 plateau, docs/specs/floor/floor.md#the-probes); an invalid one is refused, named with the reason it gave (`invalid`): the hardware's
 peak may be above it, so a kernel could beat a floor priced at it.
 
+THE MEASURES (`hbm.scatter`, `l2.atomic`: facts no floor prices yet) are the card's `measures`, each its key, its SMs and its rate
+(`KEEP`); the DRAM bytes a scattered read moved, which no probe program reads of itself, are the profiler's: `--ncu NCU` runs
+the probe again under `ncu` with `WARPLINE_PROBE_COUNTERS=1` (`dram_per_read`, `with_counters`) and writes each
+`hbm.scatter` measure's `dram_bytes_per_read` into the recording, from which `merged` takes it whatever lock it was run at.
+
 THE CARD RECORDS FACTS ONLY (docs/specs/facts/hardware-facts.md#a-card): a row is its stream and key, its SMs and its rate, or its points, each
 just `{"clock_ghz", "rate"}`; a cost its name, key and cycles; one provenance line (the table's `source`, and its `about`:
 the probe's file and commit, the locks). How a fact was measured (its runs, its sweep and plateau, the count in flight, the
@@ -30,6 +35,7 @@ card, their probe commit held to the checkout's (`probe_commit`)."""
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import subprocess
@@ -56,17 +62,19 @@ def invalid(table: dict) -> list[str]:
     """The rows and costs a recording does not state valid (`"valid": true`), each named with its key and the reason the
     recording gave (a failed check, a sweep of the work in flight that reached no plateau, or none stated)."""
     out = []
-    for kind in ("rows", "costs"):
+    for kind in ("rows", "costs", "measures"):
         for r in table.get(kind) or []:
             if r.get("valid") is True:
                 continue
-            key = " ".join(str(r[k]) for k in ("footprint", "shape", "dtype", "op", "rows") if k in r)
-            out.append(f"{r.get('stream', r.get('cost'))}{' ' + key if key else ''} ({r.get('invalid') or 'the recording does not say it is valid'})")
+            key = " ".join(str(r[k]) for k in ("footprint", "shape", "dtype", "op", "rows", "read_bytes", "grain", "lanes", "counters",
+                                               "sms") if k in r and (kind == "measures" or k != "sms"))
+            out.append(f"{r.get('stream', r.get('cost', r.get('measure')))}{' ' + key if key else ''} ({r.get('invalid') or 'the recording does not say it is valid'})")
     return out
 
 
 #: what a card's row or cost keeps of a recording's: what it prices and its key; the rate or cycles are added
-KEEP = ("stream", "cost", "footprint", "shape", "dtype", "op", "rows", "sms")
+KEEP = ("stream", "cost", "measure", "footprint", "shape", "dtype", "op", "rows", "sms", "read_bytes", "grain", "lanes", "counters",
+        "dram_bytes_per_read")
 
 
 #: THE SITUATION a recording's row states past the clock (the schema's `situations`: a tensor row's warpgroups issuing at
@@ -79,6 +87,10 @@ def _facts(r: dict) -> dict:
     out = {k: v for k, v in r.items() if k in KEEP}
     out.update({k: r[k] for k in ("rate", "cycles") if k in r})
     return out
+
+
+def _measure_key(m: dict) -> tuple:
+    return tuple(m.get(k) for k in ("measure", "read_bytes", "grain", "op", "lanes", "counters", "sms"))
 
 
 def _ident(r: dict) -> tuple:
@@ -176,10 +188,19 @@ def merged(tables: list[dict]) -> dict:
     tables = sorted(tables, key=lambda t: t.get("locked_mhz") or 0)
     locks = [t.get("locked_mhz") for t in tables]
     home = tables[-1]
-    base = {k: v for k, v in home.items() if k not in ("locked_mhz", "rows", "costs")}
+    base = {k: v for k, v in home.items() if k not in ("locked_mhz", "rows", "costs", "measures")}
     costs = [_facts(c) for c in home.get("costs", [])]
     if costs:
         base["costs"] = costs
+    measures = [_facts(m) for m in home.get("measures", [])]
+    #: the DRAM bytes a read moved (`with_counters`) are one recording's, at whatever lock the profiler ran: kept from any
+    for m in measures:
+        for t in tables:
+            for o in t.get("measures", []):
+                if "dram_bytes_per_read" in o and _measure_key(o) == _measure_key(m):
+                    m["dram_bytes_per_read"] = o["dram_bytes_per_read"]
+    if measures:
+        base["measures"] = measures
     points: dict[tuple, list[dict]] = {}
     first: dict[tuple, dict] = {}
     if len(tables) == 1:
@@ -261,6 +282,49 @@ def legacy(table: dict) -> dict:
     return out
 
 
+#: THE PROFILER'S COUNTER of the scattered reads (`probes/common/scatter.cuh`): the DRAM bytes a launch read
+DRAM_METRIC = "dram__bytes_read.sum"
+
+
+def dram_per_read(output: str) -> dict[tuple[int, int], float]:
+    """The DRAM bytes a scattered read moved, by (read bytes, grain), from the output of `ncu` around the probe run with
+    `WARPLINE_PROBE_COUNTERS=1`: the probe's `scatter-launch I read_bytes R grain G reads N` lines (one launch a pair, in
+    order) and ncu's CSV (`--csv --print-units base --metrics dram__bytes_read.sum`), one `scatter_read` launch's DRAM bytes
+    each, in the same order: a launch's bytes over its reads. Refused where the launches and the counters are not as many."""
+    launches = []
+    for line in output.splitlines():
+        w = line.split()
+        if w[:1] == ["scatter-launch"] and len(w) == 8:
+            launches.append((int(w[3]), int(w[5]), int(w[7])))
+    header, counters = None, []
+    for row in csv.reader(line for line in output.splitlines() if line.startswith('"')):
+        if "Metric Name" in row:
+            header = row
+        elif header and len(row) == len(header):
+            r = dict(zip(header, row))
+            if r["Metric Name"] == DRAM_METRIC and "scatter_read" in r["Kernel Name"]:
+                counters.append(float(r["Metric Value"].replace(",", "")))
+    if not launches or len(launches) != len(counters):
+        raise SystemExit(f"record_card: the profiler's run holds {len(launches)} scatter launches and {len(counters)} "
+                         f"{DRAM_METRIC} counters: they pair one to one, in order")
+    return {(read, grain): bytes_ / reads for (read, grain, reads), bytes_ in zip(launches, counters)}
+
+
+def with_counters(table: dict, output: str) -> dict:
+    """A recording's table with each `hbm.scatter` measure's `dram_bytes_per_read` written from the profiler's run
+    (`dram_per_read`); a measure with no counter is refused, none is made up."""
+    per = dram_per_read(output)
+    out = []
+    for m in table.get("measures", []):
+        if m.get("measure") == "hbm.scatter":
+            key = (m["read_bytes"], m["grain"])
+            if key not in per:
+                raise SystemExit(f"record_card: the profiler's run holds no counter for hbm.scatter read {key[0]} grain {key[1]}")
+            m = {**m, "dram_bytes_per_read": per[key]}
+        out.append(m)
+    return {**table, "measures": out}
+
+
 def write_card(card: Path, table: dict) -> None:
     """The card's file with the table as its `rates` and the facts the probe measured: a card fact as the card's, an
     architecture fact held to the architecture's file; read back as a card (its rates of the card, on its SMs)."""
@@ -340,6 +404,9 @@ def main(argv=None) -> int:
                                                                "written into the checkout's card as its points (`merged`)")
     ap.add_argument("--legacy", action="store_true", help="the recordings are of a probe before situations (`LEGACY`): read "
                                                           "as it ran them (`legacy`), their probe commit kept")
+    ap.add_argument("--ncu", help="Nsight Compute's `ncu` (with --probe-bin): the probe run again under it with "
+                                  "WARPLINE_PROBE_COUNTERS=1, one scattered-read launch a (read size, grain), its DRAM bytes "
+                                  f"({DRAM_METRIC}) written into each `hbm.scatter` measure as `dram_bytes_per_read`")
     a = ap.parse_args(argv)
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     #: a path given on the command line is the invoker's (`bazel run` starts the program in its runfiles)
@@ -363,6 +430,12 @@ def main(argv=None) -> int:
         subprocess.run([str(probe.resolve()), str(out / "rates.json"), commit], check=True)
         table = json.loads((out / "rates.json").read_text())
         facts.rates_from(table)
+        if a.ncu:
+            run = subprocess.run([a.ncu, "--metrics", DRAM_METRIC, "--csv", "--print-units", "base", "--kernel-name",
+                                  "regex:scatter_read", str(probe.resolve()), str(out / "counters.json"), commit],
+                                 check=True, capture_output=True, text=True, env={**os.environ, "WARPLINE_PROBE_COUNTERS": "1"})
+            table = with_counters(table, run.stdout)
+            (out / "rates.json").write_text(json.dumps(table, indent=1) + "\n")
         #: THE LOCK ITS ACTION ASKED (the worker's `FSLA_GPU_CLOCK_MHZ`, under `gpu_clock_lock`): the recording's situation
         locked = os.environ.get("FSLA_GPU_CLOCK_MHZ", "")
         if locked.isdigit():

@@ -186,6 +186,24 @@ class Rates(unittest.TestCase):
         self.assertEqual(facts.load_rates(json.dumps({**RATES, "rows": [{"stream": "issue.float", "rate": 2}]}))
                          .row("issue.float").key, ("float",))
 
+    def test_measures_and_their_accessors(self):
+        """A MEASURE (the schema's `measures`): a fact no floor prices, keyed as the schema says, on the SMs it was measured on."""
+        scatter = {"measure": "hbm.scatter", "read_bytes": 16, "grain": 32, "rate": 900.0, "dram_bytes_per_read": 32.0}
+        atomic = {"measure": "l2.atomic", "op": "red.global.add.u32", "lanes": 1, "counters": 4, "sms": 2, "rate": 1.5}
+        rates = facts.load_rates(json.dumps({**RATES, "measures": [scatter, atomic]}))
+        self.assertEqual(rates.measure("hbm.scatter", 16, 32).value("dram_bytes_per_read"), 32.0)
+        self.assertEqual(rates.measure("l2.atomic", "red.global.add.u32", 1, 4, sms=2).label, "l2.atomic red.global.add.u32 1 4")
+        self.assertEqual(rates.priced, rates.rows)
+        with self.assertRaises(facts.FactsError) as e:
+            rates.measure("hbm.scatter", 16, 64)
+        self.assertIn("states no measure hbm.scatter 16 64", str(e.exception))
+        for bad, why in (({**scatter, "measure": "launch"}, "no measure 'launch'"), ({**scatter, "grain": 0}, "names its grain"),
+                         ({**scatter, "grain": None}, "names its grain"), ({**atomic, "op": ""}, "names its op"),
+                         ({**scatter, "rate": 0}, "above 0"), ({**scatter, "dram_bytes_per_read": -1}, "above 0"),
+                         ({**atomic, "sms": 5}, "1 to 4")):
+            self.refused({**RATES, "measures": [bad]}, why)
+        self.refused({**RATES, "measures": [scatter, scatter]}, "a second time")
+
     def test_cost_refusals(self):
         cost = {"cost": "shared.port", "op": "ld.global.cg", "cycles": 1.2}
         self.refused({**RATES, "costs": [{**cost, "cost": "launch"}]}, "no cost 'launch'")
