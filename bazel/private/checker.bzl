@@ -115,7 +115,7 @@ WARPLINE_CHECK_ATTRS = {
     "_warpline_cli": attr.label(default = Label("//:checker_cli"), executable = True, cfg = "exec"),
 }
 
-def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit = [], notices = [], ledger = None, notes = None, lines = None, runs = []):
+def warpline_check_actions(ctx, name, binary = None, declarations = None, arch = None, toolkit = [], notices = [], ledger = None, notes = None, lines = None, runs = [], binaries = [], unit_notices = {}):
     """THE CHECKER AS TWO BUILD ACTIONS of the calling rule: the MANIFEST of `binary`, then its COMPARISON with the declarations
     (and the kernels' run manifests). The comparison's action fails on a refusal, printing it, so whatever depends on its output
     (the rule's own default outputs, say) is not built while one stands. The rule carries `WARPLINE_CHECK_ATTRS`.
@@ -125,6 +125,11 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
       name: the outputs' stem in the rule's package: `<name>.manifest.json` (the manifest, docs/specs/checker/manifest.md) and
         `<name>.check.txt` (the comparison's text).
       binary: the File of the compiled kernel (an executable, a library, a fatbin or a cubin).
+      binaries: instead of `binary`, the Files of several compiled units (objects, cubins) that are one program: a MANIFEST of each, its own
+        action (`<name>.<stem>.manifest.json`, a unit's stem its file's name without extension, so the stems are distinct), the units' actions
+        independent of each other, and one COMPARISON of all of them judged as one (the checkers read the manifests as one). A change to
+        one unit re-reads that unit's manifest alone.
+      unit_notices: with `binaries`, a unit's own saved messages, `{binary File: [notice Files]}`, read in its manifest (`notices` are read by each).
       declarations: the File of the declarations (JSON, docs/guides/declaring.md), for the one architecture read, or a list
         of Files read as one (`compare --declare A --declare B`): the declarations every architecture shares beside one
         architecture's own.
@@ -137,40 +142,46 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
       runs: the Files of run manifests of the binary's kernels.
 
     Returns:
-      struct(manifest = the manifest's File, report = the comparison's File).
+      struct(manifest = the manifest's File (the first, with `binaries`), manifests = every manifest's File, report = the comparison's File).
     """
     cli = ctx.attr._warpline_cli[DefaultInfo].files_to_run
     declared = declarations if type(declarations) == "list" else [declarations]
-    manifest = ctx.actions.declare_file(name + ".manifest.json")
+    if (binary == None) == (not binaries):
+        fail("warpline_check_actions %s: give exactly one of binary and binaries" % name)
     report = ctx.actions.declare_file(name + ".check.txt")
 
-    # ACTION 1, THE MANIFEST: what each rule found on each kernel of the binary, written whole whatever it found.
-    run = ctx.actions.args()
-    run.add("manifest")
-    run.add(binary)
-    run.add("-o", manifest)
-    if arch:
-        run.add("--arch", arch)
-    if toolkit:
-        run.add("--toolkit", _toolkit_root(toolkit))
-    run.add_all(notices, before_each = "--notices")
-    for flag, file in (("--ledger", ledger), ("--lines", lines)):
-        if file:
-            run.add(flag, file)
-    ctx.actions.run(
-        executable = cli,
-        arguments = [run],
-        inputs = depset([binary] + notices + [f for f in (ledger, lines) if f], transitive = [depset(toolkit)]),
-        outputs = [manifest],
-        mnemonic = "WarplineManifest",
-        progress_message = "warpline manifest %{label} (" + name + ")",
-    )
+    # ACTION 1, THE MANIFEST of each binary: what each rule found on each kernel of it, written whole whatever it found.
+    manifests = []
+    for unit in ([binary] if binary else binaries):
+        manifest = ctx.actions.declare_file(name + ".manifest.json" if binary else "%s.%s.manifest.json" % (name, unit.basename.rsplit(".", 1)[0]))
+        saved = notices + unit_notices.get(unit, [])
+        run = ctx.actions.args()
+        run.add("manifest")
+        run.add(unit)
+        run.add("-o", manifest)
+        if arch:
+            run.add("--arch", arch)
+        if toolkit:
+            run.add("--toolkit", _toolkit_root(toolkit))
+        run.add_all(saved, before_each = "--notices")
+        for flag, file in (("--ledger", ledger), ("--lines", lines)):
+            if file:
+                run.add(flag, file)
+        ctx.actions.run(
+            executable = cli,
+            arguments = [run],
+            inputs = depset([unit] + saved + [f for f in (ledger, lines) if f], transitive = [depset(toolkit)]),
+            outputs = [manifest],
+            mnemonic = "WarplineManifest",
+            progress_message = "warpline manifest %{label} (" + name + ")" if binary else "warpline manifest " + unit.short_path,
+        )
+        manifests.append(manifest)
 
     # ACTION 2, THE COMPARISON: the manifest (and the kernels' run manifests) against the declarations; a refusal fails the
     # build and prints itself.
     compare = ctx.actions.args()
     compare.add("compare")
-    compare.add(manifest)
+    compare.add_all(manifests)
     compare.add_all(runs)
     compare.add_all(declared, before_each = "--declare")
     for flag, file in (("--ledger", ledger), ("--notes", notes)):
@@ -179,7 +190,7 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
     ctx.actions.run_shell(
         tools = [cli],
         arguments = [compare],
-        inputs = [manifest] + declared + runs + [f for f in (ledger, notes) if f],
+        inputs = manifests + declared + runs + [f for f in (ledger, notes) if f],
         outputs = [report],
         command = '"%s" "$@" > "%s"; status=$?; if [ $status -ne 0 ]; then cat "%s"; fi; exit $status' % (
             cli.executable.path,
@@ -189,13 +200,14 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
         mnemonic = "WarplineCompare",
         progress_message = "warpline compare %{label} (" + name + ")",
     )
-    return struct(manifest = manifest, report = report)
+    return struct(manifest = manifests[0], manifests = manifests, report = report)
 
 def _warpline_check_impl(ctx):
     checked = warpline_check_actions(
         ctx,
         name = ctx.label.name,
         binary = ctx.file.binary,
+        binaries = ctx.files.binaries,
         declarations = ctx.files.declarations,
         arch = ctx.attr.arch,
         toolkit = ctx.files.toolkit,
@@ -207,13 +219,14 @@ def _warpline_check_impl(ctx):
     )
     return [
         DefaultInfo(files = depset([checked.report])),
-        OutputGroupInfo(manifest = depset([checked.manifest])),
+        OutputGroupInfo(manifest = depset(checked.manifests)),
     ]
 
 _warpline_check = rule(
     implementation = _warpline_check_impl,
     attrs = WARPLINE_CHECK_ATTRS | {
-        "binary": attr.label(allow_single_file = True, mandatory = True),
+        "binary": attr.label(allow_single_file = True),
+        "binaries": attr.label_list(allow_files = True),
         "declarations": attr.label_list(allow_files = [".json"], mandatory = True),
         "arch": attr.string(),
         "toolkit": attr.label(allow_files = True),
@@ -225,7 +238,7 @@ _warpline_check = rule(
     },
 )
 
-def warpline_check(name, binary, declarations, **kwargs):
+def warpline_check(name, declarations, binary = None, **kwargs):
     """The checker as two build actions on a compiled kernel: the MANIFEST of the binary, then its COMPARISON (with the
     kernels' run manifests, `runs`) with the declarations. A refusal fails the build, printing itself; `bazel build :name`
     succeeds when nothing is refused.
@@ -236,6 +249,9 @@ def warpline_check(name, binary, declarations, **kwargs):
     Args:
       name: the target's name; its default output is the comparison's text, `<name>.check.txt`.
       binary: a label whose single file is the compiled kernel (an executable, a library, a fatbin or a cubin).
+      binaries: instead of `binary`, labels of the compiled units of one program (`binaries = [...]` in `**kwargs`): each unit's manifest is an
+        action of its own (`<name>.<unit>.manifest.json`, the output group `manifest` holds them all), and the comparison judges them as one, so
+        a change to one unit re-reads that unit alone and the units are read in parallel.
       declarations: a label of the project's declarations file (JSON, docs/guides/declaring.md), for the binary's
         build target: one target is one architecture, so a declaration carries none; or a list of labels read as one, the
         declarations every architecture shares beside one architecture's own. It may hold the checkers over the

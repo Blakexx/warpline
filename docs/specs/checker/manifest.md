@@ -256,7 +256,9 @@ fails the build and prints itself. The manifest is a side output, the output gro
 A rule of the project's own makes the same two actions with `warpline_check_actions(ctx, name, binary, declarations, arch=,
 toolkit=, notices=, ledger=, notes=, lines=, runs=)` (Files, not labels), its attributes extended by `WARPLINE_CHECK_ATTRS` (the
 checker's command): the rule that links a library calls it on the library, once an architecture, so the library's own build
-fails on a refusal, and returns the manifest's and the comparison's files (`struct(manifest, report)`) as its outputs.
+fails on a refusal, and returns the manifest's and the comparison's files (`struct(manifest, manifests, report)`) as its outputs.
+
+A program of several compilation units is checked a unit at a time: `binaries=` (a list of Files, in place of `binary`; the macro's `binaries`) makes a manifest action of each unit (`<name>.<unit>.manifest.json`), independent of the others, and one comparison that judges every manifest as one, so the verdict is the whole binary's and a change to one unit re-reads that unit alone, the units in parallel (`//examples/checker:units_check`).
 
 A declarations file belongs to a build target, which is one architecture: a declaration carries none. `declarations` may
 name several files, read as one (`compare --declare A --declare B`): the declarations every architecture shares beside one
