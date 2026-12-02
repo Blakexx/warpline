@@ -57,6 +57,8 @@
    "reason": "ACC 8: 8 m16n8k16 MMAs a warp a trip"},
   {"kernel": "^void probes::mma_loop<\\(int\\)16>\\(", "check": "bound", "figure": "loops/(instruction\\.cuh/1|loop 1)/class/tensor", "exactly": 16,
    "reason": "ACC 16: 16 m16n8k16 MMAs a warp a trip"},
+  {"kernel": "^void probes::mma_loop<\\(int\\)24>\\(", "check": "bound", "figure": "loops/(instruction\\.cuh/1|loop 1)/class/tensor", "exactly": 24,
+   "reason": "ACC 24: 24 m16n8k16 MMAs a warp a trip, the most 16 warps' registers hold (109 of 128; 32 spills)"},
   {"kernel": "^void probes::mma_loop<", "check": "bound", "figure": "loops/(instruction\\.cuh/1|loop 1)/class/integer_address", "at_most": 3,
    "reason": "the trip's integer instructions are the loop's own (its counter and two uniform no-ops): the fragments' registers are built once, before the loop (`Fragments`), where the assembler, given one value, copied it into the 6 every trip"},
   {"kernel": "^void probes::issue_mix<\\(int\\)2>\\(", "check": "bound", "figure": "loops/(instruction\\.cuh/1|loop 1)/instructions", "exactly": 35,
