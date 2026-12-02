@@ -16,7 +16,7 @@ constexpr std::string_view kFacts[] = {
     // the rates' streams
     "hbm.read", "hbm.write", "hbm", "l2.own", "l2.shared", "shared.read", "shared.write", "shared", "tensor", "issue",
     // the rates' costs
-    "wgmma.step", "shared.port", "global.reduce",
+    "shared.port", "global.reduce",
 };
 
 constexpr int kFactCount = static_cast<int>(sizeof(kFacts) / sizeof(kFacts[0]));

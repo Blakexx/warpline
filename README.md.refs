@@ -13,7 +13,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/facts/hardware-facts.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/floor/floor.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "e1771257858b5352", "target": "docs/specs/floor/floor.md#the-floors-tests"}
-{"pinned_at": "6ea6b276e15e", "reviewed": true, "sha256": "0ab2d694645a814a", "target": "docs/specs/floor/floor.md#the-probes"}
+{"pinned_at": "58eb354fa908", "reviewed": true, "sha256": "a51b126f740f0234", "target": "docs/specs/floor/floor.md#the-probes"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/platform/modules.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}

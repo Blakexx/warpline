@@ -120,7 +120,7 @@ inline void mma_rate_run(Device& d, std::string_view fact, const Measure&) {
     constexpr int A = decltype(n)::value;
     constexpr int iters = kMmaAll / A;
     return measure(d, S, static_cast<double>(A) * iters * (kThreads / 32) * S,
-                   {std::string(fact), ", \"shape\": \"m16n8k16\", \"dtype\": \"f16.f32\"",
+                   {std::string(fact), ", \"shape\": \"m16n8k16\", \"dtype\": \"f16.f32\", \"warpgroups\": 4, \"chain\": false",
                     "mma.sync m16n8k16 f16 into f32: " + std::to_string(A) +
                         " independent accumulators a warp, 16 warps a CTA, the fragments read once, before the loop",
                     ""},

@@ -72,7 +72,10 @@ numbers or expressions over its declared `parameters`, the cell's numbers. `test
   - `l2`: a list of `{"pattern": "own", "bytes": B}` (lines each SM reads alone, past L1) and `{"pattern": "shared",
     "footprint": F, "bytes": B}` (lines every CTA reads, from a table of F bytes);
   - `shared`: `read`, `write`, bytes;
-  - `tensor`: a list of `{"shape", "dtype", "count"}`, warp-level MMA instructions;
+  - `tensor`: a list of `{"shape", "dtype", "count"}`, MMA warp instructions (a warpgroup MMA's step one of each of its 4
+    warps'), each with the SITUATION it runs in where the design fixes it (`warpgroups`, the warpgroups of an SM issuing it
+    at once; `chain`, whether each warp's steps form a dependent chain): priced at the points that match ([points by
+    situation](#points-by-situation));
   - `issue`: warp instructions by class: the checker's instruction classes (`warpline.checker.model.INSTRUCTION_CLASSES`)
     spelled as a loop's `class/<name>` figures are ([the manifest](../checker/manifest.md#a-kernels-figures)): `float`,
     `integer_address`, `shared_load`, ... The MMAs are the `tensor` kind, never an issue class `tensor` (refused: the
@@ -138,6 +141,24 @@ streams and the work each covers:
 - A row is used only for a launch on the SMs it was measured on: the rate of a device stream depends on how many SMs share
   it (on an H100, an own slice past L1 measured about 31 bytes a cycle an SM on 132 SMs and about 52 on 66).
 - An MMA is priced by its `tensor` row (which must exist) and by the `issue` row, whose slot it takes.
+
+<a id="points-by-situation"></a>
+
+#### Points by situation
+
+A RATE THAT DEPENDS ON THE SITUATION IS A LIST OF (SITUATION, PRICE) POINTS, as a clock-dependent one is (Blake,
+2026-12-02): a row's `points` each hold a rate and the situation it was measured in, the SM clock its launches ran at and
+the stream's situation keys (the facts' schema's `situations`, a stream's `situated_by`, [the rates](../facts/hardware-facts.md#the-rates)).
+The `tensor` rows are keyed by the instruction's shape (the row's key) and situated by the warpgroups of an SM issuing it
+at once (`warpgroups`, a warpgroup 4 warps) and whether its steps form a dependent chain (`chain`): the probe keeps its
+whole sweep of situations, every point, not only its best (a step of m64n8k16 is 18 cycles in one warpgroup's chain, its
+4 warp instructions 0.222 a cycle; four warpgroups' independent accumulators reach the pipe's peak). THE FLOOR PRICES A
+STEP AT THE POINT MATCHING WHAT THE KERNEL DECLARES: a work's `tensor` quantity states the situation the design runs it in
+(`{"shape": "m64n8k16", "dtype": "bf16.f32", "count": ..., "warpgroups": 1, "chain": true}`), and its row's rate there is,
+of each situation that matches it (a key the quantity does not declare matches any; a key a point does not state, any
+declared), the faster of its two points nearest the clock, and the fastest of those (`Rate.rate_at`, `speeds`). A
+quantity that declares none is priced at the fastest situation's, the pipe's peak: a lower bound for any; a situation no
+point matches is refused (`holds no point at warpgroups 2`: a gap, never another situation's rate).
 
 ### The floor
 
@@ -311,8 +332,8 @@ primitives:
 | `global_stream(read \| write \| copy)` | `stream.cuh` | the `hbm.read`, `hbm.write`, `hbm` rows: a CTA its own slice of a 1 GiB table once, swept over 2, 4, 8, 16 loads (stores) a thread a trip |
 | `l2_stream(own)`, `l2_stream(shared, F)` | `stream.cuh` | `l2.own` (a CTA its own slice past L1, every SM's slice in the L2) and `l2.shared` at footprint F (every CTA one table past L1; a footprint the L2 does not hold is no row), swept over 2, 4, 8, 16, 24 loads a thread a trip (24, the most a thread's registers hold: at 16 the 128 KB footprint's rate still rose), a trip longer than the footprint reading it again |
 | `shared_stream(read \| write)` | `shared.cuh` | `shared.read`, `shared.write`: conflict-free 16-byte accesses, swept over 1, 2, 3, 6 a thread a trip (8 KB a CTA each) |
-| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`, swept over 2, 4, 8, 16, 24 independent accumulators a warp, 24 the most 16 warps' registers hold; fragments read once before the loop; the pipe's peak is 2/3 MMA a cycle an SM, 1.5 cycles each, which no NVIDIA documentation states: it is the floor test's own loop's 0.9998 x 2/3, and the probe's rate must reach it), `issue` (FFMA and LOP3 chains on two pipes, swept over 2, 4, 8 chains a pipe), `issue.float` (512 FFMA a trip, swept over 4, 8, 16, 32 chains) |
-| `wgmma_rate()`, `wgmma_step(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64n64k16 bf16.f32 (4 warpgroups, A from registers, swept over 2, 4, 8 steps a commit group), and the `wgmma.step` cost of m64nNk16 (a latency chain: one warpgroup an SM, groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones) |
+| `mma_rate()`, `issue_rate(mix \| float_pipe)` | `instruction.cuh` | timed instruction loops: `tensor` m16n8k16 f16.f32 (`mma.sync`, 16 warps, `warpgroups` 4 and `chain` false: swept over 2, 4, 8, 16, 24 independent accumulators a warp, 24 the most 16 warps' registers hold; fragments read once before the loop; the pipe's peak is 2/3 MMA a cycle an SM, 1.5 cycles each, which no NVIDIA documentation states: it is the floor test's own loop's 0.9998 x 2/3, and the probe's rate must reach it), `issue` (FFMA and LOP3 chains on two pipes, swept over 2, 4, 8 chains a pipe), `issue.float` (512 FFMA a trip, swept over 4, 8, 16, 32 chains) |
+| `wgmma_rate()`, `wgmma_step(N)` | `wgmma.cuh` | sm_90a's: `tensor` m64n64k16 bf16.f32 at `warpgroups` 4, `chain` false (A from registers, swept over 2, 4, 8 steps a commit group), and `tensor` m64nNk16 bf16.f32 at `warpgroups` 1, `chain` true (a latency chain: one warpgroup an SM, groups of 8 and of 4 steps into one accumulator, both operands shared tiles of ones, a step's 4 warp instructions over its cycles, timed at no clock) |
 | `shared_port(op)` | `port.cuh` | the `shared.port` cost of `ld.global.cg`, `cp.async.cg`, `cp.async.ca`: 8 warps of `ldmatrix.x4` beside 8 streaming a 4 MB table the L2 holds, and the ldmatrix warps alone (a card whose L2 or a CTA's shared memory is smaller has none) |
 | `reduce_rate(form, lines)` | `reduce.cuh` | the `global.reduce` cost of `red.global.add.f32` and the sm_90 `red.global.add.v2.f32`, into 64 lines of each CTA's own or 1,024 lines every CTA shares, swept over 4, 8, 16 reductions a warp a trip |
 | `attribute(name)`, `compute_capability()` | `attribute.cuh` | a fact the card states of itself, a runtime attribute (`sm_count`, `l2_bytes`, and the architecture's `warp_size`, `regs_per_cta`, ...) |
@@ -392,17 +413,22 @@ locks the clock), each output a directory holding its table and the lock it aske
 writes them into the checkout's card (`probes/record/record_card.py`): the card facts the probe measured as the card's
 own, the architecture facts it measured held to the architecture's file (a card that differs is refused), the recordings'
 probe commit held to the checkout's (`-dirty` where `probes/` differs from its HEAD), a recording with an invalid row or
-cost refused, named with the reason it gave, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording,
-its count that did the most work in time there, the SM clock that count's launch actually ran at (a card under tensor load
-runs below its lock: the point is where it ran) and its rate there in its native unit; the costs the highest lock's
-recording's. THE CARD HOLDS FACTS ONLY: a point is its `clock_ghz` and `rate` (the floor reads no lock: the clock a point
-ran at is the one it prices by), a row its stream, key, SMs and rate or points (a fact whose points are all one rate is that
-`rate`), a cost its cycles, and one provenance line, the table's `source` and `about` (the probe's file and commit, the
+cost refused, named with the reason it gave, and THE CLOCK'S POINTS (`merged`): each row a list of points, one a recording
+and a situation (the probe writes a row a situation: [points by situation](#points-by-situation)), its count that did the
+most work in time there, the SM clock that count's launch actually ran at (a card under tensor load runs below its lock:
+the point is where it ran) and its rate there in its native unit; the costs the highest lock's recording's. THE CARD HOLDS
+FACTS ONLY: a point is its situation keys, its `clock_ghz` and its `rate` (the floor reads no lock: the clock a point ran
+at is the one it prices by), a row its stream, key, SMs and rate or points (a situation whose points are all one rate is
+one point of no clock, and a row of one such and no situation that `rate`; a row timed at no clock, a chain's step in the
+SM's own cycles, must read alike at every lock), a cost its cycles, and one provenance line, the table's `source` and `about` (the probe's file and commit, the
 locks); the runs, sweep, count in flight, plateau, lock, the probe's words and its check stay in the recordings
 (`rates.json`). No model is fitted and no scope is tested.
 
     bazel build //probes/record:h100 --define=probe_commit=$(git rev-parse HEAD)
     bazel run //probes/record:card -- --from .bazel/bin/probes/record/h100_*
+
+`--legacy` writes the card from recordings of the probe before situations (`record_card.LEGACY`, e6b937d: the H100's
+shipped card), each read as that probe ran it (`record_card.legacy`), their commit kept as the card's source.
 
 On a machine with the card, `bazel run //probes/record:card -- --probe-bin probes/sm90a.bin` runs the probe at the clock
 the card runs at and writes it at once (a row of one rate each). The tables

@@ -180,6 +180,27 @@ class Floors(unittest.TestCase):
         with self.assertRaises(facts.FactsError):
             facts.load_rates(json.dumps({**rates, "rows": [{"stream": "issue", "rate": 1, "points": points}]}))
 
+    def test_a_step_is_priced_at_the_point_its_situation_matches(self):
+        """A tensor quantity declares its situation (the warpgroups issuing at once, whether its steps form a chain): its row
+        prices it at the points that match; none declared, at the fastest of every situation's; a situation no point
+        matches is refused, never priced at another's."""
+        rates = {**RATES, "rows": [r for r in RATES["rows"] if r["stream"] != "tensor"] + [
+            {"stream": "tensor", "shape": "m16n8k16", "dtype": "f16.f32", "points": [
+                {"warpgroups": 4, "chain": False, "rate": 0.5}, {"warpgroups": 1, "chain": True, "rate": 0.125}]}]}
+
+        def mma(**situation):
+            return {**WORK, "phases": [{"role": "c", "phase": "mma", "work": {"tensor": [
+                {"shape": "m16n8k16", "dtype": "f16.f32", "count": 4000, **situation}]}}], "overlap": []}
+        self.assertEqual(result(mma(), rates).cycles, 4000 / (0.5 * 4))
+        self.assertEqual(result(mma(warpgroups=1, chain=True), rates).cycles, 4000 / (0.125 * 4))
+        self.assertEqual(result(mma(chain=True), rates).cycles, 4000 / (0.125 * 4))
+        with self.assertRaises(floor.FloorError) as e:
+            result(mma(warpgroups=2), rates)
+        self.assertIn("holds no point at warpgroups 2", str(e.exception))
+        with self.assertRaises(floor.FloorError) as e:
+            result(mma(chain="yes"), rates)
+        self.assertIn("chain: true or false", str(e.exception))
+
     def test_a_row_of_two_streams_prices_at_the_best_of_it_and_its_parts(self):
         rates = {**RATES, "rows": [{**r, "rate": 8} if r["stream"] == "hbm" else r for r in RATES["rows"]]}
         self.assertEqual(result(None, rates).phases[0].by_row["hbm"], 16000.0)    # the copy's 8 a cycle, the read's 16

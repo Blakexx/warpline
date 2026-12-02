@@ -156,6 +156,56 @@ class Points(unittest.TestCase):
         point = out["rows"][0]["points"][-1]
         self.assertEqual(point, {"clock_ghz": 1.83, "rate": 0.6645})
 
+    def test_a_row_a_situation_is_the_cards_row_of_its_points(self):
+        """A probe writes a row a situation (a tensor row's warpgroups issuing at once and whether its steps form a chain):
+        the card one row a stream and key, its points each its situation and clock; a chain measured in the SM's own
+        cycles alone, timed at no clock, is one rate of no clock where every lock reads it alike, and refused where not."""
+        def chain(rate):
+            return {"stream": "tensor", "shape": "m64n8k16", "dtype": "bf16.f32", "warpgroups": 1, "chain": True, "valid": True,
+                    "rate": rate, "sms": 132, "runs": [rate], "probe": "made up", "check": "exact: made up"}
+
+        def wide(rate, clock):
+            return {**clocked("tensor", rate, clock, shape="m64n8k16", dtype="bf16.f32"), "warpgroups": 4, "chain": False}
+
+        out = record_card.merged([recording(1980, wide(0.5, 1.83), chain(0.22)), recording(1200, wide(0.5, 1.2), chain(0.22)),
+                                  recording(900, wide(0.48, 0.9), chain(0.22))])
+        self.assertEqual(out["rows"], [{"stream": "tensor", "shape": "m64n8k16", "dtype": "bf16.f32", "sms": 132, "points": [
+            {"warpgroups": 4, "chain": False, "clock_ghz": 0.9, "rate": 0.48},
+            {"warpgroups": 4, "chain": False, "clock_ghz": 1.2, "rate": 0.5},
+            {"warpgroups": 4, "chain": False, "clock_ghz": 1.83, "rate": 0.5},
+            {"warpgroups": 1, "chain": True, "rate": 0.22}]}])
+        row = facts.rates_from(out).row("tensor", "m64n8k16", "bf16.f32")
+        self.assertEqual((row.rate_at(1.0, {"chain": True}), row.rate_at(1.0, {"warpgroups": 4})), (0.22, 0.5))
+        with self.assertRaises(SystemExit) as e:
+            record_card.merged([recording(1980, chain(0.22)), recording(1200, chain(0.2))])
+        self.assertIn("timed at no clock and its rates differ", str(e.exception))
+        one = record_card.merged([recording(1980, wide(0.5, 1.83), chain(0.22))])
+        self.assertEqual(one["rows"][0]["points"], [{"warpgroups": 4, "chain": False, "rate": 0.5},
+                                                    {"warpgroups": 1, "chain": True, "rate": 0.22}])
+
+    def test_a_recording_before_situations_reads_as_its_probe_ran_it(self):
+        """The H100's card's recordings (the probe at e6b937d) state no situation and hold `wgmma.step` costs: `--legacy`
+        reads each tensor row in the situation that probe ran it and each step cost as a chain row, its 4 warp instructions
+        over the step's cycles; a recording of another probe is refused."""
+        old = {**recording(1980, {**clocked("tensor", 0.66, 1.83, shape="m16n8k16", dtype="f16.f32")}),
+               "source": {"kind": "measured", "card": "NVIDIA H100 80GB HBM3", "probe": record_card.LEGACY[0]}}
+        for r in old["rows"]:
+            del r["valid"]
+        old["costs"] = [{"cost": "wgmma.step", "shape": "m64n8k16", "dtype": "bf16.f32", "cycles": 18.0, "runs": [18.0, 18.5],
+                         "probe": "made up", "check": "exact: made up"},
+                        {"cost": "shared.port", "op": "cp.async.cg", "cycles": 0.29, "runs": [0.3], "probe": "made up",
+                         "check": "exact: made up"}]
+        read = record_card.legacy(old)
+        self.assertEqual(record_card.invalid(read), [])
+        self.assertEqual([(r["shape"], r["warpgroups"], r["chain"]) for r in read["rows"]],
+                         [("m16n8k16", 4, False), ("m64n8k16", 1, True)])
+        self.assertAlmostEqual(read["rows"][1]["rate"], 4 / 18)
+        self.assertEqual([c["cost"] for c in read["costs"]], ["shared.port"])
+        facts.rates_from(read)
+        with self.assertRaises(SystemExit) as e:
+            record_card.legacy(recording(1980))
+        self.assertIn("--legacy reads recordings of the probe at", str(e.exception))
+
     def test_a_missing_row_and_a_lock_twice_are_refused(self):
         lacking = [*self.tables[:2], {**self.tables[2], "rows": self.tables[2]["rows"][1:]}]
         with self.assertRaises(SystemExit) as e:

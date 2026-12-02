@@ -69,6 +69,11 @@ def invalid(table: dict) -> list[str]:
 KEEP = ("stream", "cost", "footprint", "shape", "dtype", "op", "rows", "sms")
 
 
+#: THE SITUATION a recording's row states past the clock (the schema's `situations`: a tensor row's warpgroups issuing at
+#: once and whether its steps form a chain): a probe writes a row a situation, the card a row its points in each
+SITUATION = tuple(facts.SCHEMA.situations)
+
+
 def _facts(r: dict) -> dict:
     """A recording's row or cost as the card states it: its key, its SMs and its rate (its cycles), no more."""
     out = {k: v for k, v in r.items() if k in KEEP}
@@ -80,12 +85,21 @@ def _ident(r: dict) -> tuple:
     return (r.get("stream"), r.get("footprint"), r.get("shape"), r.get("dtype"), r.get("sms"))
 
 
+def _where(r: dict) -> dict:
+    """A recording's row's situation past the clock (`SITUATION`): the keys it states."""
+    return {k: r[k] for k in SITUATION if k in r}
+
+
 def _in_time(r: dict) -> dict:
     """A recording's row's count that did the most work IN TIME at its lock: an SM's own stream's rate a cycle x the clock
     its launch ran at, a device's rate (a nanosecond's). An SM's cycle counter undercounts while its warps idle, so a count
     that keeps too little in flight reads a clock below the lock the others ran at and a rate a cycle above theirs (the
     H100's mma.sync with 2 accumulators: 0.84 a cycle at 0.56 x the lock, the slowest in time); its point would sit at a
     clock no kernel at that lock runs at."""
+    if "sweep" not in r and "in_flight" not in r:
+        #: a row the probe measured in the SM's own cycles alone (a chain's step), timed at no clock: its rate holds at every
+        #: clock
+        return {"rate": r["rate"]}
     stream = "issue" if r["stream"].startswith("issue.") else r["stream"]
     own = facts.SCHEMA.streams[stream].scope == "sm"
     counts = [p for p in r.get("sweep", []) if "clock_ghz" in p] or [_taken(r)]
@@ -101,12 +115,28 @@ def _taken(r: dict) -> dict:
     return found[0]
 
 
+def _rows(points: dict[tuple, list[dict]], first: dict[tuple, dict]) -> list[dict]:
+    """The card's rows of their points (a row's every situation's): a row of one point of no clock and no situation is that
+    `rate`; else its `points`, each its situation, its clock where it has one, and its rate."""
+    rows = []
+    for ident, given in points.items():
+        row = {k: v for k, v in _facts(first[ident]).items() if k not in ("rate", *SITUATION)}
+        if len(given) == 1 and set(given[0]) == {"rate"}:
+            row["rate"] = given[0]["rate"]
+        else:
+            row["points"] = given
+        rows.append(row)
+    return rows
+
+
 def merged(tables: list[dict]) -> dict:
     """THE CLOCK'S POINTS: recordings at several locked SM clocks as one table of facts (`KEEP`), each row the list of its
-    points, one a recording: the SM clock its taken launch ran at and its rate there (its native unit), nothing else; a row
-    whose points' rates are all equal is that `rate`. The costs, facts and source are the highest lock's recording's; a row
-    another recording lacks is refused (they are one probe's), and so is one recording given twice. One recording is its
-    rates, each row its best rate (no clock to say)."""
+    points, one a recording and a situation (`SITUATION`: a probe writes a row a situation, the card one row a stream and
+    key): the SM clock its taken launch ran at and its rate there (its native unit), and its situation, nothing else; a
+    situation whose points' rates are all equal is one rate of no clock, and a row of one such and no situation that `rate`.
+    The costs, facts and source are the highest lock's recording's; a row another recording lacks is refused (they are one
+    probe's), and so is one recording given twice. One recording is its rates, each row a situation's best rate (no clock
+    to say)."""
     tables = sorted(tables, key=lambda t: t.get("locked_mhz") or 0)
     locks = [t.get("locked_mhz") for t in tables]
     home = tables[-1]
@@ -114,35 +144,85 @@ def merged(tables: list[dict]) -> dict:
     costs = [_facts(c) for c in home.get("costs", [])]
     if costs:
         base["costs"] = costs
+    points: dict[tuple, list[dict]] = {}
+    first: dict[tuple, dict] = {}
     if len(tables) == 1:
-        return {**base, "rows": [_facts(r) for r in home.get("rows", [])]}
+        for r in home.get("rows", []):
+            first.setdefault(_ident(r), r)
+            points.setdefault(_ident(r), []).append({**_where(r), "rate": r["rate"]})
+        return {**base, "rows": _rows(points, first)}
     if None in locks or len(set(locks)) != len(locks):
         raise SystemExit(f"record_card: the recordings' locks are {locks}: each a recording at its own locked clock "
                          f"(`locked_mhz`, the device action's)")
-    others = [{_ident(r): r for r in t.get("rows", [])} for t in tables]
-    rows = []
+    others = [{(_ident(r), tuple(sorted(_where(r).items()))): r for r in t.get("rows", [])} for t in tables]
     for r in home.get("rows", []):
-        points = []
+        where = _where(r)
+        clocked = []
         for t, by in zip(tables, others):
-            o = by.get(_ident(r))
+            o = by.get((_ident(r), tuple(sorted(where.items()))))
             if o is None:
-                raise SystemExit(f"record_card: the recording at {t['locked_mhz']} MHz holds no row {_ident(r)}: the "
-                                 f"recordings are one probe's")
+                raise SystemExit(f"record_card: the recording at {t['locked_mhz']} MHz holds no row {_ident(r)}"
+                                 f"{' at ' + str(where) if where else ''}: the recordings are one probe's")
             best = _in_time(o)
-            points.append({"clock_ghz": best["clock_ghz"], "rate": best["rate"]})
-        row = _facts(r)
-        del row["rate"]
-        points.sort(key=lambda p: p["clock_ghz"])
-        if len({p["rate"] for p in points}) == 1:
-            row["rate"] = points[0]["rate"]
-        else:
-            row["points"] = points
-        rows.append(row)
-    base["rows"] = rows
+            clocked.append({**where, **({"clock_ghz": best["clock_ghz"]} if "clock_ghz" in best else {}), "rate": best["rate"]})
+        if len({p["rate"] for p in clocked}) == 1:
+            clocked = [{**where, "rate": clocked[0]["rate"]}]
+        elif any("clock_ghz" not in p for p in clocked):
+            raise SystemExit(f"record_card: {_ident(r)}{' at ' + str(where) if where else ''} was timed at no clock and its "
+                             f"rates differ between the locks: a rate that moves with the clock needs the clock it ran at")
+        clocked.sort(key=lambda p: p.get("clock_ghz", 0.0))
+        first.setdefault(_ident(r), r)
+        points.setdefault(_ident(r), []).extend(clocked)
+    base["rows"] = _rows(points, first)
     base["about"] = (f"{home.get('about', '').split(':')[0]} at {home.get('source', {}).get('probe', '?')[:12]}, recorded at {len(tables)} locked SM "
-                     f"clocks ({', '.join(map(str, locks))} MHz): a row a list of points (the SM clock its launch ran at, "
-                     f"its rate there), the costs the {home['locked_mhz']} MHz recording's")
+                     f"clocks ({', '.join(map(str, locks))} MHz): a row a list of points (each its situation: the SM clock "
+                     f"its launch ran at, where it moves with it, and the stream's situation keys; and its rate there), "
+                     f"the costs the {home['locked_mhz']} MHz recording's")
     return base
+
+
+#: THE PROBES BEFORE SITUATIONS: a recording of the probe at one of these commits states no situation and holds the
+#: `wgmma.step` costs the schema no longer has; `legacy` reads it as that probe ran it (the H100's card's recordings)
+LEGACY = ("e6b937de205e3233ef308d5bf09a601fd99c4a71",)
+#: the situations of a legacy recording's tensor rows, as its probe ran them: `mma_rate`, 16 warps a CTA (4 warpgroups'
+#: warps) each of independent accumulators; `wgmma_rate`, 4 warpgroups a CTA each alternating 2 accumulators
+_LEGACY_TENSOR = {("m16n8k16", "f16.f32"): {"warpgroups": 4, "chain": False},
+                  ("m64n64k16", "bf16.f32"): {"warpgroups": 4, "chain": False}}
+
+
+def legacy(table: dict) -> dict:
+    """A recording of a probe before situations (`LEGACY`) as that probe ran it: its `tensor` rows in their situation
+    (`_LEGACY_TENSOR`), and each `wgmma.step` cost (one warpgroup an SM, its steps a chain into one accumulator, a group of 8
+    less a group of 4, over 4, in the SM's own cycles) as a `tensor` row of `warpgroups` 1 and `chain` true, its rate a
+    step's 4 warp instructions over its cycles, timed at no clock; each row and cost VALID as that probe said it (it wrote
+    no `valid`: its check exact and, swept, its `plateau`); the rest as it is. A recording of another probe is refused."""
+    if table.get("source", {}).get("probe") not in LEGACY:
+        raise SystemExit(f"record_card: --legacy reads recordings of the probe at {', '.join(LEGACY)}, not at "
+                         f"{table.get('source', {}).get('probe')}")
+    out = dict(table)
+
+    def said(r: dict) -> dict:
+        ok = str(r.get("check", "")).startswith("exact") and r.get("plateau", True) is True
+        return {**r, "valid": ok, **({} if ok else {"invalid": "its check is not exact, or its sweep reached no plateau"})}
+
+    table = {**table, "rows": [said(r) for r in table.get("rows", [])], "costs": [said(c) for c in table.get("costs", [])]}
+    rows = []
+    for r in table.get("rows", []):
+        if r.get("stream") == "tensor":
+            r = {**r, **_LEGACY_TENSOR[(r["shape"], r["dtype"])]}
+        rows.append(r)
+    costs = []
+    for c in table.get("costs", []):
+        if c.get("cost") != "wgmma.step":
+            costs.append(c)
+            continue
+        rows.append({"stream": "tensor", "shape": c["shape"], "dtype": c["dtype"], "warpgroups": 1, "chain": True,
+                     "valid": c.get("valid"), **({"invalid": c["invalid"]} if "invalid" in c else {}),
+                     "rate": 4 / c["cycles"], "sms": table["sms"], "runs": [4 / x for x in c.get("runs", [])],
+                     "probe": f"{c.get('probe', '')} (its wgmma.step cost, {c['cycles']} cycles: 4 warp instructions over them)",
+                     "check": c.get("check", "")})
+    out["rows"], out["costs"] = rows, costs
+    return out
 
 
 def write_card(card: Path, table: dict) -> None:
@@ -170,16 +250,19 @@ def write_card(card: Path, table: dict) -> None:
     card.write_text(text)
 
 
-def written_from(recorded: list[Path], checkout: Path) -> int:
+def written_from(recorded: list[Path], checkout: Path, old: bool = False) -> int:
     """Recordings' directories (`--out`'s: `rates.json`) into the checkout's card, several at their locked clocks as one
     table of points (`merged`). Refused where a table's probe commit is not the checkout's (`probe_commit`: a recording
-    of another probe, or of a `probes/` the checkout has changed since), or a row or cost of one invalid."""
+    of another probe, or of a `probes/` the checkout has changed since), or a row or cost of one invalid. `old`: the
+    recordings are of a probe before situations (`legacy`), their commit kept as the card's source."""
     tables = []
     for where in recorded:
         path = where / "rates.json"
         table = json.loads(path.read_text())
+        if old:
+            table = legacy(table)
         rates = facts.rates_from(table)
-        if rates.source.get("probe") != probe_commit(checkout):
+        if not old and rates.source.get("probe") != probe_commit(checkout):
             raise SystemExit(f"record_card: {path} was recorded by the probe at {rates.source.get('probe')}, and the "
                              f"checkout's probe is {probe_commit(checkout)}: record it again from this checkout")
         bad = invalid(table)
@@ -203,6 +286,8 @@ def main(argv=None) -> int:
                                      "holds it to the checkout's")
     ap.add_argument("--from", dest="recorded", nargs="+", help="recordings' directories (`--out`'s), one a locked clock: "
                                                                "written into the checkout's card as its points (`merged`)")
+    ap.add_argument("--legacy", action="store_true", help="the recordings are of a probe before situations (`LEGACY`): read "
+                                                          "as it ran them (`legacy`), their probe commit kept")
     a = ap.parse_args(argv)
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     #: a path given on the command line is the invoker's (`bazel run` starts the program in its runfiles)
@@ -210,7 +295,7 @@ def main(argv=None) -> int:
     if a.recorded:
         if not checkout:
             raise SystemExit("record_card: --from writes the checkout's card: run it with `bazel run`")
-        return written_from([here / r for r in a.recorded], Path(checkout))
+        return written_from([here / r for r in a.recorded], Path(checkout), a.legacy)
     if not a.probe_bin:
         raise SystemExit("record_card: give --from a recording, or --probe-bin the card's probe program")
     if not a.out and not checkout:

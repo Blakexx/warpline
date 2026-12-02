@@ -44,10 +44,9 @@ constexpr Answer kSm90a[] = {
     {"shared.write", shared_stream(Shared::write)},
     {"shared", not_measurable("no primitive measures a mix of shared-memory loads and stores yet: a floor prices shared "
                               "memory at its read and write rows")},
-    {"tensor", mma_rate(), wgmma_rate()},
+    {"tensor", mma_rate(), wgmma_rate(), wgmma_step(8), wgmma_step(16), wgmma_step(32), wgmma_step(64)},
     {"issue", issue_rate(Issue::mix), issue_rate(Issue::float_pipe)},
     // the rates' costs
-    {"wgmma.step", wgmma_step(8), wgmma_step(16), wgmma_step(32), wgmma_step(64)},
     {"shared.port", shared_port(Port::ld_global_cg), shared_port(Port::cp_async_cg), shared_port(Port::cp_async_ca)},
     {"global.reduce", reduce_rate(Reduce::f32, Lines::own), reduce_rate(Reduce::f32, Lines::spread),
      reduce_rate(Reduce::v2_f32, Lines::own), reduce_rate(Reduce::v2_f32, Lines::spread)},

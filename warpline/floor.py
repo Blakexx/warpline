@@ -36,8 +36,10 @@ what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is 
 - TWO KINDS OF STREAM, the stream's `scope` in the facts' schema (the L2's as its card measured it). An SM's OWN (`shared`,
   `tensor`, `issue`): its rate is the SM's a cycle, so its time is in cycles, and in nanoseconds at the SM clock. A
   DEVICE's (`hbm`; the L2 until its card measures it), every SM's at once: its rate is a nanosecond's, so its time is in
-  nanoseconds, whatever the SM clock. A CLOCK-DEPENDENT ROW is a list of points (warpline.facts: each the clock its
-  launches ran at and its rate there), its rate at a clock the faster of its two nearest points. THE FLOOR IS A FUNCTION OF
+  nanoseconds, whatever the SM clock. A ROW THAT DEPENDS ON ITS SITUATION is a list of points (warpline.facts: each its
+  rate at the clock its launches ran at and, a tensor row's, the warpgroups issuing at once and whether its steps form a
+  chain), its rate at a clock the faster of its two nearest points of each situation the quantity's matches (a tensor
+  quantity's declared `warpgroups` and `chain`; none declared, any), the fastest of those. THE FLOOR IS A FUNCTION OF
   THE SM CLOCK `f` (`floor(..., clock_ghz)`): on each stretch of the clock where every row's rate is one (`Piece`), the SMs'
   chain's cycles C and the device's nanoseconds N are fixed, the launch's floor at `f` is max(C / f, N), and the CROSSOVER
   clock C / N (`Result.crossover_ghz`) is where the binding stream changes: below it an SM's own stream binds, above it the
@@ -75,7 +77,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .facts import SCHEMA, Rate, Rates
+from .facts import SCHEMA, FactsError, Rate, Rates
 
 WORK_FORMAT = "warpline-work/1"
 #: the work a phase may declare, by kind
@@ -189,6 +191,10 @@ class Quantity:
     kind: str
     key: tuple = ()
     amount: Amount = Amount("0", None, 0.0)
+    #: THE SITUATION it runs in, `(name, value)` pairs (a tensor quantity's `warpgroups` issuing at once and whether its
+    #: steps form a `chain`): its rows price it at the points that match (docs/specs/floor/floor.md#points-by-situation);
+    #: none declared, at the fastest of every situation's
+    situation: tuple = ()
 
     @property
     def label(self) -> str:
@@ -255,10 +261,11 @@ def _quantities(work, where: str, parameters) -> list[Quantity]:
             raise FloorError(f"{at}: an L2 quantity is {{\"pattern\": \"own\" | \"shared\", ...}}")
     for i, item in enumerate(work.get("tensor", [])):
         at = f"{where}/tensor/{i}"
-        item = _mapping(item, at, ("shape", "dtype", "count"))
+        item = _mapping(item, at, ("shape", "dtype", "count", *SCHEMA.streams["tensor"].situated_by))
         if not all(isinstance(item.get(k), str) and item[k] for k in ("shape", "dtype")):
             raise FloorError(f"{at}: a tensor quantity names its shape and dtype (`m16n8k16`, `f16.f32`)")
-        out.append(Quantity("tensor", (item["shape"], item["dtype"]), _amount(item.get("count"), f"{at}/count", parameters)))
+        out.append(Quantity("tensor", (item["shape"], item["dtype"]), _amount(item.get("count"), f"{at}/count", parameters),
+                            _situation(item, "tensor", at)))
     issue = work.get("issue", {})
     if not isinstance(issue, dict):
         raise FloorError(f"{where}/issue: an object of instruction classes to warp instructions")
@@ -270,6 +277,21 @@ def _quantities(work, where: str, parameters) -> list[Quantity]:
                              f"class `tensor` would count them twice")
         out.append(Quantity("issue", (klass,), _amount(value, f"{where}/issue/{klass}", parameters)))
     return out
+
+
+def _situation(item: dict, stream: str, where: str) -> tuple:
+    """The situation a quantity declares (the keys of its stream's `situated_by` it states, each of its schema type), in name
+    order."""
+    out = []
+    for k in sorted(k for k in SCHEMA.streams[stream].situated_by if k in item):
+        v = item[k]
+        ok = isinstance(v, bool) if SCHEMA.situations[k].type == "flag" else \
+            (isinstance(v, int) and not isinstance(v, bool) and v > 0)
+        if not ok:
+            raise FloorError(f"{where}/{k}: {'true or false' if SCHEMA.situations[k].type == 'flag' else 'a count above 0'}, "
+                             f"not {v!r} ({SCHEMA.situations[k].doc})")
+        out.append((k, v))
+    return tuple(out)
 
 
 def load_work(text) -> Work:
@@ -387,14 +409,20 @@ def priced(rates: Rates, q: Quantity, sms: int) -> list[Rate]:
     return [max(shared, key=lambda r: r.key[0])] if shared else []
 
 
-def speeds(rates: Rates, r: Rate, clock_ghz: float) -> tuple[float, float]:
-    """A row's work a cycle an SM and a nanosecond an SM at the SM clock `clock_ghz`, as it prices (an SM's own stream's
-    cycles are the clock's alone, a device's nanoseconds are: `Rate.per_cycle_an_sm`, `per_ns_an_sm`); a row that covers two
-    quantities at the best of its own and its parts' rows' (on its SMs)."""
+def speeds(rates: Rates, r: Rate, clock_ghz: float, situation: tuple = ()) -> tuple[float, float]:
+    """A row's work a cycle an SM and a nanosecond an SM at the SM clock `clock_ghz` in the declared situation (its keys of
+    the row's stream; none: the fastest of every situation), as it prices (an SM's own stream's cycles are the clock's
+    alone, a device's nanoseconds are: `Rate.per_cycle_an_sm`, `per_ns_an_sm`); a row that covers two quantities at the best
+    of its own and its parts' rows' (on its SMs)."""
     both = SCHEMA.streams[r.stream].covers
     parts = [p for p in rates.rows if p.sms == r.sms and len(both) > 1 and p.stream in both and p.stream != r.stream] \
         if r.key == () else []
-    return (max(x.per_cycle_an_sm(clock_ghz) for x in (r, *parts)), max(x.per_ns_an_sm(clock_ghz) for x in (r, *parts)))
+    declared = {k: v for k, v in situation if k in SCHEMA.streams[r.stream].situated_by}
+    try:
+        return (max(x.per_cycle_an_sm(clock_ghz, declared) for x in (r, *parts)),
+                max(x.per_ns_an_sm(clock_ghz, declared) for x in (r, *parts)))
+    except FactsError as e:
+        raise FloorError(str(e)) from e
 
 
 # ------------------------------------------------------------------------------------------------ the floor
@@ -514,7 +542,7 @@ def _floor(keys: tuple[str, ...], quantities: list[Quantity], values, rates: Rat
             raise FloorError(f"{key}: {q.label} is priced by no row of the rates on {sms} SMs (rows on {have} SMs): "
                              f"a stream with no probe is a gap, never a zero")
         for r in found:
-            per_cycle, per_ns = speeds(rates, r, clock_ghz)
+            per_cycle, per_ns = speeds(rates, r, clock_ghz, q.situation)
             by_row[r.label] = by_row.get(r.label, 0.0) + amount / (per_cycle * sms)
             by_ns[r.label] = by_ns.get(r.label, 0.0) + amount / (per_ns * sms)
             rows[r.label] = r

@@ -1,7 +1,8 @@
 // probes/common/wgmma.cuh -- THE WARPGROUP MMA, sm_90a's (docs/specs/floor/floor.md#the-probes). `wgmma_rate`: its throughput, 4
 // warpgroups a CTA each a loop of commit groups of STEPS m64n64k16 steps into 2 accumulators, STEPS swept (a `tensor`
-// row). `wgmma_step`: its latency chain, one warpgroup an SM, a group of 8 steps of m64nNk16 into one accumulator less a
-// group of 4, over 4 (a `wgmma.step` cost).
+// row of 4 warpgroups, `chain` false). `wgmma_step`: its latency chain, one warpgroup an SM, a group of 8 steps of m64nNk16
+// into one accumulator less a group of 4, over 4 (a `tensor` row of 1 warpgroup, `chain` true: a step's 4 warp instructions
+// over its cycles).
 // GUARDED: the kernels' bodies compile on sm_90a alone (the image of another architecture is an empty kernel), and a
 // primitive run on a card of another compute capability than 9.0 refuses.
 #pragma once
@@ -177,7 +178,7 @@ inline void wgmma_rate_run(Device& d, std::string_view fact, const Measure&) {
     constexpr int T = decltype(n)::value;
     constexpr int iters = kWgmmaAll / T;
     return measure(d, S, static_cast<double>(T) * iters * (kThreads / 32) * S,
-                   {std::string(fact), ", \"shape\": \"m64n64k16\", \"dtype\": \"bf16.f32\"",
+                   {std::string(fact), ", \"shape\": \"m64n64k16\", \"dtype\": \"bf16.f32\", \"warpgroups\": 4, \"chain\": false",
                     "wgmma m64n64k16 bf16 into f32, A from registers, B from shared memory: 4 warpgroups a CTA, each " +
                         std::to_string(T) +
                         " steps a commit group into 2 accumulators (a warp instruction each of its 4 warps)",
@@ -197,7 +198,8 @@ inline void wgmma_rate_run(Device& d, std::string_view fact, const Measure&) {
 //: the warpgroup MMA's rate, m64n64k16 bf16 into f32, A from registers (a `tensor` row); sm_90a's
 constexpr Measure wgmma_rate() { return {&wgmma_rate_run}; }
 
-//: a step's own cycles: a group of 8 less a group of 4, over 4, each group's cycles the CTAs' mean over its iterations
+//: a step's own cycles: a group of 8 less a group of 4, over 4, each group's cycles the CTAs' mean over its iterations; the
+//: row's rate a step's 4 warp instructions over them, its runs each measurement's, the best (the fewest cycles) taken
 template <int N>
 void wgmma_step_of(Device& d, std::string_view fact) {
   const int S = d.sms;
@@ -214,23 +216,27 @@ void wgmma_step_of(Device& d, std::string_view fact) {
     CK(cudaMemcpy(got.data(), d.outf, got.size() * 4, cudaMemcpyDeviceToHost));
     return std::make_pair(cycles, got);
   };
-  Cost c{std::string(fact),
-         ", \"shape\": \"m64n" + std::to_string(N) + "k16\", \"dtype\": \"bf16.f32\"",
-         "one warpgroup an SM: groups of 8 and of 4 wgmma m64n" + std::to_string(N) +
-             "k16 steps into one accumulator, a group's cycles less, over 4",
-         ""};
+  Row c{std::string(fact),
+        ", \"shape\": \"m64n" + std::to_string(N) + "k16\", \"dtype\": \"bf16.f32\", \"warpgroups\": 1, \"chain\": true",
+        "one warpgroup an SM: groups of 8 and of 4 wgmma m64n" + std::to_string(N) +
+            "k16 steps into one accumulator, a group's cycles less, over 4: 4 warp instructions over a step's cycles",
+        ""};
   group(wgmma_chain<N, 4>), group(wgmma_chain<N, 8>);
   long long wrong = 0, checked = 0;
   for (int i = 0; i < kRepeats; ++i) {
     const auto [c4, got4] = group(wgmma_chain<N, 4>);
     const auto [c8, got8] = group(wgmma_chain<N, 8>);
-    c.runs.push_back((c8 - c4) / 4);
+    c.runs.push_back(4 / ((c8 - c4) / 4));
     for (float v : got4) wrong += v != 16.0f * 4 * kChainIters;
     for (float v : got8) wrong += v != 16.0f * 8 * kChainIters;
     checked += static_cast<long long>(got4.size() + got8.size());
   }
-  c.cycles = *std::min_element(c.runs.begin(), c.runs.end());
-  d.costs.push_back(finish(c, counted(wrong, checked, "accumulators")));
+  c.rate = *std::max_element(c.runs.begin(), c.runs.end());
+  c.sms = S;
+  c.check = counted(wrong, checked, "accumulators");
+  c.ok = c.check.rfind("exact", 0) == 0;
+  if (!c.ok) std::fprintf(stderr, "%s%s: %s\n", c.stream.c_str(), c.extra.c_str(), c.check.c_str());
+  d.rows.push_back(c);
 }
 
 inline void wgmma_step_run(Device& d, std::string_view fact, const Measure& m) {
@@ -243,7 +249,7 @@ inline void wgmma_step_run(Device& d, std::string_view fact, const Measure& m) {
   }
 }
 
-//: the warpgroup MMA's step, m64nNk16 bf16 into f32 (a `wgmma.step` cost), `n` one of 8, 16, 32, 64; sm_90a's
+//: the warpgroup MMA's step, m64nNk16 bf16 into f32 (a `tensor` row of one warpgroup's chain), `n` one of 8, 16, 32, 64; sm_90a's
 constexpr Measure wgmma_step(int n) {
   return n == 8 || n == 16 || n == 32 || n == 64 ? Measure{&wgmma_step_run, n}
                                                   : throw "wgmma_step: N is one of 8, 16, 32, 64";

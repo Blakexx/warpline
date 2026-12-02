@@ -49,8 +49,9 @@ measure the card they run on, every row checked exactly, built by the consuming 
 a descriptor that maps every fact of the facts list to the primitives that measure it or says why it cannot
 ([the probes](docs/specs/floor/floor.md#the-probes)); a table hand-written from a spec sheet says so (`source`) and is a looser lower
 bound. A card's facts file is written by its recording (`//probes/record:h100`, the H100's at 8 locked SM clocks), its
-rates in their native units (an SM's own a cycle, the device's a nanosecond), a clock-dependent one a list of points (the
-clock each recording ran at, its rate there), and the floor, a function of the SM clock, is tested on the
+rates in their native units (an SM's own a cycle, the device's a nanosecond), one that depends on its situation a list of
+points (the clock each recording ran at and, for the tensor pipe, the warpgroups issuing at once and whether the steps form
+a chain; its rate there), and the floor, a function of the SM clock, is tested on the
 card by its own kernels (`//tests/floor:h100_test`, the device test, and the recorded runs it keeps as test data,
 [the floor's tests](docs/specs/floor/floor.md#the-floors-tests)).
 

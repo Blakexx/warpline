@@ -47,7 +47,6 @@ constexpr Answer kSm80[] = {
     {"tensor", mma_rate()},
     {"issue", issue_rate(Issue::mix), issue_rate(Issue::float_pipe)},
     // the rates' costs
-    {"wgmma.step", not_measurable("sm_80 has no warpgroup MMA (wgmma is sm_90a's)")},
     {"shared.port", shared_port(Port::ld_global_cg), shared_port(Port::cp_async_cg), shared_port(Port::cp_async_ca)},
     {"global.reduce", reduce_rate(Reduce::f32, Lines::own), reduce_rate(Reduce::f32, Lines::spread)},
 };
