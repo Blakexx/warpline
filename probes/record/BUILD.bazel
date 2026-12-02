@@ -5,7 +5,7 @@ this package. Nothing here needs a GPU to build but a card's recording."""
 
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//bazel/private:cuda.bzl", "host_and_device_binary")
-load("//bazel/private:recording.bzl", "probe_recording")
+load("//bazel/private:recording.bzl", "probe_recording", "probe_recording_sample")
 
 #: the hermetic check (`//toolchain:hermetic`) reads the recordings
 package(default_visibility = ["//toolchain:__pkg__"])
@@ -18,6 +18,15 @@ py_binary(
     data = ["//probes:sm80", "//probes:sm90a"],
     main = "record_card.py",
     deps = ["//:facts"],
+)
+
+#: THE RECORDING AS A SAMPLE OF THE RESULTS STORE (`h100.sample` below): the recordings' directories laid out as the store step's sample
+#: directory (`sample.py`, standard library alone)
+py_binary(
+    name = "sample",
+    srcs = ["sample.py"],
+    main = "sample.py",
+    visibility = ["//visibility:public"],
 )
 
 #: THE TABLE A PROBE WRITES, with no card: the sweeps over made-up counts, written by the probes' own writer
@@ -35,7 +44,7 @@ host_and_device_binary(
 py_test(
     name = "test_record_card",
     size = "small",
-    srcs = ["record_card.py", "test_record_card.py"],
+    srcs = ["record_card.py", "sample.py", "test_record_card.py"],
     args = ["$(rootpath :table_test.bin)"],
     data = [":table_test.bin"],
     imports = ["."],
@@ -66,5 +75,17 @@ _H100_MHZ = [900, 1050, 1200, 1350, 1500, 1650, 1800, 1980]
 filegroup(
     name = "h100",
     srcs = [":h100_" + ("0" if mhz < 1000 else "") + str(mhz) for mhz in _H100_MHZ],
+    tags = ["manual"],
+)
+
+#: THE H100's RECORDING AS A SAMPLE OF THE RESULTS STORE, at the label `@warpline//probes/record:h100` (fsla-results' `records/warpline/probes/record/h100/<run>`):
+#: `bazel build //probes/record:h100.sample`, then fsla-devtools' store step over its directory
+#: (`python3 -m fsla_devtools.results.store_step --records <fsla-results>/records .bazel/bin/probes/record/h100.sample`), and the card is
+#: written from the stored sample's `h100_*` (`bazel run //probes/record:card -- --from <records>/warpline/probes/record/h100/<run>/h100_*`),
+#: which cites it. Warpline has no environment of fsla-devtools' to run the store step in itself.
+probe_recording_sample(
+    name = "h100.sample",
+    recording = "h100",
+    recordings = [":h100"],
     tags = ["manual"],
 )

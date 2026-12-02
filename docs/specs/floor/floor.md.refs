@@ -12,7 +12,7 @@
 {"pinned_at": "68506324abfb", "reviewed": true, "sha256": "fd37d6e8de08243a", "target": "docs/specs/floor/floor.md#the-counters"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "e1771257858b5352", "target": "docs/specs/floor/floor.md#the-floors-tests"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "734f98f456f4a577", "target": "docs/specs/floor/floor.md#the-pricing-primitive"}
-{"pinned_at": "f81d36bf2e9b", "reviewed": true, "sha256": "a241fd3b1a2dcc16", "target": "docs/specs/floor/floor.md#the-probes"}
+{"pinned_at": "900861c25323", "reviewed": true, "sha256": "eeb66cc845179d18", "target": "docs/specs/floor/floor.md#the-probes"}
 {"pinned_at": "68506324abfb", "reviewed": true, "sha256": "50b93b0a39c2732b", "target": "docs/specs/floor/floor.md#the-rates-warpline-rates2"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "03c40c88d5ba463e", "target": "docs/specs/floor/floor.md#the-twin-check"}
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "99370f8020de5fc0", "target": "docs/specs/floor/floor.md#the-work-function"}
@@ -26,13 +26,14 @@
 {"pinned_at": "515521dad434", "reviewed": true, "sha256": "", "target": "include/warpline/pricing.hpp"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "probes"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/common"}
-{"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "de2e35436ca2ea85", "target": "probes/common/core.cuh::measure"}
-{"pinned_at": "e6b937de205e", "reviewed": true, "sha256": "ca8acc5e07cbb717", "target": "probes/common/core.cuh::sweep"}
+{"pinned_at": "900861c25323", "reviewed": true, "sha256": "1b6e908764dfcd81", "target": "probes/common/core.cuh::measure"}
+{"pinned_at": "900861c25323", "reviewed": true, "sha256": "f40fe405bbb6da9e", "target": "probes/common/core.cuh::sweep"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/common/declarations.json"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/common/facts.cuh"}
 {"pinned_at": "cf3f38b414f0", "reviewed": true, "sha256": "e21e8c27c539dd46", "target": "probes/common/program.cuh::run"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/common/sm_90a.declarations.json"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/record/record_card.py"}
+{"pinned_at": "900861c25323", "reviewed": true, "sha256": "", "target": "probes/record/sample.py"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/sm80.cu"}
 {"pinned_at": "8d984d54bca3", "reviewed": true, "sha256": "", "target": "probes/sm90a.cu"}
 {"pinned_at": "ffc815e353e9", "reviewed": true, "sha256": "", "target": "tests/floor/fixtures"}

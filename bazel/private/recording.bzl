@@ -7,6 +7,39 @@ are (`probes/record/`, `tests/floor/`)."""
 
 load("@fsla_devtools//bazel:defs.bzl", "DEVICE", "DEVICE_EXEC_GROUPS", "device_backend", "device_routing")
 
+def _probe_recording_sample_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    args = ctx.actions.args()
+    args.add_all(["--label", "@%s//%s:%s" % (ctx.attr.workspace, ctx.label.package, ctx.attr.recording), "--out", out.path])
+    dirs = [f for t in ctx.attr.recordings for f in t[DefaultInfo].files.to_list()]
+    args.add_all(dirs, expand_directories = False)
+    ctx.actions.run(
+        executable = ctx.executable._sample,
+        arguments = [args],
+        inputs = dirs,
+        outputs = [out],
+        mnemonic = "RecordingSample",
+        progress_message = "Laying out %{label}'s recording as a results-store sample",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_probe_recording_sample = rule(
+    implementation = _probe_recording_sample_impl,
+    attrs = {
+        "recordings": attr.label_list(mandatory = True, doc = "the recording's targets, one a locked clock (`probe_recording`'s outputs)"),
+        "recording": attr.string(mandatory = True, doc = "the recording's target name in this package: the label the sample is stored at"),
+        "workspace": attr.string(mandatory = True, doc = "the module's name"),
+        "_sample": attr.label(default = "//probes/record:sample", executable = True, cfg = "exec"),
+    },
+)
+
+def probe_recording_sample(name, recording, recordings, **kwargs):
+    """THE STORE FORM OF A CARD'S RECORDING (`<recording>.sample` by convention): the `recordings`' directories laid out as a
+    sample directory of the results store (`probes/record/sample.py`), stored at the label of `recording`, the target that
+    holds them all (`@warpline//probes/record:h100`), by fsla-devtools' store step:
+    `python3 -m fsla_devtools.results.store_step --records <fsla-results>/records <the sample directory>`."""
+    _probe_recording_sample(name = name, recording = recording, recordings = recordings, workspace = native.module_name(), **kwargs)
+
 def _probe_recording_impl(ctx):
     #: the probe's commit, the checkout's (`--define=probe_commit=...`): `record_card.py` refuses one given empty, and `--from`
     #: holds it to the checkout's

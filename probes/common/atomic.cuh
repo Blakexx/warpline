@@ -4,7 +4,7 @@
 // an op, the lanes of a warp issuing it (1: the warp's first lane alone; 32: every lane at the one address), the counters K,
 // and the SMs contending (a CTA an SM, the first `sms` of the card): the atomic operations (a lane's one) a nanosecond, the
 // contenders together. Two sweeps of the placement: ONE COUNTER (K 1) with 1, 2, 4 ... 64 and all SMs contending, and ALL
-// SMs over K = 2 ... 1024 counters. The work in flight a thread (independent atomics a trip, 2, 4, 8) is swept.
+// SMs over K = 2 ... 1024 counters. The work in flight a thread (independent atomics a trip: 2 to 64, and red's to 128; 32 lanes' 2 to 16) is swept.
 // The exact check: each counter's final value is the operations that landed on it (the host counts them), and a returning
 // atom's old values on one counter are 0 ... n - 1, so the sum of every thread's returns is the sum over the counters of
 // n (n - 1) / 2.
@@ -20,11 +20,14 @@
 namespace probes {
 
 //: the atomics a warp issues (a lane's: LANES x this, counted per warp instruction a lane at most), and the most counters
-constexpr int kAtomicOpsWide = 256, kAtomicOpsNarrow = 2048;
+constexpr int kAtomicOpsWide = 256, kAtomicOpsNarrow = 4096;
 constexpr uint32_t kAtomicMaxCounters = 1024;
 
 //: ATOMIC ADDS: every warp `ops` atomics of 1 at its counters (a counter 32 words apart), TRIP independent ones a trip; the
-//: first lane alone (LANES 1) or all 32 at the one address. RED: red, no value returned; else atom, the old values summed
+//: first lane alone (LANES 1) or all 32 at the one address. RED: red, no value returned; else atom, the old values summed.
+//: A trip's returns are waited for before the next trip's atomics issue (the assembler hoists a sum of the previous trip's
+//: returns above the new atomics, so a split into two halves whose returns lag one another does not overlap them), which is
+//: why TRIP is swept far: a trip's drain is the less of the trip's time the more atomics the trip holds
 template <int RED, int LANES, int TRIP>
 __global__ void __launch_bounds__(kThreads, 1) atomic_add(int iters, uint32_t counters, uint32_t* line, unsigned long long* sums,
                                                           Span* s) {
@@ -68,7 +71,7 @@ void atomic_placement(Device& d, std::string_view fact, int ctas, uint32_t count
   const int ops = LANES == 32 ? kAtomicOpsWide : kAtomicOpsNarrow;
   const std::string op = RED ? "red.global.add.u32" : "atom.global.add.u32";
   const double work = static_cast<double>(ctas) * (kThreads / 32) * ops * LANES;
-  std::optional<Row> row = sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+  const auto each = [&](auto n) -> std::optional<Row> {
     constexpr int T = decltype(n)::value;
     Row r = measure(
         d, ctas, work,
@@ -102,7 +105,14 @@ void atomic_placement(Device& d, std::string_view fact, int ctas, uint32_t count
           return out;
         });
     return r;
-  });
+  };
+  std::optional<Row> row;
+  if constexpr (LANES == 32)
+    row = sweep<2, 4, 8, 16>(each);
+  else if constexpr (RED)
+    row = sweep<2, 4, 8, 16, 32, 64, 128>(each);
+  else
+    row = sweep<2, 4, 8, 16, 32, 64>(each);
   if (row) d.measures.push_back(*row);
 }
 

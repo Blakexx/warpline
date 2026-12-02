@@ -34,11 +34,16 @@ during a light probe beside the probe's reading"):
   a point is taken from it, to `probes/record/clocks/<card>.json`.
 - AGREEMENT KEEPS THE POINTS, DISAGREEMENT FIXES THE PROBE'S CLOCK MEASUREMENT. A count a point is taken from whose probe
   clock disagrees with the card's own refuses the recording (`clock_disagreements`: a point at a clock the card did not run
-  at). A light count not taken, whose probe clock is 0.55 of the card's: the card ran at its lock and the counter
-  undercounts (the probe's clock measurement of a light load is the fault, replaced by a reading that holds there), or the card
-  itself ran at 0.55 (a real slowdown, the count a point at its true clock). The recording's evidence says which.
+  at). A light count not taken, whose probe clock was 0.55 of the card's: the card ran at its lock and the counter
+  undercounted (settled above).
 
-Open until that recording: the H100's next recording (folded into the pending one).
+SETTLED (the 2026-12-02 recordings, T252's `record_card --report`; T300): at every one of the 8 locks the `mma.sync` count of 2
+accumulators read 0.56 to 0.58 of NVML's clock while NVML read the lock (0.9 at 900, 1.5 at 1500): THE CARD RAN AT ITS LOCK AND THE
+CYCLE COUNTER UNDERCOUNTED. The probe's clock measurement of a light load is the fault: `settle_clock` (`probes/common/core.cuh`)
+takes a launch's clock from NVML where the counter's mean reads below `kUndercount` (0.8) of it, its rate a cycle the work a
+nanosecond over NVML's clock (the work a nanosecond was always sound), and writes the counter's own reading beside it
+(`counter_ghz`). A heavy launch under a power cap reads within a few percent of NVML (the 1980 MHz lock's m64n64k16 counts, 0.95
+and 1.06) and keeps its own. Where NVML is absent the counter's reading stands.
 
 ## Why
 

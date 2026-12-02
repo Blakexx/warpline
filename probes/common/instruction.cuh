@@ -12,7 +12,7 @@
 
 namespace probes {
 
-//: a tensor trip: ACC independent m16n8k16 MMAs a warp, ACC swept over 2, 4, 8, 16 and 24 (24 the most 16 warps' 128 registers hold: 28 fits, 32 spills; a trip's loop
+//: a tensor trip: ACC independent m16n8k16 MMAs a warp, ACC swept over 2, 4, 8, 16 and 24 (24 the most 16 warps' 128 registers hold: 28 fits, 32 spills; a warpgroup's CTA, 128 threads of up to 255 registers, to 32, 48 and 60, 62 spills; a trip's loop
 //: instructions cost the pipe less the more MMAs it holds), every warp's MMAs 2^20 in all (a trip of 24 the 2^20 floored)
 constexpr int kMmaAll = 1 << 20;
 //: an issue trip: CHAINS chains a pipe a thread, 8 rounds: 16 x CHAINS warp instructions (8 x CHAINS FFMA and as many
@@ -31,8 +31,8 @@ struct Fragments {
 
 //: TENSOR: ACC independent m16n8k16 f16 MMAs into f32 a trip a warp; A all 1.0, B all 2^-8, so each MMA adds 16 x 2^-8 = 1/16
 //: to every accumulator, exactly. The trip is its MMAs and the loop's own instructions (`Fragments`)
-template <int ACC>
-__global__ void __launch_bounds__(kThreads, 1) mma_loop(int iters, const Fragments* fragments, float* out, Span* s) {
+template <int ACC, int BOUND = kThreads>
+__global__ void __launch_bounds__(BOUND, 1) mma_loop(int iters, const Fragments* fragments, float* out, Span* s) {
   const Fragments f = *fragments;
   float c[ACC][4] = {};
   span_begin(s);
@@ -111,7 +111,7 @@ constexpr Fragments kOnes{{0x3C003C00u, 0x3C003C00u, 0x3C003C00u, 0x3C003C00u}, 
 
 //: TENSOR: m16n8k16, f16 in, f32 accumulated, at `W` warpgroups' warps a CTA (4W warps), ACC accumulators a warp: the
 //: timed launch of `mma_loop<ACC>`, its rate an MMA warp instruction a cycle an SM, its row the situation's
-template <int ACC>
+template <int ACC, int BOUND = kThreads>
 std::optional<Row> mma_situated(Device& d, std::string_view fact, const Fragments* ones, int W) {
   const int S = d.sms, threads = W * 128;
   constexpr int iters = kMmaAll / ACC;
@@ -125,7 +125,7 @@ std::optional<Row> mma_situated(Device& d, std::string_view fact, const Fragment
                              : std::to_string(ACC) + " independent accumulators a warp") +
                       ", " + std::to_string(threads / 32) + " warps a CTA, the fragments read once, before the loop",
                   ""},
-                 [&] { mma_loop<ACC><<<S, threads>>>(iters, ones, d.outf, d.spans); },
+                 [&] { mma_loop<ACC, BOUND><<<S, threads>>>(iters, ones, d.outf, d.spans); },
                  [&] {
                    std::vector<float> got(S * kThreads * ACC * 4);
                    CK(cudaMemcpy(got.data(), d.outf, got.size() * 4, cudaMemcpyDeviceToHost));
@@ -148,7 +148,12 @@ inline void mma_rate_run(Device& d, std::string_view fact, const Measure&) {
     CK(cudaMemcpy(ones, &kOnes, sizeof(Fragments), cudaMemcpyHostToDevice));
   }
   for (int W = 1; W <= 4; ++W) {
-    std::optional<Row> row = sweep<2, 4, 8, 16, 24>([&](auto n) { return mma_situated<decltype(n)::value>(d, fact, ones, W); });
+    //: ONE WARPGROUP (4 warps a CTA) compiles for 128 threads, so each thread holds up to 255 registers, not the 512's 128: its
+    //: sweep runs on to the registers' limit (`kMmaWide`), where the loop's own instructions are the least of a trip
+    std::optional<Row> row =
+        W == 1 ? sweep_to_limit<2, 4, 8, 16, 24, 32, 48, 60>(
+                     [&](auto n) { return mma_situated<decltype(n)::value, kWarpgroup>(d, fact, ones, W); })
+               : sweep<2, 4, 8, 16, 24>([&](auto n) { return mma_situated<decltype(n)::value>(d, fact, ones, W); });
     if (row) d.rows.push_back(*row);
     row = chained([&](auto n) { return mma_situated<decltype(n)::value>(d, fact, ones, W); });
     if (row) d.rows.push_back(*row);

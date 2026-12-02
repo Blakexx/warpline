@@ -108,7 +108,10 @@ descriptor's program, `probes/sm90a.cu`) and the form a card's `rates` takes, an
 rows, a row a STREAM. FACTS ARE IN THEIR NATIVE UNITS, RECONCILED AT THE CLOCK: a table states no clock of its own (a
 point states the clock it was measured at), and each rate is in its stream's SCOPE's unit: `sm` (shared memory, the tensor pipe, the issue: an SM's own, its work a cycle an SM) or
 `device` (HBM and the L2: every SM's at once, its work a nanosecond, the row's SMs together); the floor reconciles them at the SM
-clock it is asked at, a run's own. The streams are the schema's (the streams of `schema.json`'s rates), each with the
+clock it is asked at, a run's own. THE TENSOR ROWS' UNIT IS MMA WARP INSTRUCTIONS a cycle an SM, never a warpgroup's: a
+warpgroup MMA's step is 4 of them (one of each of its warps), so the m64n64k16 row's 0.125 a cycle is a step (65536 FMA) every 32
+cycles, 2048 FMA a cycle an SM, the H100's dense bf16 peak (a count of warpgroup instructions, 0.03125, would be the same fact; the
+row's 0.125 read as one is 4x the peak), and a usage of `s` steps is `4 s` of the unit (`tests/pricing/test_pricing.py` holds it). The streams are the schema's (the streams of `schema.json`'s rates), each with the
 quantities of work it covers and its scope. A FACT THAT DEPENDS ON ITS SITUATION IS A LIST OF POINTS
 ([the floor's points by situation](../floor/floor.md#points-by-situation)): a row holds `points`, each a `rate` in its
 SITUATION: the SM clock its launches actually ran at (`clock_ghz`, which a card under load may hold below its lock; absent

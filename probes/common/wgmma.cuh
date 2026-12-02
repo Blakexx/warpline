@@ -1,7 +1,7 @@
 // probes/common/wgmma.cuh -- THE WARPGROUP MMA, sm_90a's (docs/specs/floor/floor.md#the-probes). `wgmma_rate(N)`: m64nNk16 bf16 into
 // f32, in each SITUATION (docs/specs/floor/floor.md#points-by-situation): the OPERAND SOURCE (A from a shared tile, or from
-// registers: `a_registers`, B a shared tile either way), 1 to 4 warpgroups a CTA issuing at once, each its steps INDEPENDENT (alternately into 2 accumulators, a loop of commit groups of STEPS steps,
-// STEPS swept: `chain` false) or a dependent CHAIN (into one accumulator, a group of 8 steps less a group of 4, over 4, the
+// registers: `a_registers`, B a shared tile either way), 1 to 4 warpgroups a CTA issuing at once, each its steps INDEPENDENT (alternately into 2 accumulators, a loop of commit groups of STEPS steps, each group's wait the one before it
+// (`wgmma.wait_group 1`: the pipe is not drained each trip), STEPS swept: `chain` false) or a dependent CHAIN (into one accumulator, a group of 8 steps less a group of 4, over 4, the
 // group's round trip apart: `chain` true); a `tensor` row each, its rate a step's 4 warp instructions a cycle an SM.
 // GUARDED: the kernels' bodies compile on sm_90a alone (the image of another architecture is an empty kernel), and a
 // primitive run on a card of another compute capability than 9.0 refuses.
@@ -16,7 +16,7 @@ namespace probes {
 //: a warpgroup MMA trip: STEPS m64nNk16 steps a warpgroup in one commit group (a warp instruction each of its 4 warps),
 //: STEPS swept over 2, 4 and 8, a warpgroup's steps 2^18 in all; a warpgroup's threads; the tiles of A (64 x 16, its bytes)
 //: and of B (16 x 64 at most), bf16, K-major, no swizzle (core matrices 128 bytes apart along K, 256 along M or N)
-constexpr int kWgmmaAll = 1 << 18, kWarpgroup = 128, kWgmmaA = 2048, kWgmmaB = 2048;
+constexpr int kWgmmaAll = 1 << 18, kWgmmaA = 2048, kWgmmaB = 2048;
 
 //: a GMMA operand descriptor of a shared tile, no swizzle: its address, its leading and its stride byte offsets (16-byte units)
 __device__ __forceinline__ uint64_t wgmma_desc(uint32_t at, uint32_t lead, uint32_t stride) {
@@ -33,6 +33,22 @@ __device__ __forceinline__ void wgmma_fence() {
 __device__ __forceinline__ void wgmma_commit_wait() {
 #if defined(__CUDA_ARCH_FEAT_SM90_ALL)
   asm volatile("wgmma.commit_group.sync.aligned;\nwgmma.wait_group.sync.aligned 0;" ::: "memory");
+#endif
+}
+
+//: commit the warpgroup's MMAs as a group and wait until at most the one group before it is in flight: the next trip's steps
+//: issue behind it, so the tensor pipe is never drained between trips (a wait for none drains it, ~60 cycles a trip, which a
+//: warpgroup alone keeps in its rate: 4S / (32S + 64) for S steps an m64n64k16 group; docs/specs/floor/floor.md#the-probes)
+__device__ __forceinline__ void wgmma_commit_pipelined() {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("wgmma.commit_group.sync.aligned;\nwgmma.wait_group.sync.aligned 1;" ::: "memory");
+#endif
+}
+
+//: wait until no MMA is in flight (the last group a pipelined loop left)
+__device__ __forceinline__ void wgmma_wait_all() {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("wgmma.wait_group.sync.aligned 0;" ::: "memory");
 #endif
 }
 
@@ -195,7 +211,7 @@ __device__ __forceinline__ void fill_bf16(uint16_t* tile, int count, uint16_t v)
 constexpr uint16_t kBf16One = 0x3F80;  // 1.0
 
 //: TENSOR, INDEPENDENT STEPS: each warpgroup of the CTA a trip of STEPS m64nNk16 steps alternately into 2 accumulators, one
-//: commit group waited for, both operands shared tiles of 1.0 (A 64 x 16 at 0, B 16 x N after it): each step adds 16 to
+//: commit group, the group before it waited for (`wgmma_commit_pipelined`, the last after the loop), both operands shared tiles of 1.0 (A 64 x 16 at 0, B 16 x N after it): each step adds 16 to
 //: every accumulator, exactly
 template <int N, int STEPS>
 __global__ void __launch_bounds__(kThreads, 1) wgmma_rate(int iters, float* out, Span* s) {
@@ -211,8 +227,9 @@ __global__ void __launch_bounds__(kThreads, 1) wgmma_rate(int iters, float* out,
     wgmma_fence();
 #pragma unroll
     for (int m = 0; m < STEPS; ++m) wgmma_ss<N>(c[m & 1], a, b);
-    wgmma_commit_wait();
+    wgmma_commit_pipelined();
   }
+  wgmma_wait_all();
 #pragma unroll
   for (int k = 0; k < 2; ++k)
 #pragma unroll
@@ -288,8 +305,9 @@ __global__ void __launch_bounds__(kThreads, 1) wgmma_rate_ra(int iters, float* o
     wgmma_fence();
 #pragma unroll
     for (int m = 0; m < STEPS; ++m) wgmma_rs<N>(c[m & 1], a[m], b);
-    wgmma_commit_wait();
+    wgmma_commit_pipelined();
   }
+  wgmma_wait_all();
 #pragma unroll
   for (int k = 0; k < 2; ++k)
 #pragma unroll
@@ -348,8 +366,9 @@ __global__ void __launch_bounds__(kThreads, 1) wgmma_rate_u8(int iters, int* out
     wgmma_fence();
 #pragma unroll
     for (int m = 0; m < STEPS; ++m) wgmma_u8(c[m & 1], a, b);
-    wgmma_commit_wait();
+    wgmma_commit_pipelined();
   }
+  wgmma_wait_all();
 #pragma unroll
   for (int k = 0; k < 2; ++k)
 #pragma unroll

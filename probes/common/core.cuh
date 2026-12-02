@@ -41,11 +41,19 @@
 namespace probes {
 
 constexpr int kThreads = 512, kRepeats = 5;
-//: THE FLOATS A THREAD WRITES at most: the tensor loop's 24 accumulators of 4 (`mma_loop<24>`)
-constexpr int kOutFloats = 96;
+//: a warpgroup's threads
+constexpr int kWarpgroup = 128;
+//: THE FLOATS A THREAD WRITES at most: the tensor loop's 60 accumulators of 4 (`mma_loop<60, 128>`, a warpgroup's CTA)
+constexpr int kOutFloats = 240;
 //: THE PLATEAU: a sweep's largest count of the work in flight gained no more than this over the count before it (its worst
 //: run over the other's best run)
 constexpr double kPlateau = 0.01;
+//: THE LIGHT LOAD'S CLOCK: a launch whose cycle counter reads below this fraction of the card's own reported SM clock (NVML's,
+//: sampled while it ran) is one the counter undercounts (the H100's `mma.sync` at 2 accumulators read 0.56 of the clock it ran
+//: at, at every lock, the same launches' work a nanosecond sound), and its clock is the card's: its rate a cycle the work a
+//: nanosecond over NVML's clock (docs/specs/probes/clocks.md#light-load). A heavy launch under a power cap reads within a few
+//: percent of the card's, and keeps its own reading
+constexpr double kUndercount = 0.8;
 //: the tables: 1 GiB each (2^26 units of 16 bytes)
 constexpr uint64_t kUnits = 1ull << 26;
 
@@ -111,6 +119,8 @@ struct Point {
   std::vector<double> runs;
   int sms = 0;
   double nvml_mhz = 0;
+  //: the cycle counter's own clock (GHz) where it undercounted and the count's `clock` is the card's (`settle_clock`); 0: not
+  double counter_ghz = 0;
 };
 
 //: whether a stream is the DEVICE's (HBM's and the L2's, the facts' schema's scopes): its
@@ -128,14 +138,19 @@ struct Row {
   //: the card's own reported SM clock (NVML's, the mean of its readings, MHz) while the timed launches ran, beside the probe's
   //: `clock` (docs/specs/probes/clocks.md#light-load); 0 where NVML gave none
   double nvml_mhz = 0;
+  //: the cycle counter's own reading of the clock (GHz) where it undercounted and `clock` is the card's (`settle_clock`); 0: not
+  double counter_ghz = 0;
   std::vector<double> runs;
   bool ok = false;
   int in_flight = 0;
   bool plateau = false;
+  //: the resource whose limit the sweep's largest count is (`sweep_to_limit`), where the sweep was still rising there
+  std::string limit;
   std::vector<Point> sweep;
   double clock_of() const { return clock; }
   int sms_of() const { return sms; }
   double nvml_of() const { return nvml_mhz; }
+  double counter_of() const { return counter_ghz; }
 };
 
 //: a cost: one operation's cycles, the least of kRepeats measurements (what the operation takes at least), every one's
@@ -147,11 +162,13 @@ struct Cost {
   bool ok = false;
   int in_flight = 0;
   bool plateau = false;
+  std::string limit;
   std::vector<Point> sweep;
   //: a cost's cycles are its SM's own: no clock is written beside it
   double clock_of() const { return 0; }
   int sms_of() const { return 0; }
   double nvml_of() const { return 0; }
+  double counter_of() const { return 0; }
 };
 
 //: a fact the card states of itself (a runtime attribute): its value and what read it
@@ -201,6 +218,23 @@ inline NvmlClock& nvml_clock() {
 //: THE TIMED LAUNCH: kRepeats launches after a warm-up: the best rate in the stream's canonical unit (a device's stream's
 //: work a nanosecond, the launch's CTAs at once: its rate a cycle an SM x its clock x its CTAs), every run's, the clock of
 //: the best; `check()` after the last
+//: THE CLOCK OF A LAUNCH'S RUNS, settled against the card's own: `per_cycle[i]` and `clocks[i]` (GHz) are run i's rate a cycle
+//: and the clock its cycle counter read; `card_mhz` NVML's mean clock while they ran (0: none). Where the counter's mean is
+//: below `kUndercount` of the card's it undercounted: each run's rate a cycle is its work a nanosecond over the card's clock
+//: (the rate a cycle x the counter's clock, over the card's) and the clock the card's. Returns the clock written beside the
+//: row, and the counter's own (0 where it is the clock written); `per_cycle` is rewritten
+inline std::pair<double, double> settle_clock(std::vector<double>& per_cycle, const std::vector<double>& clocks, double card_mhz) {
+  double mean = 0;
+  for (double c : clocks) mean += c / static_cast<double>(clocks.size());
+  const double card = card_mhz / 1000.0;
+  if (card <= 0 || mean >= kUndercount * card) return {mean, 0.0};
+  for (size_t i = 0; i < per_cycle.size(); ++i) per_cycle[i] *= clocks[i] / card;
+  return {card, mean};
+}
+
+//: THE TIMED LAUNCH: kRepeats launches after a warm-up: the best rate in the stream's canonical unit (a device's stream's
+//: work a nanosecond, the launch's CTAs at once: its rate a cycle an SM x its clock x its CTAs), every run's, the clock of
+//: the best (`settle_clock`: the card's where the cycle counter undercounted); `check()` after the last
 template <class Launch, class Check>
 Row measure(const Device& d, int ctas, double work, Row row, Launch launch, Check check) {
   const bool device = device_scope(row.stream);
@@ -208,19 +242,28 @@ Row measure(const Device& d, int ctas, double work, Row row, Launch launch, Chec
   CK(cudaDeviceSynchronize());
   NvmlClock& card = nvml_clock();
   card.start();
+  std::vector<double> per_cycle, clocks;
   for (int i = 0; i < kRepeats; ++i) {
     launch();
     CK(cudaDeviceSynchronize());
     CK(cudaGetLastError());
-    auto [per_cycle, clock] = rate_of(d, ctas, work);
-    const double rate = device ? per_cycle * clock * ctas : per_cycle;
+    auto [rate, clock] = rate_of(d, ctas, work);
+    per_cycle.push_back(rate);
+    clocks.push_back(clock);
+  }
+  row.nvml_mhz = card.stop();
+  //: a device's stream's rate is the work a nanosecond, which the clock cancels out of; an SM's own is settled
+  const std::vector<double> raw = per_cycle;
+  const auto [clock, counter] = settle_clock(per_cycle, clocks, row.nvml_mhz);
+  row.counter_ghz = counter;
+  for (int i = 0; i < kRepeats; ++i) {
+    const double rate = device ? raw[i] * clocks[i] * ctas : per_cycle[i];
     row.runs.push_back(rate);
     if (rate > row.rate) {
       row.rate = rate;
-      row.clock = clock;
+      row.clock = counter > 0 ? clock : clocks[i];
     }
   }
-  row.nvml_mhz = card.stop();
   row.sms = ctas;
   row.check = check();
   row.ok = row.check.rfind("exact", 0) == 0;
@@ -256,10 +299,10 @@ void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool h
   const auto score = [&](const R& r) { return (r.*value) * (in_time ? r.clock_of() : 1.0); };
   for (const auto& r : each) {
     if (!r) continue;
-    points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs, r->sms_of(), r->nvml_of()});
+    points.push_back({r->in_flight, (*r).*value, r->clock_of(), r->runs, r->sms_of(), r->nvml_of(), r->counter_of()});
     std::vector<double> runs;
     for (double x : r->runs) runs.push_back(x * (in_time ? r->clock_of() : 1.0));
-    timed.push_back({r->in_flight, score(*r), r->clock_of(), runs, r->sms_of(), r->nvml_of()});
+    timed.push_back({r->in_flight, score(*r), r->clock_of(), runs, r->sms_of(), r->nvml_of(), r->counter_of()});
     if (!r->ok && !failed) failed = &*r;
     if (!best || (higher ? score(*r) > score(*best) : score(*r) < score(*best))) best = &*r;
   }
@@ -278,8 +321,8 @@ void swept(R& out, std::vector<std::optional<R>>& each, double R::*value, bool h
 //: the most work in time (`swept`'s IN TIME: an SM's own stream's rate a cycle x its launch's clock),
 //: every N's beside it (`sweep`), and whether it reached its plateau. A row that did not is written, said, and refused by a
 //: card's recording
-template <int... Counts, class Each>
-std::optional<Row> sweep(Each each) {
+template <const char* LIMIT, int... Counts, class Each>
+std::optional<Row> sweep_with(Each each) {
   std::vector<std::optional<Row>> rows;
   (rows.push_back([&] {
      std::optional<Row> r = each(std::integral_constant<int, Counts>{});
@@ -293,10 +336,28 @@ std::optional<Row> sweep(Each each) {
   });
   swept(out, rows, &Row::rate, true, own);
   if (out.sweep.empty()) return std::nullopt;
+  if (!out.plateau && LIMIT != nullptr && out.in_flight == out.sweep.back().in_flight) {
+    out.limit = LIMIT;
+    return out;
+  }
   if (!out.plateau)
     std::fprintf(stderr, "%s%s: the sweep of the work in flight did not reach its plateau (best at %d of the largest %d)\n",
                  out.stream.c_str(), out.extra.c_str(), out.in_flight, out.sweep.back().in_flight);
   return out;
+}
+
+template <int... Counts, class Each>
+std::optional<Row> sweep(Each each) {
+  return sweep_with<nullptr, Counts...>(each);
+}
+
+//: THE SWEEP TO A RESOURCE'S LIMIT: as `sweep`, the largest count the most the resource holds (a warpgroup's registers: no
+//: larger count compiles without spilling): a row still rising there is at its LIMIT (`limit`, written beside it), valid:
+//: the most a kernel that keeps that many in flight does, which a larger count of the work in flight cannot raise
+inline constexpr char kRegisters[] = "registers";
+template <int... Counts, class Each>
+std::optional<Row> sweep_to_limit(Each each) {
+  return sweep_with<kRegisters, Counts...>(each);
 }
 
 //: A CHAIN'S ROW: `each(std::integral_constant<int, 1>{})` the timed launch of a primitive whose steps form one dependent
@@ -307,7 +368,7 @@ std::optional<Row> chained(Each each) {
   std::optional<Row> r = each(std::integral_constant<int, 1>{});
   if (!r) return std::nullopt;
   r->in_flight = 1;
-  r->sweep = {Point{1, r->rate, r->clock, r->runs, r->sms, r->nvml_mhz}};
+  r->sweep = {Point{1, r->rate, r->clock, r->runs, r->sms, r->nvml_mhz, r->counter_ghz}};
   r->plateau = true;
   return r;
 }

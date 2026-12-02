@@ -8,6 +8,7 @@
 // COMMIT is the probe's: the warpline commit this program was built from (a consumer's pin of warpline), written as the
 // table's `source` with the card's name (`{"kind": "measured", "card": ..., "probe": COMMIT}`, docs/specs/floor/floor.md#the-rates).
 #pragma once
+#include <cstring>
 #include <string>
 #include <string_view>
 
@@ -56,8 +57,10 @@ std::string sweep_text(const R& r, const char* value, bool device = false) {
   if (r.sweep.empty()) return "";
   std::string points;
   for (const Point& p : r.sweep) {
-    char head[260], nvml[64] = "";
+    char head[300], nvml[110] = "";
     if (p.nvml_mhz > 0) std::snprintf(nvml, sizeof nvml, ", \"nvml_sm_ghz\": %.4f", p.nvml_mhz / 1000.0);
+    //: where the cycle counter undercounted, the clock written is the card's and the counter's own reading is kept beside it
+    if (p.counter_ghz > 0) std::snprintf(nvml + std::strlen(nvml), sizeof nvml - std::strlen(nvml), ", \"counter_ghz\": %.4f", p.counter_ghz);
     if (p.clock > 0)
       std::snprintf(head, sizeof head, "{\"in_flight\": %d, \"%s\": %.6g, \"clock_ghz\": %.4f%s, \"per_cycle\": %.6g",
                     p.in_flight, value, p.value, p.clock, nvml, device ? p.value / (p.clock * p.sms) : p.value);
@@ -66,14 +69,14 @@ std::string sweep_text(const R& r, const char* value, bool device = false) {
     points += (points.empty() ? "" : ",\n    ") + std::string(head) + ", \"runs\": [" + runs_text(p.runs) + "]}";
   }
   return "\n   \"in_flight\": " + std::to_string(r.in_flight) + ", \"plateau\": " + (r.plateau ? "true" : "false") +
-         ", \"sweep\": [" + points + "],";
+         (r.limit.empty() ? "" : ", \"limit\": " + json_text(r.limit)) + ", \"sweep\": [" + points + "],";
 }
 
 //: WHETHER A RESULT IS VALID, as the recording says it (`"valid"`): its exact check held and, where it was swept, its sweep
-//: reached its plateau; else `"invalid"` says which. A card's writer rejects an invalid one (docs/specs/floor/floor.md#the-probes)
+//: reached its plateau or its resource's limit (`limit`); else `"invalid"` says which. A card's writer rejects an invalid one (docs/specs/floor/floor.md#the-probes)
 template <class R>
 std::string valid_text(const R& r) {
-  const bool plateau = r.sweep.empty() || r.plateau;
+  const bool plateau = r.sweep.empty() || r.plateau || !r.limit.empty();
   if (r.ok && plateau) return " \"valid\": true,";
   return std::string(" \"valid\": false, \"invalid\": ") +
          json_text(r.ok ? std::string("the sweep of the work in flight reached no plateau") : "its check failed: " + r.check) + ",";
