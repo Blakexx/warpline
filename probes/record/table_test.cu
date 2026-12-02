@@ -7,6 +7,8 @@
 //   issue                        2, 4, 8, 8 above 4 by less than 4's runs reach: a plateau
 //   shared.read                  1, 2, 3, 6, the check of 3 failed: written invalid (the table's status 1)
 //   global.reduce v2 spread      4, 8, 16, still falling at 16: no plateau
+//   shared.write                 2, 4, 8 to a register limit, still rising at 8: no plateau, written at its limit (valid)
+//   issue.float                  2, 4, 8; the count of 2 read by a cycle counter at 0.56 of the card's clock: its clock the card's, the counter's beside it
 //   measures: hbm.scatter 16 B at grain 32, 4, 8, 16, best at 4 (a plateau); l2.atomic atom 32 lanes, 1 counter, 66 SMs, 2, 4, 8, best at 4 (a plateau)
 //
 //   table_test.bin OUT.json
@@ -25,6 +27,19 @@ Row row(std::string stream, std::string extra, double rate, double spread, bool 
   r.nvml_mhz = 1900;
   r.sms = 132;
   r.ok = ok;
+  return r;
+}
+
+//: a count whose cycle counter undercounted (a light load): `raw` its rate a cycle at the counter's clock `counter` (GHz), the card
+//: reporting 1.9; settled as `measure` settles it
+Row light(std::string stream, double raw, double counter) {
+  Row r = row(std::move(stream), "", raw, 0.001);
+  std::vector<double> per_cycle{raw * 0.999, raw}, clocks{counter, counter};
+  const auto [clock, own] = settle_clock(per_cycle, clocks, 1900);
+  r.runs = per_cycle;
+  r.rate = per_cycle[1];
+  r.clock = clock;
+  r.counter_ghz = own;
   return r;
 }
 
@@ -74,6 +89,13 @@ int main(int argc, char** argv) {
     Row r = row("l2.atomic", ", \"op\": \"atom.global.add.u32\", \"lanes\": 32, \"counters\": 1", rate(n, 1.5, 1.6, 1.6), 0.002);
     r.sms = 66;
     return r;
+  }));
+  d.rows.push_back(*sweep_to_limit<2, 4, 8>([&](auto n) -> std::optional<Row> {
+    return row("shared.write", "", rate(n, 0.3, 0.5, 0.7), 0.001);
+  }));
+  d.rows.push_back(*sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
+    if (decltype(n)::value == 2) return light("issue.float", 0.84, 1.9 * 0.56);
+    return row("issue.float", "", 0.47, 0.001);
   }));
   d.facts.push_back({"sm_count", "made up", 132});
   return write_table(argv[1], d, "0123456789abcdef", "probes/record/table_test.cu");

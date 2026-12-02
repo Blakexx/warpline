@@ -150,7 +150,8 @@ def clock_evidence(tables: list[dict]) -> list[dict]:
     """THE CARD'S OWN SM CLOCK BESIDE THE PROBE'S (docs/specs/probes/clocks.md#light-load): each recording's every sweep count that
     carries both clocks (`clock_ghz`, the probe's, and `nvml_sm_ghz`, NVML's sampled while its launches ran), the row, its
     situation and lock, the two clocks, their ratio and whether they `agree` within `CLOCK_TOLERANCE`; `taken` marks the count
-    a row's point reads (`_in_time`). A recording of a probe before this reading has none."""
+    a row's point reads (`_in_time`). A count the cycle counter undercounted (`counter_ghz`: the probe settled its clock to the
+    card's, `settle_clock`) agrees, the counter's own reading beside it. A recording of a probe before this reading has none."""
     out = []
     for t in sorted(tables, key=lambda t: t.get("locked_mhz") or 0):
         for r in t.get("rows", []):
@@ -163,6 +164,7 @@ def clock_evidence(tables: list[dict]) -> list[dict]:
                 out.append({"locked_mhz": t.get("locked_mhz"), "stream": r["stream"],
                             **{k: r[k] for k in ("footprint", "shape", "dtype") if k in r}, **_where(r),
                             "in_flight": p.get("in_flight"), "probe_ghz": p["clock_ghz"], "nvml_ghz": p["nvml_sm_ghz"],
+                            **({"counter_ghz": p["counter_ghz"]} if "counter_ghz" in p else {}),
                             "ratio": round(ratio, 4), "agree": abs(ratio - 1) <= CLOCK_TOLERANCE,
                             "taken": p is taken or p == taken})
     return out
@@ -177,7 +179,29 @@ def clock_disagreements(evidence: list[dict]) -> list[str]:
             for e in evidence if e["taken"] and not e["agree"]]
 
 
-def merged(tables: list[dict]) -> dict:
+def recording_cited(recorded: list[Path]) -> str | None:
+    """THE RECORDING A CARD IS BUILT FROM, as the results store holds it: where `recorded` (`--from`'s directories) are the parts of
+    a stored sample (`<records>/<workspace>/<package>/<target>/<run>/h100_*`, its file `<run>.json` beside the folder), its label
+    and run and the path a citation of the data takes (`data:records/...`); None where they are a loose directory (a recording
+    not stored, which a card must not claim to be one)."""
+    folders = {r.resolve().parent for r in recorded}
+    if len(folders) != 1:
+        return None
+    folder = folders.pop()
+    sample = folder.parent / f"{folder.name}.json"
+    if not sample.is_file():
+        return None
+    doc = json.loads(sample.read_text())
+    if doc.get("run") != folder.name or "label" not in doc:
+        return None
+    parts = folder.parts
+    if "records" not in parts:
+        return None
+    root = len(parts) - 1 - parts[::-1].index("records")
+    return f"{doc['label']} sample {doc['run']} ({'data:' + '/'.join(parts[root:])})"
+
+
+def merged(tables: list[dict], recording: str | None = None) -> dict:
     """THE CLOCK'S POINTS: recordings at several locked SM clocks as one table of facts (`KEEP`), each row the list of its
     points, one a recording and a situation (`SITUATION`: a probe writes a row a situation, the card one row a stream and
     key): the SM clock its taken launch ran at and its rate there (its native unit), and its situation, nothing else; a
@@ -234,7 +258,8 @@ def merged(tables: list[dict]) -> dict:
     base["about"] = (f"{home.get('about', '').split(':')[0]} at {home.get('source', {}).get('probe', '?')[:12]}, recorded at {len(tables)} locked SM "
                      f"clocks ({', '.join(map(str, locks))} MHz): a row a list of points (each its situation: the SM clock "
                      f"its launch ran at, where it moves with it, and the stream's situation keys; and its rate there), "
-                     f"the costs the {home['locked_mhz']} MHz recording's")
+                     f"the costs the {home['locked_mhz']} MHz recording's"
+                     + (f"; built from the recording {recording}" if recording else ""))
     return base
 
 
@@ -388,7 +413,7 @@ def written_from(recorded: list[Path], checkout: Path, old: bool = False) -> int
             raise SystemExit(f"record_card: {path}: the recording states invalid: {'; '.join(bad)}: record it again "
                              f"(a failed check is a probe's bug; a sweep with no plateau needs a wider one, probes/common/)")
         tables.append(table)
-    table = merged(tables)
+    table = merged(tables, recording_cited(recorded))
     evidence = clock_evidence(tables)
     off = clock_disagreements(evidence)
     if off:

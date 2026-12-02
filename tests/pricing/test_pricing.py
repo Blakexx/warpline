@@ -142,6 +142,18 @@ class GeneratedHeader(unittest.TestCase):
             self.assertEqual(got.binding.label, "hbm.read")
             self.assertEqual(got.own[2].label, "tensor m64n8k16 bf16.f32")
 
+    def test_a_warpgroup_mma_step_is_four_warp_instructions_and_prices_the_hardwares_dense_peak(self):
+        """THE TENSOR ROWS' UNIT (T300): a tensor row's rate is MMA WARP instructions a cycle an SM, a warpgroup MMA's step 4 of them
+        (one of each of its warps). The shipped row's 0.125 a cycle is so 0.03125 warpgroup instructions, a step of m64n64k16
+        (65536 FMA) every 32 cycles: 2048 FMA a cycle an SM, the H100's dense bf16 peak (989 TFLOP/s over 132 SMs at 1.83 GHz),
+        not 4x it; and a usage of a step is priced at 4 of the unit (`pricing.hpp`'s example: `steps * 4`)."""
+        steps, fma = 1e6, 64 * 64 * 16
+        got = pricing.price(H100.rates, [pricing.Usage("tensor", 4 * steps, ("m64n64k16", "bf16.f32"),
+                                                       (("chain", False), ("warpgroups", 4)))], 132, 1, 1.5)
+        self.assertAlmostEqual(got.cycles / steps, 32.0, delta=0.01)
+        self.assertAlmostEqual(steps * fma / got.cycles, 2048.0, delta=1.0)
+        self.assertAlmostEqual(2048 * 2 * 132 * 1.83e9 / 1e12, 989.4, delta=0.5)
+
     def test_its_facts_are_the_cards(self):
         text = pricing.header(H100, "h100-80gb-hbm3.json")
         self.assertIn("namespace warpline::cards::h100_80gb_hbm3 {", text)

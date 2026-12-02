@@ -81,6 +81,8 @@ hermetic_test(
         "//probes:sm90a_check",
         "//probes/record:card",
         "//probes/record:h100",
+        "//probes/record:h100.sample",
+        "//probes/record:sample",
         "//tests/floor:floor_kernels",
         "//tests/floor:h100_recording",
         "//tests/floor:h100_test",

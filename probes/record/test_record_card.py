@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 import record_card
+import sample
 from warpline import facts, pricing
 
 WRITER = Path(sys.argv[1])
@@ -43,7 +44,8 @@ class Written(unittest.TestCase):
         self.assertTrue(all("clock_ghz" not in r for r in self.table["rows"]) and "clock_ghz" not in self.table)
         rates = facts.rates_from(self.table)
         self.assertEqual([r.label for r in rates.rows],
-                         ["hbm.read", "l2.shared@131072", "tensor m16n8k16 f16.f32", "issue", "shared.read"])
+                         ["hbm.read", "l2.shared@131072", "tensor m16n8k16 f16.f32", "issue", "shared.read",
+                          "shared.write", "issue.float"])
         self.assertEqual(rates.row("hbm.read").rate, 12.0)
         self.assertEqual(rates.cost("global.reduce", "red.global.add.v2.f32", "spread").cycles, 11.5)
 
@@ -63,6 +65,25 @@ class Written(unittest.TestCase):
         for r in self.table["rows"]:
             for p in r["sweep"]:
                 self.assertEqual((p["clock_ghz"], p["nvml_sm_ghz"]), (1.9, 1.9), (r["stream"], p))
+                self.assertEqual(p.get("counter_ghz"), 1.064 if r["stream"] == "issue.float" and p["in_flight"] == 2 else None)
+
+    def test_a_light_load_takes_the_cards_clock_where_the_cycle_counter_undercounted(self):
+        """THE LIGHT LOAD'S CLOCK (docs/specs/probes/clocks.md#light-load, T300): a launch whose cycle counter read below 0.8 of the
+        card's clock has the card's clock written (`clock_ghz`), the counter's own beside it (`counter_ghz`), and its rate a
+        cycle the work a nanosecond over the card's clock (0.84 x 0.56); a count that agrees keeps its own."""
+        sweep = {p["in_flight"]: p for p in {r["stream"]: r for r in self.table["rows"]}["issue.float"]["sweep"]}
+        self.assertEqual((sweep[2]["clock_ghz"], sweep[2]["counter_ghz"], sweep[2]["nvml_sm_ghz"]), (1.9, 1.064, 1.9))
+        self.assertAlmostEqual(sweep[2]["per_cycle"], 0.84 * 0.56, places=3)
+        self.assertEqual((sweep[4]["clock_ghz"], "counter_ghz" in sweep[4]), (1.9, False))
+        evidence = record_card.clock_evidence([self.table])
+        self.assertEqual([e for e in evidence if not e["agree"]], [])
+
+    def test_a_row_at_its_resources_limit_is_valid_and_says_so(self):
+        """A sweep to a resource's limit (`sweep_to_limit`: a warpgroup's registers hold no more accumulators), still rising
+        there, is valid and written with its `limit`; the same sweep not at a limit is refused."""
+        by = {r["stream"]: r for r in self.table["rows"]}
+        self.assertEqual((by["shared.write"]["plateau"], by["shared.write"]["limit"], by["shared.write"]["valid"]), (False, "registers", True))
+        self.assertNotIn("limit", by["tensor"])
 
     def test_each_row_its_sweep_the_count_it_took_and_its_plateau(self):
         by = {r["stream"]: r for r in self.table["rows"]}
@@ -83,7 +104,8 @@ class Written(unittest.TestCase):
 
     def test_the_recording_states_each_output_valid_or_why_not(self):
         self.assertEqual([(r["stream"], r["valid"]) for r in self.table["rows"]],
-                         [("hbm.read", True), ("l2.shared", True), ("tensor", False), ("issue", True), ("shared.read", False)])
+                         [("hbm.read", True), ("l2.shared", True), ("tensor", False), ("issue", True), ("shared.read", False),
+                          ("shared.write", True), ("issue.float", True)])
         self.assertEqual(self.table["rows"][2]["invalid"], "the sweep of the work in flight reached no plateau")
         self.assertEqual((self.table["costs"][0]["valid"], self.table["costs"][0]["invalid"]),
                          (False, "the sweep of the work in flight reached no plateau"))
@@ -328,6 +350,73 @@ class Points(unittest.TestCase):
         with self.assertRaises(SystemExit) as e:
             record_card.merged([self.tables[0], self.tables[0]])
         self.assertIn("each a recording at its own locked clock", str(e.exception))
+
+
+
+class Stored(unittest.TestCase):
+    """THE RECORDING IN THE RESULTS STORE (T300, docs/specs/floor/floor.md#the-probes): `//probes/record:h100.sample` writes the 8 locks'
+    tables as one sample directory (the store step's contract) at the label `@warpline//probes/record:h100`; stored, its folder's
+    `h100_*` are what `record_card --from` reads, and the card cites the sample it was built from."""
+    LABEL = "@warpline//probes/record:h100"
+
+    def recordings(self, root):
+        out = []
+        for mhz in (1200, 1980):
+            where = root / f"h100_{mhz:04d}"
+            where.mkdir(parents=True)
+            table = recording(mhz, clocked("hbm.read", 3228.0, mhz / 1000))
+            table["source"]["probe"] = "a" * 40
+            table["about"] = "probes/sm90a.cu: a made-up recording"
+            (where / "rates.json").write_text(json.dumps(table))
+            out.append(where)
+        return out
+
+    def test_the_sample_names_the_probe_the_card_the_locks_and_keeps_each_table_unchanged(self):
+        root = Path(tempfile.mkdtemp())
+        out = sample.build(self.LABEL, self.recordings(root / "rec"), root / "sample")
+        doc = json.loads((out / "sample.json").read_text())
+        self.assertEqual((doc["label"], doc["output"], doc["timing"], doc["error"]), (self.LABEL, "recording.json", True, None))
+        self.assertEqual(doc["parts"], ["h100_1200/rates.json", "h100_1980/rates.json"])
+        self.assertEqual(doc["semantics"]["locks_mhz"], [1200, 1980])
+        self.assertEqual(doc["provenance"]["checkouts"]["warpline"]["git_sha"], "a" * 40)
+        self.assertIsNone(doc["provenance"]["checkouts"]["warpline"]["diff_sha256"])
+        manifest = json.loads((out / "recording.json").read_text())
+        self.assertEqual(manifest["tables"], {"1200": "h100_1200/rates.json", "1980": "h100_1980/rates.json"})
+        for name in ("h100_1200", "h100_1980"):
+            self.assertEqual((out / name / "rates.json").read_bytes(), (root / "rec" / name / "rates.json").read_bytes())
+
+    def test_a_dirty_probe_or_two_commits_are_not_a_recording_the_store_keeps(self):
+        root = Path(tempfile.mkdtemp())
+        rec = self.recordings(root / "rec")
+        table = json.loads((rec[0] / "rates.json").read_text())
+        table["source"]["probe"] = "a" * 40 + "-dirty"
+        (rec[0] / "rates.json").write_text(json.dumps(table))
+        with self.assertRaises(SystemExit) as e:
+            sample.build(self.LABEL, rec, root / "s")
+        self.assertIn("not one", str(e.exception))
+        table["source"]["probe"] = "a" * 40
+        (rec[1] / "rates.json").write_text(json.dumps({**json.loads((rec[1] / "rates.json").read_text()),
+                                                       "source": {**table["source"], "probe": "b" * 40 + "-dirty"}}))
+        (rec[0] / "rates.json").write_text(json.dumps({**table, "source": {**table["source"], "probe": "b" * 40 + "-dirty"}}))
+        with self.assertRaises(SystemExit) as e:
+            sample.build(self.LABEL, rec, root / "s2")
+        self.assertIn("dirty", str(e.exception))
+
+    def test_the_card_cites_the_stored_sample_it_was_built_from_and_a_loose_directory_none(self):
+        root = Path(tempfile.mkdtemp())
+        folder = root / "records" / "warpline" / "probes" / "record" / "h100" / "20261202T000000Z-abcd1234"
+        folder.mkdir(parents=True)
+        (folder.parent / f"{folder.name}.json").write_text(json.dumps({"label": self.LABEL, "run": folder.name}))
+        parts = [folder / "h100_1200", folder / "h100_1980"]
+        self.assertEqual(record_card.recording_cited(parts),
+                         f"{self.LABEL} sample {folder.name} (data:records/warpline/probes/record/h100/{folder.name})")
+        loose = self.recordings(root / "loose")
+        self.assertIsNone(record_card.recording_cited(loose))
+        tables = [recording(1200, clocked("hbm.read", 3228.0, 1.2)), recording(1980, clocked("hbm.read", 3228.0, 1.98))]
+        for t in tables:
+            t["about"] = "probes/sm90a.cu: made up"
+        self.assertIn("built from the recording " + self.LABEL, record_card.merged(tables, record_card.recording_cited(parts))["about"])
+        self.assertNotIn("built from", record_card.merged(tables)["about"])
 
 
 if __name__ == "__main__":
