@@ -199,3 +199,29 @@ class Commands(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Merging(unittest.TestCase):
+    def test_the_units_manifests_merge_into_the_programs_by_place_and_sum_their_notices(self):
+        a = manifest_of(log=LOG)
+        solo = manifest.Manifest(tuple(manifest.Place("other::kernel()", True, {}, "other", {}) for _ in range(1)), (), 2)
+        merged = manifest.merge([a, solo])
+        self.assertEqual([p.place for p in merged.places], sorted(["sample::tile()", "other::kernel()"]))
+        self.assertEqual(merged.notices, (a.notices or 0) + 2)
+        self.assertEqual(manifest.merge([a, a]).places, a.places)                  # a kernel in two units, the same: once
+        self.assertEqual(manifest.loads(manifest.dumps(merged)), merged)
+
+    def test_a_kernel_two_units_define_differently_is_refused(self):
+        one = manifest.Manifest((manifest.Place("k()", True, {}, "k", {"a": 1}),), (), None)
+        two = manifest.Manifest((manifest.Place("k()", True, {}, "k", {"a": 2}),), (), None)
+        with self.assertRaises(manifest.ManifestError):
+            manifest.merge([one, two])
+
+    def test_the_merge_verb_writes_the_one_manifest_and_a_run_manifest_does_not_merge(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("a", "b"):
+                (Path(d) / f"{name}.json").write_text(manifest.dumps(manifest_of(log=LOG)))
+            out = Path(d) / "m.json"
+            self.assertEqual(main(["merge-manifests", str(Path(d) / "a.json"), str(Path(d) / "b.json"), "-o", str(out)]), 0)
+            merged = manifest.loads(out.read_text())
+            self.assertEqual((merged.places, merged.notices), (manifest_of(log=LOG).places, 20))

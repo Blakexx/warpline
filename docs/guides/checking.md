@@ -109,7 +109,7 @@ what `bazel test //...` runs with no GPU and no toolkit installed.
 `warpline_check(name, binary, declarations)` is the same check as two BUILD actions, the manifest and then the comparison, with the
 manifest a side output (`manifest` output group); a refusal fails the build ([the manifest](../specs/checker/manifest.md#as-build-actions)).
 `warpline_check_actions(ctx, name, binary, declarations, ...)` makes the same two actions inside a rule of the project's own (the
-rule that links the binary, so that its own build fails on a refusal); a program of several units is `binaries = [...]` in place of `binary`, a manifest a unit in parallel and one comparison of them as one. The example kernels themselves are compiled by that run with
+rule that links the binary, so that its own build fails on a refusal); a program of several units is `binaries = [...]` in place of `binary`, a manifest a unit in parallel, merged, and one comparison. The example kernels themselves are compiled by that run with
 the repository's pinned toolkit, and their outputs are checked against the committed fixtures
 ([the model](../specs/checker/model.md#the-example-kernel-and-its-saved-outputs)).
 

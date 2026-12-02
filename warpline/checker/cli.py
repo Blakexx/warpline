@@ -3,6 +3,7 @@ ledger, notes or manifest file is not usable.
 
 - `warpline manifest <binary> [-o FILE]`: the static MANIFEST of a binary (`manifest.py`), written as JSON: what each rule found
   and the figures of each kernel; `--text` prints every field as `path = value`.
+- `warpline merge-manifests A B ... -o FILE`: the static manifests of a program's units, each made alone, as the one manifest of the program.
 - `warpline check <binary> --declare FILE`: the manifest judged in one command (`--manifest FILE` also writes it), with the
   kernels' run manifests (`--run FILE`, repeated) judged with it against the one declarations file.
 - `warpline held <binary> [--kernel REGEX] [--lines FILE]`: what each loop of each kernel holds at its top, by where it was made
@@ -155,6 +156,17 @@ def manifest_binary(a) -> int:
     return 0
 
 
+def merge_manifests(a) -> int:
+    """`merge-manifests`: the static manifests of a program's units written as one (`manifest.merge`), to `-o FILE`."""
+    try:
+        merged = formats.merge([formats.loads(Path(p).read_text()) for p in a.manifest_file])
+        Path(a.out).write_text(formats.dumps(merged))
+    except _USER_ERRORS as e:
+        print(f"warpline: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def held_binary(a) -> int:
     """`held`: what each loop of each kernel holds at its top (`held.report`), as text."""
     try:
@@ -221,6 +233,10 @@ def register(sub) -> None:
                      "of a cubin built with `--generate-line-info`), so a finding names source lines; with --fixture, "
                      "`STEM.lines` is read when it exists")
     fa.set_defaults(fn=manifest_binary)
+    mg = sub.add_parser("merge-manifests", help="the static manifests of a program's units, each read alone (`manifest`), written as one")
+    mg.add_argument("manifest_file", nargs="+", help="a static manifest")
+    mg.add_argument("-o", "--out", metavar="FILE", required=True, help="write the merged manifest here")
+    mg.set_defaults(fn=merge_manifests)
     h = sub.add_parser("held", help="what each loop of a compiled kernel holds at its top, by where it was made (live registers)")
     h.add_argument("record", help="a binary: executable, library, fatbin or cubin (or, with --fixture, the stem of saved outputs)")
     h.add_argument("--kernel", metavar="REGEX", help="only the kernels whose demangled name matches")

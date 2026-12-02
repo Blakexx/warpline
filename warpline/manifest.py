@@ -299,6 +299,29 @@ def to_data(manifest: Manifest) -> dict:
     }
 
 
+def merge(manifests: list[Manifest]) -> Manifest:
+    """THE ONE STATIC MANIFEST of a program's units, each read alone (`warpline merge-manifests`): the places of every manifest, by place name, in the
+    order of their names; a place two manifests give joins its rules (a notice-only place and the kernel it counts under, or the same rule
+    found in two units, counted once: the first's), and a kernel two units define must have the one name and figures in both. The notices
+    are summed, where any manifest counted them. Only static manifests merge."""
+    _need(manifests, "nothing to merge")
+    _need(all(m.format == FORMAT for m in manifests), f"only static manifests ({FORMAT!r}) merge")
+    places: dict[str, Place] = {}
+    for m in manifests:
+        for p in m.places:
+            held = places.get(p.place)
+            if held is None:
+                places[p.place] = p
+                continue
+            if held.kernel and p.kernel:
+                _need((held.name, held.figures) == (p.name, p.figures), f"{p.place}: a kernel two units define differently")
+            places[p.place] = Place(p.place, held.kernel or p.kernel, {**p.rules, **held.rules} if held.kernel else {**held.rules, **p.rules},
+                                    held.name or p.name, held.figures if held.figures is not None else p.figures)
+    counted = [m.notices for m in manifests if m.notices is not None]
+    return Manifest(tuple(places[name] for name in sorted(places)), tuple(dict.fromkeys(line for m in manifests for line in m.said)),
+                    sum(counted) if counted else None)
+
+
 def dumps(manifest: Manifest) -> str:
     """The manifest as JSON text: the same manifest always writes the same bytes (fixed order, no timestamps)."""
     return json.dumps(to_data(manifest), indent=1, ensure_ascii=False) + "\n"
