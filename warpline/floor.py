@@ -77,7 +77,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .facts import SCHEMA, FactsError, Rate, Rates
+from . import pricing
+from .facts import SCHEMA, Rate, Rates
 
 WORK_FORMAT = "warpline-work/1"
 #: the work a phase may declare, by kind
@@ -389,40 +390,28 @@ def work_of(spec: str, cell: dict) -> Work:
 
 # ------------------------------------------------------------------------------------------------ the rates
 
-def covers(r: Rate, q: Quantity) -> bool:
-    """Whether a row prices the quantity (an L2 shared quantity's row is chosen by footprint: `priced`)."""
-    if r.stream == "tensor":
-        return q.kind == "tensor" and q.key == r.key
-    if r.stream == "issue":
-        #: every warp instruction: the issue classes and the MMAs (an MMA is a warp instruction issued)
-        return (q.kind == "issue" and (not r.key or q.key == r.key)) or (q.kind == "tensor" and not r.key)
-    return q.kind in SCHEMA.streams[r.stream].covers and q.kind != "l2.shared"
-
-
-def priced(rates: Rates, q: Quantity, sms: int) -> list[Rate]:
-    """The rows that price a quantity on `sms` SMs: every row whose stream covers it, or, for an L2 shared quantity at
-    footprint F, the shared row of the largest footprint at most F."""
-    rows = [r for r in rates.rows if r.sms == sms]
-    if q.kind != "l2.shared":
-        return [r for r in rows if covers(r, q)]
-    shared = [r for r in rows if r.stream == "l2.shared" and r.key[0] <= q.key[0]]
-    return [max(shared, key=lambda r: r.key[0])] if shared else []
-
-
 def speeds(rates: Rates, r: Rate, clock_ghz: float, situation: tuple = ()) -> tuple[float, float]:
-    """A row's work a cycle an SM and a nanosecond an SM at the SM clock `clock_ghz` in the declared situation (its keys of
-    the row's stream; none: the fastest of every situation), as it prices (an SM's own stream's cycles are the clock's
-    alone, a device's nanoseconds are: `Rate.per_cycle_an_sm`, `per_ns_an_sm`); a row that covers two quantities at the best
-    of its own and its parts' rows' (on its SMs)."""
-    both = SCHEMA.streams[r.stream].covers
-    parts = [p for p in rates.rows if p.sms == r.sms and len(both) > 1 and p.stream in both and p.stream != r.stream] \
-        if r.key == () else []
-    declared = {k: v for k, v in situation if k in SCHEMA.streams[r.stream].situated_by}
-    try:
-        return (max(x.per_cycle_an_sm(clock_ghz, declared) for x in (r, *parts)),
-                max(x.per_ns_an_sm(clock_ghz, declared) for x in (r, *parts)))
-    except FactsError as e:
-        raise FloorError(str(e)) from e
+    """A row's work a cycle an SM and a nanosecond an SM at the SM clock `clock_ghz` in the declared situation (none: the
+    fastest of every situation), as it prices: THE PRICING PRIMITIVE's (`pricing.speed`, include/warpline/pricing.hpp): an SM's
+    own stream's cycles are the clock's alone, a device's nanoseconds are; a row that covers two quantities at the best of its
+    own and its parts' rows' (on its SMs). A situation no point of the row matches is refused."""
+    cycle, ns = pricing.speed(rates, r, clock_ghz, situation)
+    if cycle <= 0:
+        _no_point(r, situation)
+    return cycle, ns
+
+
+def _no_point(r: Rate, situation: tuple):
+    """The refusal of a situation the row holds no point at (a gap, never another situation's rate)."""
+    said = lambda s: ", ".join(f"{k} {str(v).lower()}" for k, v in sorted(dict(s).items())) or "any situation"  # noqa: E731
+    raise FloorError(f"rates: {r.label} holds no point at {said(situation)} (its situations: "
+                     f"{'; '.join(said(s) for s in r.situations())}): a situation no probe measured is a gap, never "
+                     f"another's rate")
+
+
+def usage(q: Quantity, amount: float) -> pricing.Usage:
+    """A quantity of work, its amount evaluated, as the pricing primitive's usage."""
+    return pricing.Usage(q.kind, amount, q.key, q.situation)
 
 
 # ------------------------------------------------------------------------------------------------ the floor
@@ -528,28 +517,31 @@ def parameters_of(given: dict, work: Work) -> dict[str, float]:
 
 
 def _floor(keys: tuple[str, ...], quantities: list[Quantity], values, rates: Rates, sms: int,
-           clock_ghz: float) -> tuple[Floor, dict]:
-    by_row: dict[str, float] = {}
-    by_ns: dict[str, float] = {}
-    rows: dict[str, Rate] = {}
+           clock_ghz: float, spread: float | None = None) -> tuple[Floor, dict]:
+    """The quantities' floor on the rows measured on `sms` SMs, their work spread over `spread` SMs (the launch's: `sms`),
+    PRICED BY THE PRIMITIVE (`pricing.price`, include/warpline/pricing.hpp): each pricing row's cycles and nanoseconds, the
+    largest in nanoseconds binding; and each quantity's amount by its label."""
     amounts: dict[str, float] = {}
+    uses = []
     for q, key in quantities:
         amount = q.amount.of(values, f"{key}: {q.label}")
         amounts[q.label] = amounts.get(q.label, 0.0) + amount
-        found = priced(rates, q, sms)
-        if not any(r.family == q.kind.split(".")[0] for r in found):
-            have = sorted({r.sms for r in rates.rows})
-            raise FloorError(f"{key}: {q.label} is priced by no row of the rates on {sms} SMs (rows on {have} SMs): "
-                             f"a stream with no probe is a gap, never a zero")
-        for r in found:
-            per_cycle, per_ns = speeds(rates, r, clock_ghz, q.situation)
-            by_row[r.label] = by_row.get(r.label, 0.0) + amount / (per_cycle * sms)
-            by_ns[r.label] = by_ns.get(r.label, 0.0) + amount / (per_ns * sms)
-            rows[r.label] = r
-    if not any(by_ns.values()):
+        uses.append(usage(q, amount))
+    got = pricing.price(rates, uses, sms, sms if spread is None else spread, clock_ghz)
+    if got.refused >= 0:
+        q, key = quantities[got.refused]
+        if got.why == pricing.NO_SITUATION:
+            _no_point(next(r for r in rates.rows if r.sms == sms and pricing.prices(rates, r, uses[got.refused], sms)
+                           and pricing.speed(rates, r, clock_ghz, q.situation)[0] <= 0), q.situation)
+        have = sorted({r.sms for r in rates.rows})
+        raise FloorError(f"{key}: {q.label} is priced by no row of the rates on {sms} SMs (rows on {have} SMs): "
+                         f"a stream with no probe is a gap, never a zero")
+    by_row = {r.label: cycles for r, cycles, _ in got.rows}
+    by_ns = {r.label: ns for r, _, ns in got.rows}
+    rows = {r.label: r for r, _, _ in got.rows}
+    if got.binding is None:
         return Floor(keys, 0.0, None, by_row, 0.0, by_ns, rows), amounts
-    best = max(by_ns, key=lambda k: by_ns[k])
-    return Floor(keys, max(by_row.values()), rows[best], by_row, by_ns[best], by_ns, rows), amounts
+    return Floor(keys, got.cycles, got.binding, by_row, got.ns, by_ns, rows), amounts
 
 
 def floor(work: Work, rates: Rates, given: dict | None = None, clock_ghz: float | None = None) -> Result:

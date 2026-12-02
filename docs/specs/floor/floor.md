@@ -3,6 +3,11 @@ id: floor/floor
 spec: A kernel's floor is its work over a card's rates, computed as a function of the SM clock, and the bounds written from it judge every run of the kernel.
 applies-to:
   - "warpline/floor.py"
+  - "warpline/pricing.py"
+  - "warpline/pricing.cc"
+  - "include/warpline/pricing.hpp"
+  - "bazel/private/pricing.bzl"
+  - "tests/pricing/**"
   - "bazel/private/floor.bzl"
   - "bazel/private/probe.bzl"
   - "bazel/private/recording.bzl"
@@ -30,8 +35,9 @@ python -m warpline floor kernel.work.json --rates card.rates.json --clock 1.98 -
 python -m warpline compare stamped.run.manifest.json profiled.run.manifest.json --declare kernel.bound.json  # a run judged
 ```
 
-The code is the common part's `warpline/floor.py` ([the two modules](../platform/modules.md)); it reads neither module, and reads the
-rates through the hardware facts (`warpline/facts/`) as any consumer does. The bounds it
+The code is the common part's `warpline/floor.py` ([the two modules](../platform/modules.md)); it reads neither module, reads the
+rates through the hardware facts (`warpline/facts/`) as any consumer does, and prices through the pricing primitive
+([below](#the-pricing-primitive)). The bounds it
 writes are judged by the common checkers (`warpline/checkers.py`) over a run's manifests ([the run manifest](../run/run-manifest.md)):
 the time on a stamped run's, the counters on a profiled run's. The gate is FLOOR, then BOUND, then CHECK, and it closes a
 loop: the floor is priced from the work, and the work is held against what the hardware counted, so a work function that
@@ -184,6 +190,37 @@ point matches is refused (`holds no point at warpgroups 2`: a gap, never another
 launch, the floor at any clock (C and N) and the crossover, which phases the
 binding stream's family is busy in (IDLE where neither its own work nor a declared overlap is, nor a `serial`), each
 counted stream's expected count and band, and the metrics to profile with; `--json` gives the same.
+
+<a id="the-pricing-primitive"></a>
+
+### The pricing primitive
+
+WARPLINE OWNS PRICING AS ONE C++ PRIMITIVE, CALLABLE ON THE HOST AND THE DEVICE (Blake, 2026-12-02):
+`include/warpline/pricing.hpp` (`@warpline//:pricing`), header-only, no allocation and no standard library. A kernel
+library's planning pass passes its computed USAGE per resource, each tagged with its SITUATION (`Usage`: a kind of work,
+`hbm.read` to `issue`, its key, `{warpgroups, chain}`, its amount), and gets back the COST and WHAT BINDS (`price`: each row's
+cycles and nanoseconds into the caller's arrays where given, the largest of every row's, of the SM's own streams' and of
+the device's, each with its binding row; or the first usage refused, `kNoRow`, a stream with no probe, or `kNoSituation`, a
+situation no point holds). It reads THE CARD'S GENERATED FACTS HEADER: `warpline card-header <card> -o FILE`, in the build
+`defs.bzl`'s `warpline_card_header(name, card)` (a cc_library, `#include "warpline/cards/<slug>.hpp"`, never checked in), the
+card's facts as `constexpr int`s and its rows and points as one `constexpr` value (`card()`, its `view()` the primitive's
+`Card`), kept wherever the caller likes (a local, `__constant__` memory):
+
+    #include "warpline/cards/h100_80gb_hbm3.hpp"
+    namespace h100 = warpline::cards::h100_80gb_hbm3;
+    constexpr h100::Facts k = h100::card();
+    const warpline::pricing::Usage use[] = {{warpline::pricing::kUseTensor, "m64n8k16", "bf16.f32", nullptr, 0, {1, 1}, steps * 4}};
+    const warpline::pricing::Price p = warpline::pricing::price(k.view(), use, 1, h100::sm_count, 1, 1.8);  // one CTA's, at 1.8 GHz
+
+The primitive is THE ONE IMPLEMENTATION: which rows price a usage (`prices`: every row whose stream covers its kind at its
+key, a shared L2 usage the row of the largest footprint at most its own), a row's rate at a clock and a situation
+(`rate_at`, [points by situation](#points-by-situation)), its speed (`speed`: a row of two streams at the best of it and its
+parts), and the cost. WARPLINE'S PYTHON FLOOR BINDS THE SAME C++ (`warpline/pricing.py`, by ctypes over
+`//:warpline/_pricing.so`, built from `warpline/pricing.cc`; `WARPLINE_PRICING_LIB` names another): `floor`'s phases, groups,
+the device's term, the counters' bands and the streams the counters show are priced through it, and `//tests/pricing:test_pricing`
+holds the H100's generated header, priced at compile time (a `static_assert`) and at run time, to the binding's prices over
+the card's facts file, the header's streams, scopes and covers to the facts' schema, and the facts reader's
+`Rate.rate_at` to the primitive's; `//tests/pricing:device` compiles the header and the primitive as device code (sm_90a).
 
 ### The counters
 

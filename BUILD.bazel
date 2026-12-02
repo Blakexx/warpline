@@ -48,10 +48,31 @@ py_library(
         "warpline/declare.py",
         "warpline/floor.py",
         "warpline/manifest.py",
+        "warpline/pricing.py",
         "warpline/run.py",
     ],
+    data = [":warpline/_pricing.so"],
     imports = ["."],
     deps = [":facts"],
+)
+
+#: THE PRICING PRIMITIVE (`include/warpline/pricing.hpp`, docs/specs/floor/floor.md#the-pricing-primitive): a usage of a card's
+#: resources, each tagged with its situation, priced at the card's facts, and what binds: header-only, host and device, no
+#: allocation, no standard library. A kernel library's planning pass depends on it with a card's generated facts header
+#: (`warpline_card_header`, `defs.bzl`); warpline's Python floor binds the same functions (`warpline/pricing.py`) through
+#: `:warpline/_pricing.so`, built from `warpline/pricing.cc`: one implementation.
+cc_library(
+    name = "pricing",
+    hdrs = ["include/warpline/pricing.hpp"],
+    includes = ["include"],
+)
+
+cc_binary(
+    name = "warpline/_pricing.so",
+    srcs = ["warpline/pricing.cc"],
+    copts = ["-std=c++17"],
+    linkshared = True,
+    deps = [":pricing"],
 )
 
 #: THE RECORDER (`warpline/recorder/`, docs/guides/stamping.md): the in-kernel stamps' records read by Python: the record's format,

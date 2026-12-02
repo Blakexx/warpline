@@ -1,0 +1,49 @@
+"""THE PRICING PRIMITIVE'S TESTS (docs/specs/floor/floor.md#the-pricing-primitive): the H100's generated facts header
+(`warpline_card_header`) priced at compile time and at run time by `card_prices.cc` and held to the Python binding's prices
+over the card's facts file, the header's tables held to the facts' schema, the facts reader's rates held to the primitive's,
+and the list scheduler (`test_pricing.py`); and `device.cu`, the primitive and the header compiled as device code by the
+pinned toolkit. No GPU."""
+
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_python//python:defs.bzl", "py_test")
+load("//:defs.bzl", "warpline_card_header")
+load("//bazel/private:cuda.bzl", "host_and_device_binary")
+
+#: the hermetic check (`//toolchain:hermetic`) reads the device compile
+package(default_visibility = ["//toolchain:__pkg__"])
+
+warpline_card_header(
+    name = "h100",
+    card = "//:warpline/facts/cards/h100-80gb-hbm3.json",
+)
+
+cc_binary(
+    name = "card_prices",
+    srcs = ["card_prices.cc"],
+    copts = ["-std=c++17"],
+    deps = [":h100"],
+)
+
+py_test(
+    name = "test_pricing",
+    size = "small",
+    srcs = ["test_pricing.py"],
+    args = ["$(rootpath :card_prices)"],
+    data = [":card_prices"],
+    main = "test_pricing.py",
+    deps = ["//:shared"],
+)
+
+host_and_device_binary(
+    name = "device",
+    src = "device.cu",
+    archs = ["sm_90a"],
+    hdrs = [
+        ":h100_header",
+        "//:headers",
+    ],
+    includes = [
+        "include",
+        "$(GENDIR)/tests/pricing",
+    ],
+)

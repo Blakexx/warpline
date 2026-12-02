@@ -21,6 +21,9 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   device's nanoseconds and the clock they cross at are printed beside it), by phase, the stream that binds it and the
   counters it expects; with `--bound`, the declarations a run's manifests are judged by (`compare`): the time against the
   floor at each run's own clock, each counter (its band at `--clock`) and every stamped run's twin, written to FILE.
+- `warpline card-header <card> [--source TEXT] [-o FILE]`: a card's GENERATED FACTS HEADER (`pricing.header`,
+  docs/specs/floor/floor.md#the-pricing-primitive): its facts and rates as the pricing primitive (`include/warpline/pricing.hpp`) reads
+  them, a `constexpr` value callable on the host and the device.
 
 A module gives what it can through its `cli`: `RUN_GIVES`, a flag of `run-manifest` to a function `(paths, place) ->
 manifest.RunPart` (the `SELECTED` input's also takes `launch`, `--launch I`); `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); and `rule_names(ledger)`, the rule
@@ -35,7 +38,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import checkers, declare, facts, floor as floor_mod, manifest as manifest_mod, run as run_mod
+from . import checkers, declare, facts, floor as floor_mod, manifest as manifest_mod, pricing, run as run_mod
 
 HEADING = "common: a run of a task, its manifest, a kernel's floor, and manifests judged against the project's declarations"
 #: the inputs of the common verbs, each read by one module: a flag of an absent module is refused by name
@@ -49,7 +52,7 @@ NOT_GIVEN = {"--record": "note: no record given: the run's figures are not measu
 #: gives that launch's record)
 SELECTED = "--profile"
 _USER_ERRORS = (declare.DeclarationError, checkers.CheckerError, manifest_mod.ManifestError, manifest_mod.InputError,
-                run_mod.RunError, floor_mod.FloorError, facts.FactsError, OSError)
+                run_mod.RunError, floor_mod.FloorError, facts.FactsError, pricing.PricingError, OSError)
 
 
 class _Refused(Exception):
@@ -236,6 +239,26 @@ def write_floor(a) -> int:
     return 0
 
 
+def write_card_header(a) -> int:
+    """`card-header`: a card's GENERATED FACTS HEADER (`pricing.header`): its facts and rates as the pricing primitive reads
+    them, on the host or the device."""
+    try:
+        path = Path(a.card)
+        if path.is_file():
+            doc = json.loads(path.read_text())
+            given = facts.load(path.read_text(), a.card) if doc.get("format") == facts.FORMAT else facts.rates_from(doc)
+        else:
+            given = facts.card(a.card)
+        text = pricing.header(given, a.source or a.card)
+        if a.out:
+            Path(a.out).write_text(text)
+        else:
+            sys.stdout.write(text)
+    except (_Refused, *_USER_ERRORS, ValueError) as e:
+        return _fail(e)
+    return 0
+
+
 def execute(a) -> int:
     return a.fn(a)
 
@@ -308,3 +331,10 @@ def register(sub) -> None:
                     help="the run manifest's figure the bound is on (default launch/grid_ns: every scope's launch at once)")
     fl.add_argument("--reason", metavar="TEXT", help="the project's words, written after the floor's in each bound's reason")
     fl.set_defaults(fn=write_floor)
+    ch = sub.add_parser("card-header", help="a card's GENERATED FACTS HEADER: its facts and rates as the pricing primitive "
+                                            "(include/warpline/pricing.hpp) reads them, on the host or the device")
+    ch.add_argument("card", help="a card's facts file (`warpline-facts/1`), a rates table, or a shipped card's name "
+                                 f"({', '.join(facts.cards()) or 'none'})")
+    ch.add_argument("--source", metavar="TEXT", help="the name the header's first line gives its source (default: CARD)")
+    ch.add_argument("-o", "--out", metavar="FILE", help="write the header here (default: stdout)")
+    ch.set_defaults(fn=write_card_header)
