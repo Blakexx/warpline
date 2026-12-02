@@ -203,8 +203,8 @@
   "moduleExtensions": {
     "@@fsla_devtools+//bazel:extensions.bzl%environment": {
       "general": {
-        "bzlTransitiveDigest": "8bIEawFsUnwM5wxQau+oNKtkI11QeIP5+xk271nAbe8=",
-        "usagesDigest": "2to5YAvnqojytA+EwU8/4XWVPG7rtb/aeH3fwDO3rMo=",
+        "bzlTransitiveDigest": "4UBmctsewdB6vyaIOAOvrP1YVJvrCkSKRffuLH3Hpig=",
+        "usagesDigest": "NmFEvkfU8YL6EDUzmnrgCJT8GNj14MgXO9cS6KH1Uoc=",
         "recordedInputs": [
           "REPO_MAPPING:,fsla_devtools fsla_devtools+",
           "REPO_MAPPING:,python_3_14_host rules_python++python+python_3_14_host"
@@ -230,6 +230,10 @@
           },
           "docrefs": {
             "repoRuleId": "@@fsla_devtools+//bazel/private/repo:docrefs.bzl%docrefs_repo",
+            "attributes": {}
+          },
+          "rules": {
+            "repoRuleId": "@@fsla_devtools+//bazel/private/repo:rules_code.bzl%rules_repo",
             "attributes": {}
           },
           "hermetic": {

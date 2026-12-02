@@ -66,6 +66,7 @@ hermetic_test(
         "//:test_run_manifest",
         "//:wheel",
         "//docs:docrefs",
+        "//docs:rules",
         "//examples:two_roles",
         "//examples/checker:collectives_check",
         "//examples/checker:held_check",
