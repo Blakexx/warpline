@@ -354,11 +354,15 @@ WARPLINE_PRICING_FN constexpr long long resident(long long threads, long long re
 //: A CTA CLASS: `count` CTAs of one work (in a persistent launch, `count` units its resident CTAs pull): a CTA's CYCLES alone
 //: on an SM, its own floor at the situations it declares (its phases' chain), and its PEAK, its cycles on each of the card's
 //: rows at the fastest situation, the pipe's (`n_rows` values; an SM's own rows are read, a device row's are not: the device's
-//: streams are the launch's, priced over its whole work)
+//: streams are the launch's, priced over its whole work). The SMs it runs on (SMs per role): `sms` SMs from SM `first_sm` (0:
+//: every SM of the launch, the default); its CTAs are placed only on slots of those SMs, and the device's streams price its work
+//: over them (the caller's `price` of it takes `spread` = `sms`). A range past the launch's SMs is cut at them.
 struct CtaClass {
   double cycles;
   const double* peak;
   long long count;
+  int first_sm = 0;
+  int sms = 0;
 };
 
 //: A SCHEDULE: the BUSIEST SM's cycles (`cycles`, the SM `busiest`), what binds it (its last slot's end, `slot_cycles`, or its
@@ -378,6 +382,9 @@ struct Schedule {
 WARPLINE_PRICING_FN constexpr long long schedule_doubles(int slots, int sms, int n_rows) {
   return slots + static_cast<long long>(sms) * n_rows;
 }
+
+//: whether a class runs on every SM of a launch of `sms` (no range, or one that covers them all)
+WARPLINE_PRICING_FN constexpr bool on_every_sm(const CtaClass& c, int sms) { return c.sms <= 0 || (c.first_sm <= 0 && c.sms >= sms); }
 
 //: the heap's order: the slot that ends first, a tie the lower slot (the first wave fills one slot of every SM, then the next)
 WARPLINE_PRICING_FN constexpr bool before(const double* ends, int a, int b) {
@@ -411,14 +418,31 @@ WARPLINE_PRICING_FN constexpr Schedule schedule(const Card& card, const CtaClass
   double* peaks = ends_and_peaks + slots;
   for (int i = 0; i < slots; ++i) ends[i] = 0, heap[i] = i;
   for (long long i = 0; i < static_cast<long long>(sms) * card.n_rows; ++i) peaks[i] = 0;
+  bool dirty = false;  // a class on some SMs moved a slot the heap did not: the heap is rebuilt before it is read again
   for (int c = 0; c < n; ++c) {
+    const bool every = on_every_sm(classes[c], sms);
+    const int lo = classes[c].first_sm < 0 ? 0 : classes[c].first_sm;
+    const int hi = classes[c].sms <= 0 || lo + classes[c].sms > sms ? sms : lo + classes[c].sms;
     for (long long k = 0; k < classes[c].count; ++k) {
-      const int slot = heap[0];
+      int slot = -1;
+      if (every) {
+        if (dirty) {
+          for (int i = slots / 2 - 1; i >= 0; --i) sift_down(ends, heap, slots, i);
+          dirty = false;
+        }
+        if (slots > 0) slot = heap[0];
+      } else {
+        //: the slot of the class's SMs that frees first (a tie the lower slot)
+        for (int i = 0; i < slots; ++i)
+          if (i % sms >= lo && i % sms < hi && (slot < 0 || before(ends, i, slot))) slot = i;
+        dirty = true;
+      }
+      if (slot < 0) continue;  // no slot on its SMs: the caller refuses it (`ctas` counts the CTAs placed)
       const int sm = slot % sms;
       ends[slot] += classes[c].cycles;
       for (int r = 0; r < card.n_rows; ++r)
         if (!device_scope(card.rows[r].stream)) peaks[static_cast<long long>(sm) * card.n_rows + r] += classes[c].peak[r];
-      sift_down(ends, heap, slots, 0);
+      if (every) sift_down(ends, heap, slots, 0);
       ++out.ctas;
     }
   }

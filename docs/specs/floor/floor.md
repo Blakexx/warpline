@@ -112,14 +112,21 @@ CTAs pulling N units) declares CTA CLASSES in place of `phases`, `overlap` and `
 
 ```json
 {"format": "warpline-work/1", "kernel": "^my::kernel<", "parameters": ["writers"], "ctas_per_sm": 1,
- "classes": [{"name": "searcher", "count": 1, "phases": [{"role": "search", "phase": "phase.walk", "work": {
+ "classes": [{"name": "searcher", "count": 1, "sms": 1, "phases": [{"role": "search", "phase": "phase.walk", "work": {
                 "tensor": [{"shape": "m64n8k16", "dtype": "bf16.f32", "count": 4096, "warpgroups": 1, "chain": true}]}}]},
-             {"name": "writer", "count": "writers", "phases": [{"role": "write", "phase": "phase.store", "work": {
+             {"name": "writer", "count": "writers", "sms": "rest", "phases": [{"role": "write", "phase": "phase.store", "work": {
                 "hbm": {"write": 65536}}}]}]}
 ```
 
 - A class's `count` is its CTAs (an expression, a whole number); its phases' work is ONE CTA's. A phase is one class's (no
   key twice); an overlap set's phases are one class's.
+- THE SMS A CLASS RUNS ON (SMs per role; Blake, 2026-12-02): `sms` is a count (an expression, a whole number of one or
+  more) or `"rest"`; absent, the class runs on every SM of the launch. The classes that count their SMs take them in
+  order from SM 0 (the searcher above SM 0), the classes that say `rest` the SMs left (the writers: SMs 1 on), and a class
+  is placed only on slots of its SMs. Refused: a count past the launch's SMs, `rest` where the counted classes leave none,
+  and a class with CTAs and no slot on its SMs (a persistent launch's slot i is on SM i mod the SMs). In the primitive a
+  `CtaClass` states them as `first_sm` and `sms` (0: every SM), the scheduler's slot the one that frees first among
+  those of its SMs, a tie the lower slot.
 - THE SLOTS: a fixed grid's are its SMs x the CTAs an SM holds at once, `ctas_per_sm` (an expression) or its `footprint`
   (`{"threads", "registers", "shared"}`: a CTA's threads, registers a thread and shared bytes, placed by the card's facts:
   the least of the SM's CTAs, threads, registers and shared memory over the CTA's, `pricing::resident`, the registers

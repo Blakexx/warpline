@@ -8,7 +8,7 @@ namespace p = warpline::pricing;
 extern "C" {
 
 //: the entry points' version: the Python binding refuses a library of another
-int warpline_pricing_version() { return 2; }
+int warpline_pricing_version() { return 3; }
 
 const char* warpline_pricing_stream_name(int s) { return p::stream_name(s); }
 const char* warpline_pricing_kind_name(int k) { return p::kind_name(k); }

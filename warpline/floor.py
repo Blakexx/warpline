@@ -223,12 +223,18 @@ class Phase:
         return f"{self.role}/{self.phase}"
 
 
+#: a class's `sms` naming the SMs the classes that count theirs leave
+REST = "rest"
+
+
 @dataclass(frozen=True)
 class Klass:
     """A CTA CLASS (docs/specs/floor/floor.md#cta-classes): `count` CTAs of one work (in a persistent launch, `count` units its
-    resident CTAs pull), its phases (`Phase.cta`) each one CTA's."""
+    resident CTAs pull), its phases (`Phase.cta`) each one CTA's. `sms` is where it runs (SMs per role): None, every SM of the
+    launch; an Amount, that many SMs; `REST`, the SMs the counted classes leave."""
     name: str
     count: Amount
+    sms: Amount | str | None = None
 
 
 @dataclass(frozen=True)
@@ -350,11 +356,14 @@ def load_work(text) -> Work:
         if not isinstance(given, list) or not given:
             raise FloorError("work: classes is a list of CTA classes, one at least")
         for i, c in enumerate(given):
-            c = _mapping(c, f"work: class {i}", ("name", "count", "phases", "overlap", "serial", "about"))
+            c = _mapping(c, f"work: class {i}", ("name", "count", "sms", "phases", "overlap", "serial", "about"))
             name = c.get("name")
             if not isinstance(name, str) or not name or name in {k.name for k in classes}:
                 raise FloorError(f"work: class {i} needs a name of its own")
-            classes.append(Klass(name, _amount(c.get("count"), f"work: class {name}/count", parameters)))
+            on = c.get("sms")
+            if on is not None and on != REST:
+                on = _amount(on, f"work: class {name}/sms", parameters)
+            classes.append(Klass(name, _amount(c.get("count"), f"work: class {name}/count", parameters), on))
             got = _phases(c, f"work: class {name}", parameters, name)
             phases += got[0]
             overlap += got[1]
@@ -696,6 +705,33 @@ def _count(amount: Amount, values, where: str, least: int = 0) -> int:
     return int(v)
 
 
+def _placed(work: Work, values: dict[str, float], sms: int, slots: int, counts: dict[str, int]) -> dict[str, tuple[int, int]]:
+    """WHERE EACH CLASS RUNS (SMs per role), as (first SM, SMs; 0: every SM): the classes that count their SMs take them in
+    order from SM 0, the classes that say `rest` the SMs left, the others every SM. Refused: a count that is not a whole
+    number of one or more, more SMs than the launch's, `rest` with none left, a class with CTAs and no slot on its SMs."""
+    out, taken = {}, 0
+    for k in work.classes:
+        if isinstance(k.sms, Amount):
+            n = _count(k.sms, values, f"work: class {k.name}/sms", 1)
+            if taken + n > sms:
+                raise FloorError(f"work: class {k.name}/sms: {n} SMs after {taken} named is past the launch's {sms}")
+            out[k.name] = (taken, n)
+            taken += n
+    for k in work.classes:
+        if k.sms == REST:
+            if taken >= sms:
+                raise FloorError(f"work: class {k.name}/sms is `rest`, and the classes that name their SMs take all {sms}")
+            out[k.name] = (taken, sms - taken)
+        elif k.sms is None:
+            out[k.name] = (0, 0)
+    for k in work.classes:
+        first, n = out[k.name]
+        if counts[k.name] and n and first >= slots:
+            raise FloorError(f"work: class {k.name} runs on SMs {first}..{first + n - 1}, where the launch's {slots} slots "
+                             f"(slot i on SM i mod {sms}) place none")
+    return out
+
+
 def _classed(work: Work, rates: Rates, values: dict[str, float], sms: int, clock_ghz: float,
              card: Card | None) -> Result:
     """THE FLOOR OF CTA CLASSES (docs/specs/floor/floor.md#cta-classes): each class's CTA priced alone (its phases' chain on the
@@ -726,6 +762,7 @@ def _classed(work: Work, rates: Rates, values: dict[str, float], sms: int, clock
     groups = _groups(work, phases, values, rates, sms, clock_ghz, 1)
     cta_of = {p.key: p.cta for p in work.phases}
     index = {id(r): i for i, r in enumerate(rates.rows)}
+    where = _placed(work, values, sms, slots, counts)
     classed, chains = [], {}
     for k in work.classes:
         own = [g.only(device=False) for g in groups if cta_of[g.keys[0]] == k.name]
@@ -735,7 +772,7 @@ def _classed(work: Work, rates: Rates, values: dict[str, float], sms: int, clock
         peak = [0.0] * len(rates.rows)
         for label, cycles in top.by_row.items():
             peak[index[id(top.rows[label])]] = cycles
-        classed.append(pricing.Classed(sum(g.cycles for g in own), tuple(peak), counts[k.name]))
+        classed.append(pricing.Classed(sum(g.cycles for g in own), tuple(peak), counts[k.name], *where[k.name]))
         chains[k.name] = (sum(g.cycles for g in own), max(own, key=lambda g: g.ns).binding)
     sched = pricing.schedule(rates, classed, sms, slots)
     slowest = max((chains[k.name] for k in work.classes if counts[k.name]), key=lambda c: c[0], default=(0.0, None))
@@ -745,6 +782,15 @@ def _classed(work: Work, rates: Rates, values: dict[str, float], sms: int, clock
     scale = {p.key: counts[p.cta] for p in work.phases}
     device = _floor(tuple(p.key for p in work.phases), [(q, p.key) for p in work.phases for q in p.work], values, rates,
                     sms, clock_ghz, scale=scale)[0].only(device=True)
+    for k in work.classes:
+        first, n = where[k.name]
+        mine = [p for p in work.phases if p.cta == k.name]
+        if n and n < sms and counts[k.name] and mine:
+            #: a class on fewer SMs: its work alone, over only its SMs' share of the device's streams
+            alone = _floor(tuple(p.key for p in mine), [(q, p.key) for p in mine for q in p.work], values, rates, sms,
+                           clock_ghz, n, scale=scale)[0].only(device=True)
+            if alone.ns > device.ns:
+                device = alone
     return _result(work, rates, values, sms, clock_ghz, phases, amounts, groups, chain, device, scale, sched)
 
 

@@ -146,6 +146,20 @@ class GeneratedHeader(unittest.TestCase):
         self.assertIn("inline constexpr int warpgroup_warps = 4;", text)
         self.assertIn(f"inline constexpr int kRows = {len(H100.rates.rows)},", text)
 
+class ListScheduler(unittest.TestCase):
+    """The list scheduler's classes on SMs (`CtaClass.first_sm`, `sms`): placed only on slots of their SMs, the others on any."""
+
+    def test_classes_on_their_sms(self):
+        rates = table({"stream": "shared.read", "rate": 128.0})
+        one = (0.0,)
+        # 4 SMs x 2 slots (slot i on SM i mod 4): a class of 3 on SMs 1..2 (slots 1, 2, 5, 6), then one of 3 on any SM
+        got = pricing.schedule(rates, [pricing.Classed(100.0, one, 3, 1, 2), pricing.Classed(10.0, one, 3)], 4, 8)
+        self.assertEqual((got.cycles, got.busiest, got.ctas), (100.0, 1, 6))     # slots 1, 2, 5 take 100; the others take the free slots 0, 3, 4
+        got = pricing.schedule(rates, [pricing.Classed(100.0, one, 5, 0, 1)], 4, 8)
+        self.assertEqual((got.cycles, got.busiest, got.ctas, got.waves), (300.0, 0, 5, 1))  # SM 0's slots 0 and 4 only
+        none = pricing.schedule(rates, [pricing.Classed(100.0, one, 2, 6, 1)], 4, 8)
+        self.assertEqual((none.ctas, none.cycles), (0, 0.0))                     # no slot on its SMs: none placed
+
 
 class Refused(unittest.TestCase):
     def test_a_usage_no_row_prices_and_a_situation_no_point_holds(self):
