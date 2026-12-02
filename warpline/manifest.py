@@ -317,6 +317,7 @@ def merge(manifests: list[Manifest]) -> Manifest:
                 _need((held.name, held.figures) == (p.name, p.figures), f"{p.place}: a kernel two units define differently")
             places[p.place] = Place(p.place, held.kernel or p.kernel, {**p.rules, **held.rules} if held.kernel else {**held.rules, **p.rules},
                                     held.name or p.name, held.figures if held.figures is not None else p.figures)
+    _need(any(p.kernel for p in places.values()), "no unit holds a kernel")
     counted = [m.notices for m in manifests if m.notices is not None]
     return Manifest(tuple(places[name] for name in sorted(places)), tuple(dict.fromkeys(line for m in manifests for line in m.said)),
                     sum(counted) if counted else None)

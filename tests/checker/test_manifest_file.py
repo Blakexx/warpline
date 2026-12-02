@@ -211,6 +211,10 @@ class Merging(unittest.TestCase):
         self.assertEqual(manifest.merge([a, a]).places, a.places)                  # a kernel in two units, the same: once
         self.assertEqual(manifest.loads(manifest.dumps(merged)), merged)
 
+    def test_a_program_no_unit_of_which_holds_a_kernel_is_refused(self):
+        with self.assertRaises(manifest.ManifestError):
+            manifest.merge([manifest.Manifest((), (), None)])
+
     def test_a_kernel_two_units_define_differently_is_refused(self):
         one = manifest.Manifest((manifest.Place("k()", True, {}, "k", {"a": 1}),), (), None)
         two = manifest.Manifest((manifest.Place("k()", True, {}, "k", {"a": 2}),), (), None)

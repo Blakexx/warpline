@@ -70,12 +70,13 @@ def _run(argv: list[str], cwd: str | None = None) -> str:
 
 
 def kernels_of(binary: str, arch: str | None = None, toolkit: str | None = None,
-               lines: str | None = None, life: bool = False) -> dict[str, model.Kernel]:
+               lines: str | None = None, life: bool = False, allow_empty: bool = False) -> dict[str, model.Kernel]:
     """Every kernel of a binary (an executable, a shared library, a fatbin or a cubin), for one architecture when
     `arch` (`sm_90a`) is given. The binary must hold one image per function name: select an architecture otherwise.
     `lines`: the path of the disassembly with source-line marks (`nvdisasm --print-line-info` of the binary's cubin, built
     with `--generate-line-info`); none: the kernels know no source lines. `life`: each kernel's marks are its images' life
-    ranges (`life_listing`), so its registers are the listing's, not its operands'."""
+    ranges (`life_listing`), so its registers are the listing's, not its operands'. `allow_empty`: a binary with no kernel is no
+    kernels, not an error (a unit of a program that holds none)."""
     cuobjdump, nvdisasm, filt = tool("cuobjdump", toolkit), tool("nvdisasm", toolkit), demangler(toolkit)
     select = ["-arch", arch] if arch else []
     sass = _run([cuobjdump, "-sass", *select, binary])
@@ -91,6 +92,10 @@ def kernels_of(binary: str, arch: str | None = None, toolkit: str | None = None,
         cfg = "\n".join(_run([nvdisasm, "-bbcfg", "-poff", str(c)]) for c in cubins)
         ranges = "\n".join(life_listing(c, Path(scratch), toolkit) for c in cubins) if life else None
     names = list(readers.sass_functions(sass))
+    if not names:
+        if allow_empty:
+            return {}
+        raise ToolError(f"{binary}: no kernel in the disassembly")
     pretty = subprocess.run([filt], input="\n".join(names) + "\n", capture_output=True, text=True, check=True).stdout
     return model.kernels_from_text(sass, cfg, res, pretty, Path(lines).read_text() if lines else None, ranges)
 
