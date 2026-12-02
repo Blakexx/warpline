@@ -1,0 +1,4 @@
+{"python": "3.14"}
+{"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "2facebe97e1ed7ec", "target": "docs/specs/floor/floor.md#the-probes"}
+{"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "", "target": "probes/common/nvml.cuh"}
+{"pinned_at": "11d5af96cd92", "reviewed": true, "sha256": "", "target": "probes/record/record_card.py"}
