@@ -1,6 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
+load("//bazel/private:cuda.bzl", "host_and_device_binary")
 load("//:defs.bzl", "warpline_check_test", "warpline_compare_test", "warpline_floor_bound")
 
 package(default_visibility = ["//visibility:public"])
@@ -531,6 +532,35 @@ py_test(
     data = ["//examples/checker:manifest_manifest", "//examples/checker:shifted_manifest"],
     main = "tests/checker/graph_shifted.py",
     deps = [":checker"],
+)
+
+#: THE CURSOR'S PARK / RESUME, on the pinned toolkit's build of `examples/checker/park.cu`: a parked cursor holds no registers
+#: through a register-heavy region (`tests/checker/park_sass.py`); and on the host (`tests/recorder/park_host.cu`, built with
+#: nvcc, no GPU) a parked cursor resumes to the same row and count.
+py_test(
+    name = "park_sass_test",
+    size = "small",
+    srcs = ["tests/checker/park_sass.py"],
+    args = ["$(rootpath //examples/checker:park.sass)", "$(rootpath //examples/checker:park.res)"],
+    data = ["//examples/checker:park.sass", "//examples/checker:park.res"],
+    main = "tests/checker/park_sass.py",
+)
+
+host_and_device_binary(
+    name = "park_host",
+    src = "tests/recorder/park_host.cu",
+    archs = ["sm_80"],
+    hdrs = [":headers"],
+    includes = ["include"],
+)
+
+py_test(
+    name = "park_host_test",
+    size = "small",
+    srcs = ["tests/recorder/park_host.py"],
+    args = ["$(rootpath :park_host.bin)"],
+    data = [":park_host.bin"],
+    main = "tests/recorder/park_host.py",
 )
 
 py_test(
