@@ -24,7 +24,7 @@ from pathlib import Path
 from .facts import SCHEMA, Card, Point, Rate, Rates
 
 #: the entry points' version this binding reads (`warpline_pricing_version`)
-VERSION = 2
+VERSION = 3
 #: the library's file, beside this module (the build's `//:warpline/_pricing.so`)
 LIBRARY = Path(__file__).with_name("_pricing.so")
 #: a refusal's reason (`Refusal`)
@@ -71,7 +71,8 @@ class _Speed(ctypes.Structure):
 
 
 class _CtaClass(ctypes.Structure):
-    _fields_ = [("cycles", ctypes.c_double), ("peak", ctypes.POINTER(ctypes.c_double)), ("count", ctypes.c_longlong)]
+    _fields_ = [("cycles", ctypes.c_double), ("peak", ctypes.POINTER(ctypes.c_double)), ("count", ctypes.c_longlong),
+                ("first_sm", ctypes.c_int), ("sms", ctypes.c_int)]
 
 
 class _Limits(ctypes.Structure):
@@ -288,10 +289,13 @@ def speed(rates: Rates, row: Rate, clock_ghz: float, situation=()) -> tuple[floa
 @dataclass(frozen=True)
 class Classed:
     """A CTA CLASS as the scheduler takes it: `count` CTAs (or units), each `cycles` alone at its declared situations, and its
-    `peak` cycles on each of the table's rows (the table's order; a device row's not read)."""
+    `peak` cycles on each of the table's rows (the table's order; a device row's not read). It runs on `sms` SMs from SM
+    `first_sm` (SMs per role; 0: every SM of the launch)."""
     cycles: float
     peak: tuple
     count: int
+    first_sm: int = 0
+    sms: int = 0
 
 
 @dataclass(frozen=True)
@@ -320,7 +324,7 @@ def schedule(rates: Rates, classes: list[Classed], sms: int, slots: int) -> Sche
     lib, built = library(), card_of(rates)
     n = len(rates.rows)
     peaks = [(ctypes.c_double * n)(*c.peak) for c in classes]
-    given = (_CtaClass * max(1, len(classes)))(*[_CtaClass(c.cycles, p, int(c.count)) for c, p in zip(classes, peaks)])
+    given = (_CtaClass * max(1, len(classes)))(*[_CtaClass(c.cycles, p, int(c.count), int(c.first_sm), int(c.sms)) for c, p in zip(classes, peaks)])
     scratch = (ctypes.c_double * (slots + sms * n))()
     heap = (ctypes.c_int * max(1, slots))()
     out = _Schedule()

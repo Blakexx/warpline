@@ -329,6 +329,55 @@ class Classes(unittest.TestCase):
                 self.floor_of(bad, h100 if "shared" in needle or "fit" in needle else None)
             self.assertIn(needle, str(e.exception))
 
+    def on(self, doc, **sms):
+        """The work `doc` with the named classes placed on SMs (`name=1`, `name="rest"`)."""
+        for c in doc["classes"]:
+            if c["name"] in sms:
+                c["sms"] = sms[c["name"]]
+        return doc
+
+    def test_a_class_on_the_sms_it_names(self):
+        """SMS PER ROLE: a searcher (50 cycles) on 1 SM beside 4 writers (100 each) on the rest of 4 SMs a CTA each: the
+        writers take 3 slots, the 4th waits (200); unplaced, the 4th would take the searcher's SM (150)."""
+        search = ("searcher", 1, {"shared": {"read": 6400}})
+        write = ("writer", 4, {"shared": {"read": 12800}})
+        loose = self.floor_of(classed(search, write, ctas_per_sm=1)).schedule
+        placed = self.floor_of(self.on(classed(search, write, ctas_per_sm=1), searcher=1, writer="rest")).schedule
+        self.assertEqual((loose.cycles, loose.busiest), (150.0, 0))
+        self.assertEqual((placed.cycles, placed.busiest, placed.ctas, placed.waves), (200.0, 1, 5, 2))
+
+    def test_a_class_on_k_sms(self):
+        """4 CTAs of 100 cycles on 2 of 4 SMs: 2 a slot, 200; on all 4, 100. Counted classes take their SMs in order."""
+        tile = ("tile", 4, {"shared": {"read": 12800}})
+        self.assertEqual(self.floor_of(classed(tile, ctas_per_sm=1)).schedule.cycles, 100.0)
+        self.assertEqual(self.floor_of(self.on(classed(tile, ctas_per_sm=1), tile=2)).schedule.cycles, 200.0)
+        other = ("other", 2, {"shared": {"read": 6400}})
+        both = self.floor_of(self.on(classed(tile, other, ctas_per_sm=1), tile=2, other=2)).schedule
+        self.assertEqual((both.cycles, both.busiest), (200.0, 0))      # other on SMs 2, 3 (50 each), tile on 0, 1 (2 a slot)
+        two = self.floor_of(self.on(classed(("a", 3, {"shared": {"read": 12800}}), ("b", 1, {"shared": {"read": 6400}}),
+                                           ctas_per_sm=2), a="rest", b=1)).schedule
+        self.assertEqual((two.cycles, two.slots), (100.0, 8))          # a on SMs 1..3 (6 slots), b on SM 0
+
+    def test_the_devices_streams_price_a_class_over_its_sms(self):
+        """A writer on 1 of 4 SMs reaches its SM's share of the HBM rate (128 B/ns over 4 SMs: 32): 400 ns, not 100."""
+        write = ("writer", 1, {"hbm": {"read": 12800}})
+        self.assertEqual(self.floor_of(classed(write, ctas_per_sm=1)).device_ns, 100.0)
+        self.assertEqual(self.floor_of(self.on(classed(write, ctas_per_sm=1), writer=1)).device_ns, 400.0)
+
+    def test_sms_refusals(self):
+        one = ("a", 2, {"shared": {"read": 1}})
+        def refused(doc, needle, **kw):
+            with self.assertRaises(floor.FloorError) as e:
+                self.floor_of(self.on(doc, **kw))
+            self.assertIn(needle, str(e.exception))
+        refused(classed(one, ctas_per_sm=1), "a whole count, 1 or more", a=0)
+        refused(classed(one, ctas_per_sm=1), "a whole count", a=1.5)
+        refused(classed(one, ctas_per_sm=1), "past the launch's 4", a=5)
+        refused(classed(one, ("b", 1, {"shared": {"read": 1}}), ctas_per_sm=1), "take all 4", a=4, b="rest")
+        refused(classed(one, ("b", 1, {"shared": {"read": 1}}), persistent=2), "place none", a=2, b=1)
+        with self.assertRaises(floor.FloorError):
+            floor.load_work(json.dumps(self.on(classed(one, ctas_per_sm=1), a="all")))
+
     def test_refusals(self):
         def refused(doc, needle):
             with self.assertRaises(floor.FloorError) as e:
