@@ -21,6 +21,7 @@ Row row(std::string stream, std::string extra, double rate, double spread, bool 
   r.rate = rate;
   r.runs = {rate * (1 - spread), rate};
   r.clock = 1.9;
+  r.nvml_mhz = 1900;
   r.sms = 132;
   r.ok = ok;
   return r;

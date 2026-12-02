@@ -60,11 +60,13 @@ enum Kind : int {
 enum Refusal : int { kPriced = 0, kNoRow = 1, kNoSituation = 2 };
 
 //: A SITUATION past the clock (the schema's `situations`): the warpgroups of an SM issuing at once (0: not stated) and
-//: whether the steps form a dependent chain (-1: not stated, 0, 1). A key a point does not state matches any declared; a key
-//: a usage does not declare matches any point
+//: whether the steps form a dependent chain (-1: not stated, 0, 1) and whether the MMA's A operand comes from registers
+//: (1) or from shared memory (0; -1: not stated, the default). A key a point does not state matches any declared; a key a
+//: usage does not declare matches any point
 struct Situation {
   int warpgroups;
   int chain;
+  int a_registers = -1;
 };
 
 //: A POINT of a row: its rate in the stream's native unit, the SM clock it ran at (0: every clock's), its situation
@@ -123,7 +125,7 @@ struct Price {
 };
 
 //: no situation declared: any point's
-WARPLINE_PRICING_FN constexpr Situation any_situation() { return Situation{0, -1}; }
+WARPLINE_PRICING_FN constexpr Situation any_situation() { return Situation{0, -1, -1}; }
 
 WARPLINE_PRICING_FN constexpr bool same_text(const char* a, const char* b) {
   if (a == nullptr || b == nullptr) return a == b;
@@ -179,11 +181,12 @@ WARPLINE_PRICING_FN constexpr bool part_of(int whole, int part) {
 //: whether a point holds in a declared situation: every key it states is the declared one's, where declared
 WARPLINE_PRICING_FN constexpr bool matches(const Situation& point, const Situation& declared) {
   return (point.warpgroups == 0 || declared.warpgroups == 0 || point.warpgroups == declared.warpgroups) &&
-         (point.chain < 0 || declared.chain < 0 || point.chain == declared.chain);
+         (point.chain < 0 || declared.chain < 0 || point.chain == declared.chain) &&
+         (point.a_registers < 0 || declared.a_registers < 0 || point.a_registers == declared.a_registers);
 }
 
 WARPLINE_PRICING_FN constexpr bool same_situation(const Situation& a, const Situation& b) {
-  return a.warpgroups == b.warpgroups && a.chain == b.chain;
+  return a.warpgroups == b.warpgroups && a.chain == b.chain && a.a_registers == b.a_registers;
 }
 
 WARPLINE_PRICING_FN constexpr double distance(double a, double b) { return a > b ? a - b : b - a; }

@@ -1,6 +1,6 @@
 // probes/common/wgmma.cuh -- THE WARPGROUP MMA, sm_90a's (docs/specs/floor/floor.md#the-probes). `wgmma_rate(N)`: m64nNk16 bf16 into
-// f32, both operands shared tiles, in each SITUATION (docs/specs/floor/floor.md#points-by-situation): 1 to 4 warpgroups a CTA
-// issuing at once, each its steps INDEPENDENT (alternately into 2 accumulators, a loop of commit groups of STEPS steps,
+// f32, in each SITUATION (docs/specs/floor/floor.md#points-by-situation): the OPERAND SOURCE (A from a shared tile, or from
+// registers: `a_registers`, B a shared tile either way), 1 to 4 warpgroups a CTA issuing at once, each its steps INDEPENDENT (alternately into 2 accumulators, a loop of commit groups of STEPS steps,
 // STEPS swept: `chain` false) or a dependent CHAIN (into one accumulator, a group of 8 steps less a group of 4, over 4, the
 // group's round trip apart: `chain` true); a `tensor` row each, its rate a step's 4 warp instructions a cycle an SM.
 // GUARDED: the kernels' bodies compile on sm_90a alone (the image of another architecture is an empty kernel), and a
@@ -90,6 +90,51 @@ __device__ __forceinline__ void wgmma_ss<64>(float (&d)[32], uint64_t a, uint64_
 #endif
 }
 
+//: m64nNk16, bf16 into f32, A from REGISTERS (4 words of bf16 pairs a thread: the warpgroup's A fragment), B a shared tile:
+//: `d` += A B (the register-A form has no transpose-A immediate)
+template <int N>
+__device__ void wgmma_rs(float (&d)[N / 2], const uint32_t (&a)[4], uint64_t b);
+
+template <>
+__device__ __forceinline__ void wgmma_rs<8>(float (&d)[4], const uint32_t (&a)[4], uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %9, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n8k16.f32.bf16.bf16 {%0, %1, %2, %3}, {%4, %5, %6, %7}, %8, p, 1, 1, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
+               : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "l"(b), "r"(1));
+#endif
+}
+
+template <>
+__device__ __forceinline__ void wgmma_rs<16>(float (&d)[8], const uint32_t (&a)[4], uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %13, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n16k16.f32.bf16.bf16 {%0, %1, %2, %3, %4, %5, %6, %7}, {%8, %9, %10, %11}, %12, p, 1, 1, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3]), "+f"(d[4]), "+f"(d[5]), "+f"(d[6]), "+f"(d[7])
+               : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "l"(b), "r"(1));
+#endif
+}
+
+template <>
+__device__ __forceinline__ void wgmma_rs<32>(float (&d)[16], const uint32_t (&a)[4], uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %21, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n32k16.f32.bf16.bf16 {%0, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15}, {%16, %17, %18, %19}, %20, p, 1, 1, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3]), "+f"(d[4]), "+f"(d[5]), "+f"(d[6]), "+f"(d[7]), "+f"(d[8]), "+f"(d[9]), "+f"(d[10]), "+f"(d[11]), "+f"(d[12]), "+f"(d[13]), "+f"(d[14]), "+f"(d[15])
+               : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "l"(b), "r"(1));
+#endif
+}
+
+template <>
+__device__ __forceinline__ void wgmma_rs<64>(float (&d)[32], const uint32_t (&a)[4], uint64_t b) {
+#if defined(__CUDA_ARCH_FEAT_SM90_ALL)
+  asm volatile("{ .reg .pred p; setp.ne.b32 p, %37, 0;\n"
+               "wgmma.mma_async.sync.aligned.m64n64k16.f32.bf16.bf16 {%0, %1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %16, %17, %18, %19, %20, %21, %22, %23, %24, %25, %26, %27, %28, %29, %30, %31}, {%32, %33, %34, %35}, %36, p, 1, 1, 0; }"
+               : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3]), "+f"(d[4]), "+f"(d[5]), "+f"(d[6]), "+f"(d[7]), "+f"(d[8]), "+f"(d[9]), "+f"(d[10]), "+f"(d[11]), "+f"(d[12]), "+f"(d[13]), "+f"(d[14]), "+f"(d[15]), "+f"(d[16]), "+f"(d[17]), "+f"(d[18]), "+f"(d[19]), "+f"(d[20]), "+f"(d[21]), "+f"(d[22]), "+f"(d[23]), "+f"(d[24]), "+f"(d[25]), "+f"(d[26]), "+f"(d[27]), "+f"(d[28]), "+f"(d[29]), "+f"(d[30]), "+f"(d[31])
+               : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "l"(b), "r"(1));
+#endif
+}
+
 //: a shared tile's bf16 elements, every one `v`, written by the CTA's threads
 __device__ __forceinline__ void fill_bf16(uint16_t* tile, int count, uint16_t v) {
   for (int i = threadIdx.x; i < count; i += blockDim.x) tile[i] = v;
@@ -153,6 +198,87 @@ __global__ void __launch_bounds__(kThreads, 1) wgmma_chain(int iters, float* out
   for (int j = 0; j < N / 2; ++j) out[(blockIdx.x * kThreads + threadIdx.x) * (N / 2) + j] = d[j];
 }
 
+//: A bf16 pair of 1.0s, a word of the A fragment (the register-A kernels' A operand: every element 1.0), the words of the 8
+//: steps' fragments (4 each) read from global memory once before the loop: a constant the assembler copies into each
+//: step's registers every trip, six instructions beside a step (the warp-level MMA's lesson, `instruction.cuh`)
+constexpr uint32_t kBf16Ones = 0x3F803F80u;
+constexpr int kAWords = 8 * 4;
+
+//: the fragments' words on the device, once
+inline const uint32_t* a_words_on_device() {
+  static uint32_t* words = nullptr;
+  if (!words) {
+    std::vector<uint32_t> ones(kAWords, kBf16Ones);
+    CK(cudaMalloc(&words, kAWords * 4));
+    CK(cudaMemcpy(words, ones.data(), kAWords * 4, cudaMemcpyHostToDevice));
+  }
+  return words;
+}
+
+//: TENSOR, INDEPENDENT STEPS, A FROM REGISTERS: `wgmma_rate`'s trip with A the thread's registers (words of 1.0s, held) and B
+//: the shared tile; each step adds 16 to every accumulator, exactly
+template <int N, int STEPS>
+__global__ void __launch_bounds__(kThreads, 1) wgmma_rate_ra(int iters, float* out, Span* s, const uint32_t* a_words) {
+  __shared__ alignas(128) uint16_t tile[(N / 8 * 256) / 2];
+  fill_bf16(tile, (N / 8 * 256) / 2, kBf16One);
+  async_fence();
+  const uint32_t at = shared_address(tile);
+  const uint64_t b = warpline::held(wgmma_desc(at, 8, 16));
+  uint32_t a[STEPS][4];  // each step its own fragment, read from global memory once, before the loop
+#pragma unroll
+  for (int m = 0; m < STEPS; ++m)
+#pragma unroll
+    for (int k = 0; k < 4; ++k) a[m][k] = a_words[m * 4 + k];
+  float c[2][N / 2] = {};
+  span_begin(s);
+#pragma unroll 1
+  for (int it = 0; it < iters; ++it) {
+    wgmma_fence();
+#pragma unroll
+    for (int m = 0; m < STEPS; ++m) wgmma_rs<N>(c[m & 1], a[m], b);
+    wgmma_commit_wait();
+  }
+#pragma unroll
+  for (int k = 0; k < 2; ++k)
+#pragma unroll
+    for (int j = 0; j < N / 2; ++j) wgmma_hold(c[k][j]);
+  span_end(s);
+  float* o = out + (blockIdx.x * kThreads + threadIdx.x) * N;
+#pragma unroll
+  for (int k = 0; k < 2; ++k)
+#pragma unroll
+    for (int j = 0; j < N / 2; ++j) o[k * (N / 2) + j] = c[k][j];
+}
+
+//: TENSOR, A CHAIN, A FROM REGISTERS: `wgmma_chain`'s trip with A the thread's registers
+template <int N, int STEPS>
+__global__ void __launch_bounds__(kThreads, 1) wgmma_chain_ra(int iters, float* out, Span* s, const uint32_t* a_words) {
+  __shared__ alignas(128) uint16_t tile[(N / 8 * 256) / 2];
+  fill_bf16(tile, (N / 8 * 256) / 2, kBf16One);
+  async_fence();
+  const uint32_t at = shared_address(tile);
+  const uint64_t b = warpline::held(wgmma_desc(at, 8, 16));
+  uint32_t a[STEPS][4];  // each step its own fragment, read from global memory once, before the loop
+#pragma unroll
+  for (int m = 0; m < STEPS; ++m)
+#pragma unroll
+    for (int k = 0; k < 4; ++k) a[m][k] = a_words[m * 4 + k];
+  float d[N / 2] = {};
+  span_begin(s);
+#pragma unroll 1
+  for (int it = 0; it < iters; ++it) {
+    wgmma_fence();
+#pragma unroll
+    for (int k = 0; k < STEPS; ++k) wgmma_rs<N>(d, a[k], b);
+    wgmma_commit_wait();
+  }
+#pragma unroll
+  for (int j = 0; j < N / 2; ++j) wgmma_hold(d[j]);
+  span_end(s);
+#pragma unroll
+  for (int j = 0; j < N / 2; ++j) out[(blockIdx.x * kThreads + threadIdx.x) * (N / 2) + j] = d[j];
+}
+
 //: THE GUARD: a primitive of sm_90a's run on a card of another compute capability refuses (its kernels there are empty)
 inline void sm90a_only(const Device& d, std::string_view what) {
   if (d.prop.major == 9 && d.prop.minor == 0) return;
@@ -161,11 +287,13 @@ inline void sm90a_only(const Device& d, std::string_view what) {
   std::exit(2);
 }
 
-//: the situation's words as a row's key: `"shape": "m64nNk16", "dtype": "bf16.f32", "warpgroups": W, "chain": ...`
+//: the situation's words as a row's key: `"shape": "m64nNk16", "dtype": "bf16.f32", "warpgroups": W, "chain": ...,
+//: "a_registers": ...` (A from registers, else from a shared tile)
 template <int N>
-std::string wgmma_key(int W, bool chain) {
+std::string wgmma_key(int W, bool chain, bool a_registers) {
   return ", \"shape\": \"m64n" + std::to_string(N) + "k16\", \"dtype\": \"bf16.f32\", \"warpgroups\": " +
-         std::to_string(W) + ", \"chain\": " + (chain ? "true" : "false");
+         std::to_string(W) + ", \"chain\": " + (chain ? "true" : "false") + ", \"a_registers\": " +
+         (a_registers ? "true" : "false");
 }
 
 //: the accumulators the CTAs' first `threads` threads wrote, `per` floats a thread, against `want`
@@ -182,32 +310,56 @@ inline std::string wgmma_check(const Device& d, int threads, int per, float want
 }
 
 //: INDEPENDENT STEPS at W warpgroups: STEPS swept, the row the count that did the most in time
-template <int N>
+template <int N, bool AREG>
 std::optional<Row> wgmma_independent(Device& d, std::string_view fact, int W) {
   const int S = d.sms, threads = W * kWarpgroup;
   return sweep<2, 4, 8>([&](auto n) -> std::optional<Row> {
     constexpr int T = decltype(n)::value;
     constexpr int iters = kWgmmaAll / T;
     return measure(d, S, static_cast<double>(T) * iters * (threads / 32) * S,
-                   {std::string(fact), wgmma_key<N>(W, false),
-                    "wgmma m64n" + std::to_string(N) + "k16 bf16 into f32, both operands shared tiles: " +
+                   {std::string(fact), wgmma_key<N>(W, false, AREG),
+                    "wgmma m64n" + std::to_string(N) + "k16 bf16 into f32, " +
+                        (AREG ? "A from registers, B a shared tile: " : "both operands shared tiles: ") +
                         std::to_string(W) + " warpgroups a CTA, each " + std::to_string(T) +
                         " steps a commit group alternately into 2 accumulators (a warp instruction each of its 4 warps)",
                     ""},
-                   [&] { wgmma_rate<N, T><<<S, threads>>>(iters, d.outf, d.spans); },
+                   [&] {
+                     if constexpr (AREG)
+                       wgmma_rate_ra<N, T><<<S, threads>>>(iters, d.outf, d.spans, a_words_on_device());
+                     else
+                       wgmma_rate<N, T><<<S, threads>>>(iters, d.outf, d.spans);
+                   },
                    [&] { return wgmma_check(d, threads, N, 16.0f * iters * (T / 2)); });
   });
+}
+
+//: a chain kernel's launch: the register-A form is given the fragments' words
+template <bool AREG, class Kernel>
+void launch_chain(Kernel kernel, int S, int threads, int iters, Device& d) {
+  if constexpr (AREG)
+    kernel<<<S, threads>>>(iters, d.outf, d.spans, a_words_on_device());
+  else
+    kernel<<<S, threads>>>(iters, d.outf, d.spans);
+}
+
+//: the chain kernel of an operand source
+template <int N, int T, bool AREG>
+constexpr auto chain_kernel() {
+  if constexpr (AREG)
+    return wgmma_chain_ra<N, T>;
+  else
+    return wgmma_chain<N, T>;
 }
 
 //: A CHAIN at W warpgroups: a step's own cycles, a group of 8 less a group of 4, over 4, each group's cycles the CTAs' mean
 //: over its iterations; the row's rate W warpgroups' 4 warp instructions over them, its runs each measurement's, the best
 //: (the fewest cycles) taken, its clock the 8-step group's launch's
-template <int N>
+template <int N, bool AREG>
 std::optional<Row> wgmma_chained(Device& d, std::string_view fact, int W) {
   const int S = d.sms, threads = W * kWarpgroup;
   constexpr int kChainIters = 4096;
   const auto group = [&](auto kernel) {
-    kernel<<<S, threads>>>(kChainIters, d.outf, d.spans);
+    launch_chain<AREG>(kernel, S, threads, kChainIters, d);
     CK(cudaDeviceSynchronize());
     CK(cudaGetLastError());
     std::vector<Span> sp(S);
@@ -219,23 +371,26 @@ std::optional<Row> wgmma_chained(Device& d, std::string_view fact, int W) {
     }
     return std::make_pair(cycles, clock);
   };
-  Row c{std::string(fact), wgmma_key<N>(W, true),
+  Row c{std::string(fact), wgmma_key<N>(W, true, AREG),
         std::to_string(W) + " warpgroups a CTA, each groups of 8 and of 4 wgmma m64n" + std::to_string(N) +
-            "k16 steps into one accumulator, a group's cycles less, over 4: " + std::to_string(W) +
-            " warpgroups' 4 warp instructions over a step's cycles",
+            (AREG ? "k16 steps (A from registers) into one accumulator," : "k16 steps into one accumulator,") +
+            " a group's cycles less, over 4: " + std::to_string(W) + " warpgroups' 4 warp instructions over a step's cycles",
         ""};
-  group(wgmma_chain<N, 4>), group(wgmma_chain<N, 8>);
+  group(chain_kernel<N, 4, AREG>()), group(chain_kernel<N, 8, AREG>());
   std::string check;
+  NvmlClock& card = nvml_clock();
+  card.start();
   for (int i = 0; i < kRepeats; ++i) {
-    const auto c4 = group(wgmma_chain<N, 4>);
+    const auto c4 = group(chain_kernel<N, 4, AREG>());
     check = wgmma_check(d, threads, N / 2, 16.0f * 4 * kChainIters);
-    const auto c8 = group(wgmma_chain<N, 8>);
+    const auto c8 = group(chain_kernel<N, 8, AREG>());
     if (check.rfind("exact", 0) == 0) check = wgmma_check(d, threads, N / 2, 16.0f * 8 * kChainIters);
     const double rate = 4.0 * W / ((c8.first - c4.first) / 4);
     c.runs.push_back(rate);
     if (rate > c.rate) c.rate = rate, c.clock = c8.second;
     if (check.rfind("exact", 0) != 0) break;
   }
+  c.nvml_mhz = card.stop();
   c.sms = S;
   c.check = check;
   c.ok = c.check.rfind("exact", 0) == 0;
@@ -243,11 +398,14 @@ std::optional<Row> wgmma_chained(Device& d, std::string_view fact, int W) {
   return chained([&](auto) { return std::optional<Row>(c); });
 }
 
+//: each operand source's (A from a shared tile, A from registers) every situation
 template <int N>
 void wgmma_rate_of(Device& d, std::string_view fact) {
   for (int W = 1; W <= 4; ++W) {
-    if (std::optional<Row> r = wgmma_independent<N>(d, fact, W)) d.rows.push_back(*r);
-    if (std::optional<Row> r = wgmma_chained<N>(d, fact, W)) d.rows.push_back(*r);
+    if (std::optional<Row> r = wgmma_independent<N, false>(d, fact, W)) d.rows.push_back(*r);
+    if (std::optional<Row> r = wgmma_chained<N, false>(d, fact, W)) d.rows.push_back(*r);
+    if (std::optional<Row> r = wgmma_independent<N, true>(d, fact, W)) d.rows.push_back(*r);
+    if (std::optional<Row> r = wgmma_chained<N, true>(d, fact, W)) d.rows.push_back(*r);
   }
 }
 
@@ -261,8 +419,8 @@ inline void wgmma_rate_run(Device& d, std::string_view fact, const Measure& m) {
   }
 }
 
-//: the warpgroup MMA's rate, m64nNk16 bf16 into f32, both operands shared (a `tensor` row a situation: 1 to 4 warpgroups,
-//: independent or a chain), `n` one of 8, 16, 32, 64; sm_90a's
+//: the warpgroup MMA's rate, m64nNk16 bf16 into f32 (a `tensor` row a situation: A from shared or from registers, 1 to 4
+//: warpgroups, independent or a chain), `n` one of 8, 16, 32, 64; sm_90a's
 constexpr Measure wgmma_rate(int n) {
   return n == 8 || n == 16 || n == 32 || n == 64 ? Measure{&wgmma_rate_run, n}
                                                   : throw "wgmma_rate: N is one of 8, 16, 32, 64";

@@ -56,6 +56,17 @@ nothing of warpline, and nothing of it is warpline's own: the floor (`//:shared`
 (`//:checker`) read it as any consumer does, and so may another project's code (a hardware descriptor that prices with the
 same numbers as the floor). `tests/test_facts.py` holds that it imports nothing of warpline.
 
+<a id="the-wheel"></a>
+
+### The wheel
+
+warpline ships ONE PLATFORM WHEEL, `warpline-<version>-py3-none-manylinux_x86_64.whl` (`bazel build //:wheel`), that carries the
+native pricing library (`warpline/_pricing.so`, built from `warpline/pricing.cc`; [the pricing primitive](../floor/floor.md#the-pricing-primitive))
+beside the Python: the floor binds it, so a wheel without it prices nothing, and a library of one platform makes the wheel a
+platform's (Blake, 2026-12-02, "don't mirror it"). fsla's split, a pure-Python wheel and a plugin wheel per toolchain, is not
+mirrored: warpline has no toolchain axis, its library is one file for one platform. A split is made only where a
+toolchain-specific binary appears. `//:test_wheel` holds the wheel's name and tag and the library inside, an x86-64 ELF.
+
 ### The command
 
 `warpline <verb>` (`python -m warpline`, `bazel run //:cli --`) has both modules' verbs and the common ones, listed by module in

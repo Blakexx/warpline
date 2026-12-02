@@ -40,7 +40,7 @@ py_test(
     data = [":table_test.bin"],
     imports = ["."],
     main = "test_record_card.py",
-    deps = ["//:facts"],
+    deps = ["//:facts", "//:shared"],
 )
 
 #: THE H100's RECORDING AT ITS CLOCKS: 8 device actions the router places on a card that serves their needs (the card to

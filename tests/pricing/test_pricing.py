@@ -34,17 +34,74 @@ class Header(unittest.TestCase):
                                                 "tensor", "issue"})
         self.assertEqual(pricing.enumerator("l2.shared"), "::warpline::pricing::kL2Shared")
 
-    def test_the_readers_rate_is_the_primitives(self):
-        """The facts reader's rate at a clock and a situation (`Rate.per_cycle_an_sm`) is the primitive's speed of a row of
-        one stream (a row of two is priced at the best of it and its parts: the floor's), on every row and situation."""
+
+def table(*rows) -> facts.Rates:
+    return facts.load_rates(json.dumps({"format": "warpline-rates/2", "device": "test card", "sms": 4,
+                                        "source": {"kind": "spec", "from": "the tests' card"}, "rows": list(rows)}))
+
+
+class ReadersOfRates(unittest.TestCase):
+    """THE ONE IMPLEMENTATION: a reader's rate at a clock and a situation is `pricing.rate_at` (the header's), the facts
+    hold the data alone."""
+
+    def test_a_rate_in_its_native_unit_at_a_clock(self):
+        """A clock-dependent row is a list of points: its rate at a clock is the faster of the two nearest it; a row of one
+        rate holds at every clock; an SM's own stream is a cycle an SM, a device's a nanosecond, its SMs at once."""
+        rates = table({"stream": "shared.read", "rate": 128}, {"stream": "hbm.read", "rate": 3200},
+                      {"stream": "l2.own", "points": [{"clock_ghz": 2.0, "rate": 8000}, {"clock_ghz": 1.0, "rate": 6000},
+                                                      {"clock_ghz": 1.5, "rate": 7000}]})
+        shared, hbm, own = rates.rows
+        self.assertEqual([pricing.rate_at(rates, own, c) for c in (0.5, 1.2, 1.8, 3.0)], [7000.0, 7000.0, 8000.0, 8000.0])
+        self.assertEqual(pricing.rate_at(rates, shared, 0.1), 128)
+        self.assertEqual((pricing.speed(rates, shared, 2.0), pricing.speed(rates, hbm, 2.0)), ((128, 256), (400, 800)))
+        self.assertEqual(pricing.speed(rates, own, 1.2)[1], 7000 / 4)
+
+    def test_a_rate_in_a_situation(self):
+        """At a declared situation each situation it matches gives the faster of its two nearest points, and the row the
+        fastest of those; a key not declared is any value's, a key a point does not state any declared; no point matching is
+        a gap (0), never another situation's rate; a key the stream is not situated by is refused. The operand source is a
+        situation of its own: the register-A and the shared-A form each have their points."""
+        tensor = {"stream": "tensor", "shape": "m64n8k16", "dtype": "bf16.f32"}
+        rates = table(
+            {**tensor, "warpgroups": 4, "chain": False, "points": [{"clock_ghz": 1.0, "rate": 0.5}, {"clock_ghz": 1.5, "rate": 0.45},
+                                                                   {"clock_ghz": 2.0, "rate": 0.4}]},
+            {**tensor, "warpgroups": 1, "chain": True, "a_registers": False, "rate": 0.2},
+            {**tensor, "points": [{"warpgroups": 1, "chain": True, "a_registers": True, "rate": 0.25},
+                                  {"warpgroups": 2, "chain": True, "rate": 0.3}]})
+        row = rates.rows[0]
+        at = lambda clock, **s: pricing.rate_at(rates, row, clock, s)  # noqa: E731
+        self.assertEqual((at(2.0), at(2.0, warpgroups=4, chain=False), row.rate), (0.45, 0.45, 0.5))
+        self.assertEqual((at(1.0, warpgroups=1, chain=True), at(1.0, warpgroups=1, chain=True, a_registers=False),
+                          at(1.0, warpgroups=1, chain=True, a_registers=True)), (0.25, 0.2, 0.25))
+        self.assertEqual((at(1.0, chain=True), at(1.0, warpgroups=2, a_registers=False)), (0.3, 0.3))
+        self.assertEqual(at(1.0, warpgroups=3), 0)
+        self.assertEqual(at(1.0, warpgroups=1, chain=False), 0)
+        with self.assertRaises(pricing.PricingError) as e:
+            at(1.0, lanes=1)
+        self.assertIn("lanes is no situation of tensor", str(e.exception))
+        peak = table({**tensor, "rate": 0.5}).rows[0]
+        self.assertEqual(pricing.rate_at(table({**tensor, "rate": 0.5}), peak, 1.0, {"warpgroups": 1, "chain": True}), 0.5)
+
+    def test_the_rate_holds_between_the_boundaries(self):
+        """The facts' boundaries (the clocks at which a situation's two nearest points change) are where the primitive's rate
+        can change: between two neighbouring boundaries it is one value, on every row and situation of the H100."""
         rates = H100.rates
-        for clock in (*CLOCKS, 0.5, 1.2, 2.5):
-            for r in rates.rows:
-                if r.stream in ("hbm", "shared"):
+        for r in rates.rows:
+            edges = (0.0, *r.boundaries(), 4.0)
+            for s in ((), *r.situations()):
+                for lo, hi in zip(edges, edges[1:]):
+                    probes = {pricing.rate_at(rates, r, lo + (hi - lo) * f, dict(s)) for f in (0.05, 0.5, 0.95)}
+                    self.assertEqual(len(probes), 1, (r.label, s, lo, hi))
+
+    def test_the_primitive_reads_each_situation_the_facts_name(self):
+        """On every row and situation of the H100, the primitive's rate is that situation's own point's where the situation
+        has one point at the clock of that point (the point itself is among the two nearest)."""
+        rates = H100.rates
+        for r in rates.rows:
+            for p in r.points:
+                if p.clock_ghz is None:
                     continue
-                for s in ((), *r.situations()):
-                    self.assertEqual(pricing.speed(rates, r, clock, s),
-                                     (r.per_cycle_an_sm(clock, dict(s)), r.per_ns_an_sm(clock, dict(s))), (r.label, s, clock))
+                self.assertGreaterEqual(pricing.rate_at(rates, r, p.clock_ghz, dict(p.situation)), p.rate, (r.label, p))
 
 
 class GeneratedHeader(unittest.TestCase):
@@ -63,7 +120,8 @@ class GeneratedHeader(unittest.TestCase):
         for x in speeds:
             r = rates.rows[x["row"]]
             s = () if x["situation"] is None else tuple(
-                (k, v) for k, v in (("chain", None if x["situation"][1] < 0 else bool(x["situation"][1])),
+                (k, v) for k, v in (("a_registers", None if x["situation"][2] < 0 else bool(x["situation"][2])),
+                                    ("chain", None if x["situation"][1] < 0 else bool(x["situation"][1])),
                                     ("warpgroups", x["situation"][0] or None)) if v is not None)
             self.assertEqual((x["cycle"], x["ns"]), pricing.speed(rates, r, x["clock"], s), x)
 

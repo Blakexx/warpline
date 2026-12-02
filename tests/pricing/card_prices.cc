@@ -41,8 +41,8 @@ int main() {
       for (int i = 0; i < c.rows[r].count; ++i) {
         const p::Situation s = c.points[c.rows[r].first + i].situation;
         const p::Speed at = p::speed(c, r, clock, s);
-        std::printf("{\"clock\": %.17g, \"row\": %d, \"situation\": [%d, %d], \"cycle\": %.17g, \"ns\": %.17g}\n", clock, r,
-                    s.warpgroups, s.chain, at.cycle, at.ns);
+        std::printf("{\"clock\": %.17g, \"row\": %d, \"situation\": [%d, %d, %d], \"cycle\": %.17g, \"ns\": %.17g}\n", clock, r,
+                    s.warpgroups, s.chain, s.a_registers, at.cycle, at.ns);
       }
     }
     const p::Price q = price_at(clock);

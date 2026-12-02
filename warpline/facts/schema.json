@@ -40,12 +40,13 @@
    {"name": "shared.read", "covers": ["shared.read"], "scope": "sm", "unit": "bytes"},
    {"name": "shared.write", "covers": ["shared.write"], "scope": "sm", "unit": "bytes"},
    {"name": "shared", "covers": ["shared.read", "shared.write"], "scope": "sm", "unit": "bytes"},
-   {"name": "tensor", "covers": ["tensor"], "scope": "sm", "unit": "MMA warp instructions", "keyed_by": ["shape", "dtype"], "situated_by": ["warpgroups", "chain"], "doc": "a row an MMA, `shape` (m16n8k16, m64n64k16) and `dtype` (f16.f32), its rate a warp instruction a cycle an SM (a warpgroup MMA's step is one of each of its 4 warps'), at each situation its probe measured: the warpgroups issuing at once and whether the steps form a dependent chain"},
+   {"name": "tensor", "covers": ["tensor"], "scope": "sm", "unit": "MMA warp instructions", "keyed_by": ["shape", "dtype"], "situated_by": ["warpgroups", "chain", "a_registers"], "doc": "a row an MMA, `shape` (m16n8k16, m64n64k16) and `dtype` (f16.f32), its rate a warp instruction a cycle an SM (a warpgroup MMA's step is one of each of its 4 warps'), at each situation its probe measured: the warpgroups issuing at once, whether the steps form a dependent chain and whether A comes from registers or shared memory"},
    {"name": "issue", "covers": ["issue"], "scope": "sm", "unit": "warp instructions", "keyed_by": ["class"], "doc": "`issue` prices every warp instruction (the MMAs too); `issue.<class>` one instruction class, spelled as a static manifest's `class/<name>`"}
   ],
   "situations": [
    {"name": "warpgroups", "type": "count", "doc": "the warpgroups of an SM issuing the instruction at once, a warpgroup 4 warps (a warp-level MMA's warps over 4)"},
-   {"name": "chain", "type": "flag", "doc": "whether each warp's (each warpgroup's) steps form a dependent chain, each into the accumulator the one before it wrote (true), or are independent, as many in flight as the probe swept (false)"}
+   {"name": "chain", "type": "flag", "doc": "whether each warp's (each warpgroup's) steps form a dependent chain, each into the accumulator the one before it wrote (true), or are independent, as many in flight as the probe swept (false)"},
+   {"name": "a_registers", "type": "flag", "doc": "whether the MMA's A operand comes from registers (true: a warp-level MMA's fragments, a warpgroup MMA's register-A form) or from shared memory (false: a warpgroup MMA's descriptor), the operand source of the instruction a kernel issues"}
   ],
   "costs": [
    {"name": "shared.port", "unit": "cycles a 128 bytes", "keyed_by": ["op"], "doc": "the shared-memory port's cycles a 128 bytes that a load hitting the L2 holds it (`op`: `ld.global.cg`, `cp.async.cg`, `cp.async.ca`, 16 bytes a lane): the cycles an ldmatrix stream beside it (8 warps beside the load's 8) loses, over the bytes the load moves"},

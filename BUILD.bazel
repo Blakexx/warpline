@@ -559,5 +559,18 @@ py_wheel(
     summary = "A kernel's timeline, read out of stamps: a name and a clock value on a warp's lane.",
     license = "Apache-2.0",
     entry_points = {"console_scripts": ["warpline = warpline.command:run"]},
+    #: ONE PLATFORM WHEEL (docs/specs/platform/modules.md#the-wheel): it carries the native pricing library
+    #: (`warpline/_pricing.so`, one file), so it is `py3-none-manylinux_x86_64`; no pure-Python wheel beside a plugin's
+    platform = "manylinux_x86_64",
     deps = [":package"],
+)
+
+#: THE WHEEL's test (`tests/test_wheel.py`): its name and tag, and the native pricing library inside, an x86-64 ELF. No GPU.
+py_test(
+    name = "test_wheel",
+    size = "small",
+    srcs = ["tests/test_wheel.py"],
+    args = ["$(rootpath :wheel)"],
+    data = [":wheel"],
+    main = "tests/test_wheel.py",
 )

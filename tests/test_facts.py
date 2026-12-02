@@ -118,46 +118,47 @@ class Rates(unittest.TestCase):
                          [("issue", ("float",), "issue.float", "sm"), ("l2.shared", (64,), "l2.shared@64", "device"),
                           ("tensor", ("m16n8k16", "f16.f32"), "tensor m16n8k16 f16.f32", "sm")])
 
-    def test_a_rate_in_its_native_unit_at_a_clock(self):
-        """An SM's own stream's rate is a cycle an SM, a device's a nanosecond (its SMs at once); at an SM clock each is
-        both. A clock-dependent row is a list of points: its rate at a clock is the faster of the two nearest it."""
+    def test_a_clock_dependent_row_is_a_list_of_points(self):
+        """A clock-dependent row is a list of points, kept in the order of their clocks; the facts hold the DATA only: the
+        selection of a rate at a clock and a situation is the pricing primitive's alone (`tests/pricing/test_pricing.py`),
+        and no reader here selects (`Rate` has no `rate_at`, the one implementation is `warpline.pricing.rate_at`)."""
         rows = facts.load_rates(json.dumps({**RATES, "rows": [
             {"stream": "shared.read", "rate": 128}, {"stream": "hbm.read", "rate": 3200}, {"stream": "l2.own", "points": [
                 {"clock_ghz": 2.0, "rate": 8000, "locked_mhz": 1980}, {"clock_ghz": 1.0, "rate": 6000},
                 {"clock_ghz": 1.5, "rate": 7000}]}]})).rows
         shared, hbm, own = rows
-        self.assertEqual((shared.per_cycle_an_sm(2.0), shared.per_ns_an_sm(2.0)), (128, 256))
-        self.assertEqual((hbm.per_ns_an_sm(2.0), hbm.per_cycle_an_sm(2.0)), (800, 400))
         self.assertEqual([(p.clock_ghz, p.rate) for p in own.points], [(1.0, 6000.0), (1.5, 7000.0), (2.0, 8000.0)])
-        self.assertEqual((own.rate, own.rate_at(0.5), own.rate_at(1.2), own.rate_at(1.8), own.rate_at(3.0)),
-                         (8000.0, 7000.0, 7000.0, 8000.0, 8000.0))
+        self.assertEqual((own.rate, shared.rate, hbm.rate), (8000.0, 128, 3200))
         self.assertEqual(own.boundaries(), (1.5,))
-        self.assertEqual(own.per_ns_an_sm(1.2), 7000 / 4)
-        self.assertEqual((shared.rate_at(0.1), shared.boundaries()), (128, ()))
+        self.assertEqual(shared.boundaries(), ())
+        for gone in ("rate_at", "nearest", "per_cycle_an_sm", "per_ns_an_sm"):
+            self.assertFalse(hasattr(facts.Rate, gone), gone)
+        self.assertFalse(hasattr(facts.Point, "matches"))
 
     def test_a_rate_that_depends_on_its_situation_is_a_list_of_points(self):
-        """A tensor row's points are keyed by the warpgroups issuing at once and whether the steps form a chain, as by the
-        clock: at a declared situation, each of its situations that matches gives the faster of its two points nearest the
-        clock, and the row the fastest of those; a key not declared is any value's. A probe's table writes a row a
-        situation: one row of their points."""
+        """A tensor row's points are keyed by the warpgroups issuing at once, whether the steps form a chain and whether A
+        comes from registers, as by the clock; a key the stream is not situated by is refused, and the in-flight count (the
+        probe's own way of reaching peak within a situation) is no situation. A probe's table writes a row a situation:
+        one row of their points."""
         tensor = {"stream": "tensor", "shape": "m64n8k16", "dtype": "bf16.f32"}
         row = facts.load_rates(json.dumps({**RATES, "rows": [
             {**tensor, "warpgroups": 4, "chain": False, "points": [{"clock_ghz": 1.0, "rate": 0.5}, {"clock_ghz": 1.5, "rate": 0.45},
                                                            {"clock_ghz": 2.0, "rate": 0.4}]},
-            {**tensor, "warpgroups": 1, "chain": True, "rate": 0.2},
-            {**tensor, "points": [{"warpgroups": 2, "chain": True, "rate": 0.3}]}]})).row("tensor", "m64n8k16", "bf16.f32")
-        self.assertEqual(row.situations(), ((("chain", False), ("warpgroups", 4)), (("chain", True), ("warpgroups", 1)),
-                                            (("chain", True), ("warpgroups", 2))))
-        self.assertEqual((row.rate, row.rate_at(2.0), row.rate_at(2.0, {"warpgroups": 4, "chain": False})), (0.5, 0.45, 0.45))
-        self.assertEqual((row.rate_at(1.0, {"warpgroups": 1, "chain": True}), row.rate_at(1.0, {"chain": True})), (0.2, 0.3))
-        self.assertEqual(row.boundaries(), (1.5,))
-        for declared, needle in (({"warpgroups": 3}, "holds no point at warpgroups 3"), ({"lanes": 1}, "lanes is no situation")):
-            with self.assertRaises(facts.FactsError) as e:
-                row.rate_at(1.0, declared)
-            self.assertIn(needle, str(e.exception))
-        #: a point that states no situation holds at every one: a spec's peak prices any declared situation
-        peak = facts.load_rates(json.dumps({**RATES, "rows": [{**tensor, "rate": 0.5}]})).row("tensor", "m64n8k16", "bf16.f32")
-        self.assertEqual(peak.rate_at(1.0, {"warpgroups": 1, "chain": True}), 0.5)
+            {**tensor, "warpgroups": 1, "chain": True, "a_registers": False, "rate": 0.2},
+            {**tensor, "points": [{"warpgroups": 2, "chain": True, "a_registers": True, "rate": 0.3}]}]})).row(
+                "tensor", "m64n8k16", "bf16.f32")
+        self.assertEqual(sorted(row.situations()), sorted(((("chain", False), ("warpgroups", 4)),
+                                            (("a_registers", False), ("chain", True), ("warpgroups", 1)),
+                                            (("a_registers", True), ("chain", True), ("warpgroups", 2)))))
+        self.assertEqual((row.rate, row.boundaries()), (0.5, (1.5,)))
+        self.assertEqual(facts.SCHEMA.streams["tensor"].situated_by, ("warpgroups", "chain", "a_registers"))
+        self.assertNotIn("in_flight", facts.SCHEMA.situations)
+        #: a recording's own `in_flight` (the count the sweep took) is the probe's evidence: it is read as no situation
+        counted = facts.load_rates(json.dumps({**RATES, "rows": [{**tensor, "rate": 0.5, "in_flight": 4}]})).rows[0]
+        self.assertEqual(counted.situations(), ((),))
+        self.refused({**RATES, "rows": [{**tensor, "rate": 0.5, "a_registers": 1}]}, "a_registers is true or false")
+        self.refused({**RATES, "rows": [{"stream": "shared.read", "rate": 1, "a_registers": True}]},
+                     "a_registers is no situation of shared.read")
 
     def test_a_first_format_table_reads_as_its_canonical_equal(self):
         """A `/1` table's rates are a cycle an SM at a clock: an SM's own stream's is kept, a device's is its rate x its
@@ -209,9 +210,6 @@ class Cards(unittest.TestCase):
         self.assertEqual(by_slug, by_device)
         self.assertEqual(by_slug, h100.rates)
         self.assertEqual((by_slug.sms, by_slug.source["kind"]), (132, "measured"))
-        #: its warpgroup MMA's chain, one warpgroup alone: a step of m64n8k16 18 cycles, its 4 warp instructions over them
-        chain = by_slug.row("tensor", "m64n8k16", "bf16.f32").rate_at(1.5, {"warpgroups": 1, "chain": True})
-        self.assertAlmostEqual(chain, 4 / 18)
         with self.assertRaises(facts.FactsError) as e:
             facts.rates_of("no such card")
         self.assertIn("h100-80gb-hbm3", str(e.exception))

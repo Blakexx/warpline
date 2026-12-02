@@ -129,6 +129,42 @@ def _rows(points: dict[tuple, list[dict]], first: dict[tuple, dict]) -> list[dic
     return rows
 
 
+#: THE TOLERANCE of the probe's clock against the card's own: a launch's clock (a CTA's `clock64()` over its `globaltimer`)
+#: within this fraction of the SM clock NVML reported during it agrees (docs/specs/probes/clocks.md#light-load)
+CLOCK_TOLERANCE = 0.05
+
+
+def clock_evidence(tables: list[dict]) -> list[dict]:
+    """THE CARD'S OWN SM CLOCK BESIDE THE PROBE'S (docs/specs/probes/clocks.md#light-load): each recording's every sweep count that
+    carries both clocks (`clock_ghz`, the probe's, and `nvml_sm_ghz`, NVML's sampled while its launches ran), the row, its
+    situation and lock, the two clocks, their ratio and whether they `agree` within `CLOCK_TOLERANCE`; `taken` marks the count
+    a row's point reads (`_in_time`). A recording of a probe before this reading has none."""
+    out = []
+    for t in sorted(tables, key=lambda t: t.get("locked_mhz") or 0):
+        for r in t.get("rows", []):
+            counts = [p for p in r.get("sweep", []) if "clock_ghz" in p and "nvml_sm_ghz" in p]
+            if not counts:
+                continue
+            taken = _in_time(r) if "sweep" in r else {}
+            for p in counts:
+                ratio = p["clock_ghz"] / p["nvml_sm_ghz"]
+                out.append({"locked_mhz": t.get("locked_mhz"), "stream": r["stream"],
+                            **{k: r[k] for k in ("footprint", "shape", "dtype") if k in r}, **_where(r),
+                            "in_flight": p.get("in_flight"), "probe_ghz": p["clock_ghz"], "nvml_ghz": p["nvml_sm_ghz"],
+                            "ratio": round(ratio, 4), "agree": abs(ratio - 1) <= CLOCK_TOLERANCE,
+                            "taken": p is taken or p == taken})
+    return out
+
+
+def clock_disagreements(evidence: list[dict]) -> list[str]:
+    """The counts a POINT IS TAKEN FROM whose probe clock disagrees with the card's own: each is a point at a clock the card
+    did not run at, so the probe's clock measurement is fixed (docs/specs/probes/clocks.md#light-load) before the points are
+    kept."""
+    return [f"{e['stream']} {e.get('shape', '')} {e.get('dtype', '')} at {e['locked_mhz']} MHz, {e.get('in_flight')} in flight: the "
+            f"probe read {e['probe_ghz']} GHz, the card reported {e['nvml_ghz']} GHz".replace("  ", " ")
+            for e in evidence if e["taken"] and not e["agree"]]
+
+
 def merged(tables: list[dict]) -> dict:
     """THE CLOCK'S POINTS: recordings at several locked SM clocks as one table of facts (`KEEP`), each row the list of its
     points, one a recording and a situation (`SITUATION`: a probe writes a row a situation, the card one row a stream and
@@ -271,8 +307,24 @@ def written_from(recorded: list[Path], checkout: Path, old: bool = False) -> int
                              f"(a failed check is a probe's bug; a sweep with no plateau needs a wider one, probes/common/)")
         tables.append(table)
     table = merged(tables)
-    card = checkout / "warpline" / "facts" / "cards" / f"{facts.slug(facts.rates_from(table).device)}.json"
+    evidence = clock_evidence(tables)
+    off = clock_disagreements(evidence)
+    if off:
+        raise SystemExit("record_card: a point's clock disagrees with the card's own SM clock (NVML's, sampled during its "
+                         "launches): " + "; ".join(off) + ": the probe's clock measurement is the fault "
+                         "(docs/specs/probes/clocks.md#light-load)")
+    slug = facts.slug(facts.rates_from(table).device)
+    card = checkout / "warpline" / "facts" / "cards" / f"{slug}.json"
     write_card(card, table)
+    if evidence:
+        where = checkout / "probes" / "record" / "clocks" / f"{slug}.json"
+        where.parent.mkdir(parents=True, exist_ok=True)
+        where.write_text(json.dumps({"about": "the probe's clock beside the card's own reported SM clock, each sweep count of each "
+                                              "row at each lock (docs/specs/probes/clocks.md#light-load)",
+                                     "tolerance": CLOCK_TOLERANCE, "counts": evidence}, indent=1) + "\n")
+        light = [e for e in evidence if not e["agree"]]
+        print(f"wrote {where.relative_to(checkout)}: {len(evidence)} counts, {len(light)} where the probe's clock and the "
+              f"card's disagree (none taken as a point)")
     print(f"wrote the card {card.relative_to(checkout)} from {', '.join(map(str, recorded))}")
     return 0
 
