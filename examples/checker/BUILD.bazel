@@ -29,6 +29,16 @@ kernel_outputs(name = "collectives", src = "collectives.cu", arch = "sm_80", vis
 
 kernel_outputs(name = "mma", src = "mma.cu", arch = "sm_80", visibility = ["//visibility:public"])
 
+#: the cursor's park / resume (`tests/checker/park_sass.py`): a held cursor and a parked one around the same register-heavy region
+kernel_outputs(
+    name = "park",
+    src = "park.cu",
+    arch = "sm_90a",
+    hdrs = ["//:headers"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+)
+
 #: the kernels the three step rules (`step_serialized`, `accumulator_moved`, `wait_all_with_work`) are shown on, one function each
 [kernel_outputs(name = kernel, src = kernel + ".cu", arch = "sm_90a", visibility = ["//visibility:public"]) for kernel in [
     "serialized",

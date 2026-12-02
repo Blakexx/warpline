@@ -166,6 +166,33 @@ and recomputes a value it can derive at every use. `include/warpline/sink.cuh` h
 Neither proves the work is there: a project holds the kernel's SASS to what it means to measure with the checker's
 declarations ([declaring](declaring.md): a `sum` over its forms, a `bound` on a loop's class counts).
 
+## Park and resume
+
+A kernel at its register cap pays for the cursor's three words (`to`, `n`, `mine`: four registers) all the way through
+its peak. `cursor.park(where)` stores them to a slot YOU own and `cursor.resume(where)` loads them back, so between the
+two the cursor holds no register:
+
+```
+__shared__ Cursor<kCap>::Parked slot[kWarps];      // one 16-byte slot a warp, 16-aligned; the storage is the caller's
+cur.stamp(id);
+cur.park(&slot[warp]);                              // the cursor's registers are free from here ...
+... the register-heavy region ...
+cur.resume(&slot[warp]);                            // ... to here
+cur.stamp(id);                                      // lands where it would have, the count carried on
+```
+
+- The WHOLE warp calls each, converged. `park` stores one 16-byte entry (lane 0 stores; `to` and `n` are the warp's; the
+  warp's mask of writing lanes is kept, so `mine` comes back lane by lane); `resume` starts with a `__syncwarp()` and
+  loads it. They are `asm volatile`: the compiler can neither keep the parked registers alive nor reuse the values it saw.
+- The slot is not the recorder's: it manages no storage. A slot is read by the next `resume` of the warp that wrote it;
+  two warps never share one, and the same slot serves any number of park / resume pairs.
+- Between the two, do not call `stamp`, `mark`, `next` or `close` on the cursor: it holds what was last in its registers.
+- The layout (`Cursor<CAP>::Parked`: `to` 8 bytes, `n`, `writers`) is checked in the header on the host, so a host
+  program may size and place the slots. On the host `park` / `resume` are a one-lane copy (a test of the layout).
+- Park a cursor only across a region that peaks: it is a 16-byte store, a `__syncwarp` and a 16-byte load.
+  `examples/checker/park.cu` is two kernels around the same region; their SASS (`//:park_sass_test`) shows the parked
+  one needs fewer registers, with one 16-byte store and one 16-byte load and the region between them.
+
 ## What you still write yourself
 
 The kernel's own conditions and their switch; the site ids and the legend (id to name); where each warp's row is and its

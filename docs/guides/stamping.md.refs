@@ -6,6 +6,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/sampling.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/README.md"}
+{"pinned_at": "40804015673c", "reviewed": true, "sha256": "", "target": "examples/checker/park.cu"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/two_roles.cu"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/host.hpp"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/run.hpp"}

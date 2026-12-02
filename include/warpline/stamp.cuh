@@ -4,10 +4,12 @@
 //   stamp(at, id) / stamp_if(at, id, on)   the cycle counter's low word and an event id, stored at `at`
 //   mark(at, id)  / mark_if(at, id, on)    a stamp, then a second entry: the nanosecond timer, kind kTime (two entries)
 //   Cursor<CAP>                            an optional cursor over a row; a user may address entries themselves
+//   cursor.park(where) / cursor.resume(where)   the cursor's state to a slot the caller owns, and back (registers free)
 //   dump(to, from, count)                  copy a shared-memory ring's entries to a global row
 // There is NO on/off switch here: a stamp you do not want is a stamp you do not write. Put your own `if constexpr` or
 // macro around the call (examples/two_roles.cu) and nothing is compiled. See docs/guides/stamping.md.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 #include "entry.hpp"
@@ -93,6 +95,15 @@ struct Cursor {
   uint32_t n;
   uint32_t mine;
 
+  // The cursor's state as it sits in the caller's slot: 16 bytes, 16-aligned (one STS.128 / LDS.128). `writers` is the
+  // warp's mask of lanes whose `mine` is 1, so a warp's cursor takes one slot, however `mine` was set. The layout is
+  // checked below, on the host, so a host program can size and place the slots (a `__shared__ Parked slot[WARPS]`).
+  struct alignas(16) Parked {
+    uint64_t to;
+    uint32_t n;
+    uint32_t writers;
+  };
+
   // The row `lane_row` of `rows` (rows are kRowEntries apart); `after`: entries already written to it.
   __device__ __forceinline__ void bind(Entry* rows, uint32_t lane_row, uint32_t after = 0) {
     to = rows + static_cast<size_t>(lane_row) * kRowEntries + kHead;
@@ -102,7 +113,7 @@ struct Cursor {
 
   // The address of the next entry, advancing; `on` says whether to store there: this is the writing lane and the
   // row has room. An entry past capacity is counted and not stored.
-  __device__ __forceinline__ Entry* next(uint32_t& on) {
+  __host__ __device__ __forceinline__ Entry* next(uint32_t& on) {
     on = mine & (n < CAP ? 1u : 0u);
     return to + n++;
   }
@@ -121,11 +132,50 @@ struct Cursor {
     mark_if(at, id, on);
   }
 
+  // PARK: store the state to `where`, a slot the caller owns (normally one per warp in shared memory; the recorder
+  // manages no storage), and RESUME: load it back. Between them the cursor's registers are free: touch the cursor
+  // between them and you read what was last there. Both are asm volatile, so the compiler can neither keep the
+  // parked registers alive nor hand the reload the values it saw. Called by the WHOLE warp, converged, with `to` and `n`
+  // the same in every lane (a warp's cursor always is); lane 0 stores, resume starts with a `__syncwarp()`.
+  __host__ __device__ __forceinline__ void park(Parked* where) const {
+#ifdef __CUDA_ARCH__
+    const uint32_t writers = __ballot_sync(0xffffffffu, mine);
+    const uint32_t first = lane_id() == 0;
+    const uint64_t at = reinterpret_cast<uint64_t>(to);
+    asm volatile(
+        "{\n .reg .pred p;\n .reg .b32 lo, hi;\n setp.ne.b32 p, %4, 0;\n mov.b64 {lo, hi}, %0;\n"
+        " @p st.v4.u32 [%1], {lo, hi, %2, %3};\n}" ::"l"(at), "l"(where), "r"(n), "r"(writers), "r"(first)
+        : "memory");
+#else
+    // On the host (a test of the layout, no warp): a one-lane warp, lane 0.
+    *where = Parked{reinterpret_cast<uint64_t>(to), n, mine ? 1u : 0u};
+#endif
+  }
+
+  __host__ __device__ __forceinline__ void resume(const Parked* where) {
+#ifdef __CUDA_ARCH__
+    __syncwarp();
+    uint32_t lo, hi, count, writers;
+    asm volatile("ld.v4.u32 {%0, %1, %2, %3}, [%4];" : "=r"(lo), "=r"(hi), "=r"(count), "=r"(writers) : "l"(where)
+                 : "memory");
+    to = reinterpret_cast<Entry*>((static_cast<uint64_t>(hi) << 32) | lo);
+    n = count;
+    mine = (writers >> lane_id()) & 1u;
+#else
+    to = reinterpret_cast<Entry*>(where->to);
+    n = where->n;
+    mine = where->writers & 1u;
+#endif
+  }
+
   // Write the count and the capacity to the row's head. Call once, at the kernel's exit.
   __device__ __forceinline__ void close() {
     if (mine) put(to - kHead, n, CAP);
   }
 };
+
+static_assert(sizeof(Cursor<>::Parked) == 16 && alignof(Cursor<>::Parked) == 16, "a parked cursor is one 16-byte slot");
+static_assert(offsetof(Cursor<>::Parked, n) == 8 && offsetof(Cursor<>::Parked, writers) == 12, "the parked layout");
 
 // Copy `count` entries from a shared-memory ring to a global row, `from` -> `to`. Run by ONE WARP, all its lanes,
 // where the caller chooses (a quiet phase edge, the window's end, the exit): each lane copies every 32nd entry.
