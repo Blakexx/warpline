@@ -1,4 +1,4 @@
-"""THE RUNNER (docs/run-layer.md): `warpline run` starts the user's command once, stamped, profiled or both, collects what it
+"""THE RUNNER (docs/guides/run-layer.md): `warpline run` starts the user's command once, stamped, profiled or both, collects what it
 wrote into the run's directory and writes the run manifest from those files with `run-manifest`'s code. The task here is a stub
 that copies records the recorder's helpers made; the profiler is a stub `ncu` on PATH that prints the profile rules' fixtures
 as its pages and logs how it was called, so no test needs a GPU or Nsight Compute."""

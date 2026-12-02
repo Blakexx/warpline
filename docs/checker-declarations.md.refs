@@ -1,9 +1,0 @@
-{"python": "3.14"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "b3be0280a34dada6", "target": "docs/checker-declarations.md#a-site"}
-{"pinned_at": "15c2bac62636", "reviewed": true, "sha256": "5064906ee54b0803", "target": "docs/checker-declarations.md#beyond-counts"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-manifest.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-notices.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker-profile.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "8120c63e977a5355", "target": "docs/checker-rules.md#compiler-expansions"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/checker.md"}
-{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/run-manifest.md"}

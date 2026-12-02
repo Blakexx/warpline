@@ -6,18 +6,18 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   kernels' run manifests), and several declarations files are read as one (`declare.joined`: a floor's bound and the
   project's coverage and waivers).
 - `warpline run-manifest [--record R]... [--profile CSV]... --place NAME [--launch I] [-o FILE] [--text]`: the RUN MANIFEST
-  of one launch of the kernel NAME (docs/run-manifest.md), from what the modules present give: the recorder the figures of
+  of one launch of the kernel NAME (docs/specs/run/run-manifest.md), from what the modules present give: the recorder the figures of
   the record(s), the checker the profile rules' findings, counters and instances on a profiler's exports, of the kernel's
   I-th launch in them with `--launch`. At least one input; an input whose module is absent is refused by name.
 - `warpline run [--stamps] [--profile SPEC]... [--place NAME [--launch I]] -o DIR -- <command>`: the user's command run once,
-  instrumented (`run.py`, docs/run-layer.md): its records and the profiler's exports collected into DIR, and, with `--place`,
+  instrumented (`run.py`, docs/guides/run-layer.md): its records and the profiler's exports collected into DIR, and, with `--place`,
   the run manifest written there from them (`DIR/run.manifest.json`, by `run-manifest`'s code). At least one instrument; an
   instrument whose module is absent is refused by name.
 - `warpline floor <work> --rates FILE|DEVICE --clock GHZ [--param NAME=VALUE]... [--parameters FILE] [--json] [-o FILE] [--bound FILE
   --factor F [--tolerance T] [--twin-tolerance T] [--kernel REGEX] [--figure launch/grid_ns|launch/ns|launch/cycles] [--reason TEXT]]`: a kernel's
-  FLOOR (`floor.py`, docs/floor.md), its work (a declaration's file, or a work function `module.path:function` called with
+  FLOOR (`floor.py`, docs/specs/floor/floor.md), its work (a declaration's file, or a work function `module.path:function` called with
   the cell the parameters make) over a card's rates (a rates table's file, a card's facts file, or a shipped card's name:
-  `facts.rates_of`, docs/facts.md), at the SM clock `--clock` (the floor is a function of it: the chain's cycles, the
+  `facts.rates_of`, docs/specs/facts/hardware-facts.md), at the SM clock `--clock` (the floor is a function of it: the chain's cycles, the
   device's nanoseconds and the clock they cross at are printed beside it), by phase, the stream that binds it and the
   counters it expects; with `--bound`, the declarations a run's manifests are judged by (`compare`): the time against the
   floor at each run's own clock, each counter (its band at `--clock`) and every stamped run's twin, written to FILE.
@@ -283,7 +283,7 @@ def register(sub) -> None:
     rn.set_defaults(fn=run_task)
     fl = sub.add_parser("floor", help="a kernel's FLOOR: its declared work over a device's measured rates, by phase, the "
                                       "stream that binds (--bound: the declarations a run manifest is judged by)")
-    fl.add_argument("work", help="the kernel's work: a declaration's file (`warpline-work/1`, docs/floor.md), or a work "
+    fl.add_argument("work", help="the kernel's work: a declaration's file (`warpline-work/1`, docs/specs/floor/floor.md), or a work "
                                  "function `module.path:function` called with the cell")
     fl.add_argument("--rates", metavar="FILE|DEVICE", required=True,
                     help="the card's rates: a rates table's file (`warpline-rates/2`, the probes'), a card's facts file "

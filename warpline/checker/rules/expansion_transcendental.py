@@ -1,4 +1,4 @@
-"""expansion_transcendental: a precise transcendental (the compiler's expansions: `_expansions.py`, docs/checker-rules.md#compiler-expansions). A finding an
+"""expansion_transcendental: a precise transcendental (the compiler's expansions: `_expansions.py`, docs/guides/writing-a-rule.md#compiler-expansions). A finding an
 expansion, at its source line where the listing's lines are given; refused unless a declaration opts it in at its site
 (`"at"`), with the reason."""
 from __future__ import annotations

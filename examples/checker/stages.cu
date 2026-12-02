@@ -12,7 +12,7 @@
 //   step_guarded    a tensor step under a condition                           step_predicated (quiet: a branch, not a predicate)
 //   stub_join       a divergent region after a suspended barrier wait         loop_convergence (quiet: the stub's return is no loop)
 //
-// Build, and save the three outputs the tests read (tests/checker/fixtures/stages/; docs/checker-model.md):
+// Build, and save the three outputs the tests read (tests/checker/fixtures/stages/; docs/specs/checker/model.md):
 //
 //   nvcc -arch=sm_90a -cubin stages.cu -o stages.cubin
 //   cuobjdump -sass stages.cubin > kernel.sass ; nvdisasm -bbcfg -poff stages.cubin > kernel.cfg.dot

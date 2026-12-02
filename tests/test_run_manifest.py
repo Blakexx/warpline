@@ -1,4 +1,4 @@
-"""THE RUN MANIFEST (docs/run-manifest.md): one file a run of a kernel, written by the common verb `run-manifest` from what each
+"""THE RUN MANIFEST (docs/specs/run/run-manifest.md): one file a run of a kernel, written by the common verb `run-manifest` from what each
 module present gives (the recorder the figures of the records, the checker the profile rules on a profiler's exports), and
 judged with the same checkers as the static manifest. The records are made with the recorder's own helpers; the exports are
 the profile rules' fixtures."""

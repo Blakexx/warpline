@@ -1,4 +1,4 @@
-"""THE HARDWARE FACTS (docs/facts.md): the schema, the shipped architectures and cards read against it, a rates table and its
+"""THE HARDWARE FACTS (docs/specs/facts/hardware-facts.md): the schema, the shipped architectures and cards read against it, a rates table and its
 refusals, a card's file and its refusals, the names a card and an architecture are found by, and that the module imports
 nothing of warpline. No GPU."""
 import json

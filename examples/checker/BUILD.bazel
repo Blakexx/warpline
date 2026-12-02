@@ -68,7 +68,7 @@ kernel_outputs(name = "ranges", src = "ranges.cu", arch = "sm_90a", lines = True
 #: `launch_bound_discarded` row counts
 kernel_outputs(name = "bound", src = "bound.cu", arch = "sm_90a", visibility = ["//visibility:public"])
 
-#: THE CHECKER AS TWO BUILD ACTIONS (`warpline_check`, docs/checker-manifest.md) on the compiled example kernels: the manifest of the
+#: THE CHECKER AS TWO BUILD ACTIONS (`warpline_check`, docs/specs/checker/manifest.md) on the compiled example kernels: the manifest of the
 #: cubin, then their comparison with the declarations (`*.declarations.json`); a refusal fails the build. The pinned toolkit
 #: runs `cuobjdump`, `nvdisasm` and `cu++filt`: no CUDA install. `:steps_check` also reads the build's messages (`steps.ptxas`).
 warpline_check(
@@ -103,7 +103,7 @@ warpline_check(
     toolkit = "@cuda_tools//:toolkit",
 )
 
-#: the manifest's checkers (docs/checker-manifest.md) from the declarations file, on the same kernel: bounds, a hash of the loop's
+#: the manifest's checkers (docs/specs/checker/manifest.md) from the declarations file, on the same kernel: bounds, a hash of the loop's
 #: figures, waivers, and the coverage check turned on (`"coverage": true`). `bazel build :manifest_check` passes; change a figure's
 #: value or the hash in `manifest.declarations.json` and the build refuses.
 warpline_check(
@@ -142,7 +142,7 @@ warpline_check(
     visibility = ["//visibility:public"],
 ) for kernel in ["steps", "mma", "collectives"]]
 
-#: THE COMPILER'S EXPANSIONS (docs/checker-rules.md#compiler-expansions): one kernel an expansion that the `expansion_*` rules
+#: THE COMPILER'S EXPANSIONS (docs/guides/writing-a-rule.md#compiler-expansions): one kernel an expansion that the `expansion_*` rules
 #: flag, and the clean forms none flags, compiled with line information (a finding names its source line)
 _EXPANSIONS = [
     "int_division",

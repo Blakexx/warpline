@@ -1,7 +1,7 @@
-"""`warpline_check_test`: the checker (docs/checker.md) as a Bazel test on a compiled kernel; `warpline_check`: the same as two
-build actions, the manifest and then the comparison, with the manifest file a side output (docs/checker-manifest.md), and
+"""`warpline_check_test`: the checker (docs/guides/checking.md) as a Bazel test on a compiled kernel; `warpline_check`: the same as two
+build actions, the manifest and then the comparison, with the manifest file a side output (docs/specs/checker/manifest.md), and
 `warpline_check_actions` the same two actions for a rule of the consumer's own (the rule that links the binary, so its build
-fails on a refusal). Each may judge the kernels' RUN MANIFESTS with the binary's (`runs`, docs/run-manifest.md) against the one
+fails on a refusal). Each may judge the kernels' RUN MANIFESTS with the binary's (`runs`, docs/specs/run/run-manifest.md) against the one
 declarations file; `warpline_compare_test` judges manifest files alone (a run manifest the project keeps)."""
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -27,7 +27,7 @@ def warpline_check_test(name, declare, binary = None, fixture = None, arch = Non
       notices: a list of labels of the build's saved messages (ptxas and nvcc output, a file a compile): each notice is
         read against the notice ledger, and one with no row is a refusal.
       ledger: a label of the project's ledger file (JSON), whose rows override or add to the module's base ledger.
-      runs: a list of labels of run manifests of the binary's kernels (`warpline run-manifest`, docs/run-manifest.md):
+      runs: a list of labels of run manifests of the binary's kernels (`warpline run-manifest`, docs/specs/run/run-manifest.md):
         judged with the binary's manifest against `declare`.
       notes: a label of a file of notes per rule, when they are not in `declare`.
       lines: a label of the binary's disassembly with source-line marks (`nvdisasm --print-line-info` of its cubin, built with
@@ -74,7 +74,7 @@ def warpline_compare_test(name, manifests, declare, notes = None, ledger = None,
       name: the test's name.
       manifests: a list of labels of manifest files (`warpline-run-manifest/1` or `warpline-manifest/1`), judged as one.
       declare: the project's declarations file (JSON): its `bound`s on the run's figures, its `violations` of the profile
-        rules, `waive`s and `coverage` (docs/run-manifest.md); or a list of such files, read as one (`declare.joined`: a
+        rules, `waive`s and `coverage` (docs/specs/run/run-manifest.md); or a list of such files, read as one (`declare.joined`: a
         floor's bound, `warpline_floor_bound`, beside the project's coverage and waivers).
       notes: a label of a file of notes per rule, when they are not in `declare`.
       ledger: a label of the project's ledger file, for the rule names its rows count under.
@@ -122,10 +122,10 @@ def warpline_check_actions(ctx, name, binary, declarations, arch = None, toolkit
 
     Args:
       ctx: the calling rule's context.
-      name: the outputs' stem in the rule's package: `<name>.manifest.json` (the manifest, docs/checker-manifest.md) and
+      name: the outputs' stem in the rule's package: `<name>.manifest.json` (the manifest, docs/specs/checker/manifest.md) and
         `<name>.check.txt` (the comparison's text).
       binary: the File of the compiled kernel (an executable, a library, a fatbin or a cubin).
-      declarations: the File of the declarations (JSON, docs/checker-declarations.md), for the one architecture read, or a list
+      declarations: the File of the declarations (JSON, docs/guides/declaring.md), for the one architecture read, or a list
         of Files read as one (`compare --declare A --declare B`): the declarations every architecture shares beside one
         architecture's own.
       arch: the image to read from a fat binary (`sm_90a`).
@@ -230,21 +230,21 @@ def warpline_check(name, binary, declarations, **kwargs):
     kernels' run manifests, `runs`) with the declarations. A refusal fails the build, printing itself; `bazel build :name`
     succeeds when nothing is refused.
 
-    The manifest file (`<name>.manifest.json`, docs/checker-manifest.md) is a side output, the output group `manifest`: a consumer
+    The manifest file (`<name>.manifest.json`, docs/specs/checker/manifest.md) is a side output, the output group `manifest`: a consumer
     reads it for the counts and sites the rules found (`filegroup(srcs = [":name"], output_group = "manifest")`).
 
     Args:
       name: the target's name; its default output is the comparison's text, `<name>.check.txt`.
       binary: a label whose single file is the compiled kernel (an executable, a library, a fatbin or a cubin).
-      declarations: a label of the project's declarations file (JSON, docs/checker-declarations.md), for the binary's
+      declarations: a label of the project's declarations file (JSON, docs/guides/declaring.md), for the binary's
         build target: one target is one architecture, so a declaration carries none; or a list of labels read as one, the
         declarations every architecture shares beside one architecture's own. It may hold the checkers over the
         kernels' manifests (`bound`, `hash`, `waive`, `present`, `"coverage": true`, `"strict": true`,
-        docs/checker-manifest.md): they run in the comparison.
+        docs/specs/checker/manifest.md): they run in the comparison.
       **kwargs: `arch` (the image to read from a fat binary), `toolkit` (a label of the CUDA toolkit's files, whose `bin/`
         holds `cuobjdump`, `nvdisasm` and `cu++filt`; none: the tools on PATH, which Bazel does not provide), `notices`
         (labels of the build's saved messages, a file a compile), `ledger`, `runs` (labels of run manifests of the binary's kernels,
-        docs/run-manifest.md), `notes`, `lines` (a label of the disassembly with source-line marks, so a finding names source
+        docs/specs/run/run-manifest.md), `notes`, `lines` (a label of the disassembly with source-line marks, so a finding names source
         lines), and the rule's common attributes (`tags`, `visibility`).
     """
     listed = declarations if type(declarations) == "list" else [declarations]

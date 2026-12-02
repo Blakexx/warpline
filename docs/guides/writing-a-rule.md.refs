@@ -1,0 +1,25 @@
+{"python": "3.14"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "4048c28a5adcdd02", "target": "docs/guides/checking.md#what-a-loop-holds"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "d2cb4eba772b1515", "target": "docs/guides/declaring.md#a-site"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "c01068814bad111a", "target": "docs/specs/checker/model.md#register-liveness"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "fc6b9b171bdc8668", "target": "docs/specs/checker/model.md#step-kinds"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "900d80e8820c791c", "target": "docs/specs/checker/model.md#the-example-kernels-and-their-saved-outputs"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/notices.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/profile.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/collectives.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/held_few.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/mma.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/serialized.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/stages.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/stages.cu::loop_join"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/fixtures/collectives"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/fixtures/mma"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/fixtures/rules"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/fixtures/stages"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/test_expansions.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/test_mma.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/test_rules.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/test_stage3.py"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checker/rules"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/checker/rules/_expansions.py"}

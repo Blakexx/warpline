@@ -1,0 +1,9 @@
+{"python": "3.14"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/checking.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "d2cb4eba772b1515", "target": "docs/guides/declaring.md#a-site"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "cc940bd60baad09c", "target": "docs/guides/declaring.md#beyond-counts"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "837b36df38d398c0", "target": "docs/guides/writing-a-rule.md#compiler-expansions"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/manifest.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/notices.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/profile.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}

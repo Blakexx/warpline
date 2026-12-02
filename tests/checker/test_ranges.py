@@ -1,4 +1,4 @@
-"""The registers' and the source's readers a consumer reads a cubin through (docs/checker-model.md#register-pressure): the line
+"""The registers' and the source's readers a consumer reads a cubin through (docs/specs/checker/model.md#register-pressure): the line
 grammar, the inline frames, the life-range marks and the pressure the flow computes over them, the opcode table, the cubin cache.
 The kernel is `examples/checker/ranges.cu`, compiled by the pinned toolkit (its outputs are `tests/checker/fixtures/ranges/`,
 which `//:fixtures_regenerated` holds to the toolkit); the rest are hand-made texts of the tools' forms. No toolkit, no GPU."""

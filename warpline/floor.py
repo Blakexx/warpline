@@ -1,8 +1,8 @@
-"""THE FLOOR: a kernel's lower bound from its work and a card's rates (docs/floor.md). The WORK is the design's model of a CTA
+"""THE FLOOR: a kernel's lower bound from its work and a card's rates (docs/specs/floor/floor.md). The WORK is the design's model of a CTA
 as a black box, by phase: what crosses it at each memory level and the compute the design requires, a function of the cell
 (a work function `module:function`, `work_of`, or a declaration's file whose expressions read the cell's numbers). The RATES
 are a table the probes wrote on a card (`probes/`), or one hand-written from a spec, its `source` saying which, read by the
-hardware facts (`warpline.facts`, docs/facts.md: the table's form, its streams and their scopes, and the shipped cards' measured
+hardware facts (`warpline.facts`, docs/specs/facts/hardware-facts.md: the table's form, its streams and their scopes, and the shipped cards' measured
 tables, `facts.rates_of`). Nothing here predicts a time: a floor is what the
 work cannot take less than, each stream's work over its rate, and the stream that binds it; and the work is held against
 what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is refused on every profiled run.
@@ -49,7 +49,7 @@ what the hardware counted (`COUNTERS`, `expected`), so a wrong work function is 
   members' summed work on the row (the largest member's where the members' streams differ; more where two share one),
   placed at its first member. THE LAUNCH FLOOR is the larger of the SM's CHAIN, the groups' floors on the SMs' own streams
   summed, and each DEVICE stream's work over the whole launch at its rate: the CTAs need not pass a phase together, so a
-  device stream one SM leaves idle another may fill (measured: the `serial` test kernel, docs/floor.md#the-floors-tests). Its
+  device stream one SM leaves idle another may fill (measured: the `serial` test kernel, docs/specs/floor/floor.md#the-floors-tests). Its
   binding row is the larger term's. A phase the design runs alone, proven serial, is `serial` with its reason: no
   overlapped form exists within the resources. It is priced like any other.
 - THE BOUND (`declarations`): the floor times a project's factor, as the `floor` declarations the checkers read
@@ -96,7 +96,7 @@ FIGURES = ("launch/grid_ns", "launch/ns", "launch/cycles")
 #: the stream's own rate (`expected`)
 TOLERANCE = 0.05
 #: the twin's band by default: a stamped run's time over its plain twin's within this share of 1 (coarse stamps, a launch's
-#: edges and a phase's starts, cost 3-4% of a window: docs/guide.md#5-coarse-first-then-one-detail-merged-on-anchors)
+#: edges and a phase's starts, cost 3-4% of a window: docs/guides/stamping.md#5-coarse-first-then-one-detail-merged-on-anchors)
 TWIN = 0.05
 
 

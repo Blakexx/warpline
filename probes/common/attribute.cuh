@@ -1,4 +1,4 @@
-// probes/common/attribute.cuh -- A FACT THE CARD STATES OF ITSELF (docs/facts.md): a runtime attribute read on the card the
+// probes/common/attribute.cuh -- A FACT THE CARD STATES OF ITSELF (docs/specs/facts/hardware-facts.md): a runtime attribute read on the card the
 // program runs on (`cudaDeviceGetAttribute`), written as the fact's value, measured by the program at its commit. `attribute`
 // names the attribute as the runtime spells it (one of `kAttributes`: a name it does not hold does not compile);
 // `compute_capability` is the card's, as `cc` spells it (major x 100 + minor x 10).

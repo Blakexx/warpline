@@ -1,4 +1,4 @@
-// probes/common/facts.cuh -- WARPLINE'S FACTS LIST as a descriptor answers it (docs/facts.md): every fact the schema names
+// probes/common/facts.cuh -- WARPLINE'S FACTS LIST as a descriptor answers it (docs/specs/facts/hardware-facts.md): every fact the schema names
 // (`warpline/facts/schema.json`), in its order: an architecture's facts, a card's, the rates' streams and the costs.
 // `//:test_probes` holds this list to the schema's, so a fact the schema gains is a fact every descriptor must answer.
 #pragma once

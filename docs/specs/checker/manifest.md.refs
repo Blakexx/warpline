@@ -1,0 +1,15 @@
+{"python": "3.14"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "4048c28a5adcdd02", "target": "docs/guides/checking.md#what-a-loop-holds"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/declaring.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/model.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "f20ccf24beb4587c", "target": "docs/specs/floor/floor.md#the-bound-and-the-idle-check"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "03c40c88d5ba463e", "target": "docs/specs/floor/floor.md#the-twin-check"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/platform/modules.md"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "2baf984e044d9e80", "target": "docs/specs/run/run-manifest.md#in-the-build-graph"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "6211300bd4c57be6", "target": "docs/specs/run/run-manifest.md#judging-values-that-vary"}
+{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "68761886a9f968b4", "target": "docs/specs/run/run-manifest.md#with-the-static-manifest-one-declarations-file"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/manifest.declarations.json"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/checker/shifted/held_many.cu"}
+{"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/manifest.py"}

@@ -1,4 +1,4 @@
-"""THE HARDWARE FACTS (docs/facts.md): the standard facts of GPU architectures and cards, and a card's measured rates, as
+"""THE HARDWARE FACTS (docs/specs/facts/hardware-facts.md): the standard facts of GPU architectures and cards, and a card's measured rates, as
 versioned files with a schema, for any consumer. This module imports nothing of warpline: the floor, the checker's rules and
 its runner read it as any other consumer does (`@warpline//:facts`, or the files themselves, `@warpline//:facts_files`).
 
@@ -531,7 +531,7 @@ def rates_of(given: str) -> Rates:
         known = cards()
         if not (known.get(given) or known.get(slug(given))):
             raise FactsError(f"rates: {given!r} is no file and no known card (the shipped: {', '.join(known) or 'none'}; a "
-                             f"card's own is the probe's table, docs/floor.md#the-probes)")
+                             f"card's own is the probe's table, docs/specs/floor/floor.md#the-probes)")
         found = card(given)
     _need(isinstance(found, Card) and found.rates is not None, f"rates: {given} holds no rates (a card's file with `rates`)")
     return found.rates

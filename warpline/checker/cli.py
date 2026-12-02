@@ -196,7 +196,7 @@ def register(sub) -> None:
                         "against the one declarations file; repeat for several")
     c.add_argument("--notes", metavar="FILE", help="the project's notes per rule ({\"notes\": {rule: text}}), printed "
                    "after a refusal's fix; the declarations file may carry them too")
-    c.add_argument("--manifest", metavar="FILE", help="also write the binary's manifest (docs/checker-manifest.md) to FILE")
+    c.add_argument("--manifest", metavar="FILE", help="also write the binary's manifest (docs/specs/checker/manifest.md) to FILE")
     c.add_argument("--fixture", action="store_true",
                    help="the argument is the stem of saved tool outputs (STEM.sass, .cfg.dot, .res), not a binary")
     c.add_argument("--arch", help="the binary's architecture to read (sm_90a); needed for a fat binary of several")

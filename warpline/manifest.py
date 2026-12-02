@@ -2,11 +2,11 @@
 A manifest is data, not a verdict: the checkers (`checkers.py`, `declare.py`, `warpline compare`) are the only readers that
 judge. This file holds what is about the files and not about where they came from: their form, their reading and writing,
 their validation and their fields. It imports neither module; the checker writes the static manifest, and a run manifest's
-parts are given by the module that reads each input (docs/run-manifest.md).
+parts are given by the module that reads each input (docs/specs/run/run-manifest.md).
 
 - THE STATIC MANIFEST, `warpline-manifest/1`, a build output: per PLACE (a kernel, or the function or file a notice names)
   each rule's count and sites and, for a kernel, its FIGURES: totals and, for each loop, what it holds and does
-  (docs/checker-manifest.md).
+  (docs/specs/checker/manifest.md).
 
       {"format": "warpline-manifest/1", "notices": 6, "said": [],
        "places": [{"place": "sample::tile()", "kernel": true, "name": "_ZN6sample4tileEv",
@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 
 FORMAT = "warpline-manifest/1"
 RUN_FORMAT = "warpline-run-manifest/1"
-#: how a static manifest's loops are keyed (docs/checker-manifest.md)
+#: how a static manifest's loops are keyed (docs/specs/checker/manifest.md)
 KEYS = ("source file and position", "nesting path")
 #: the run figures that are integers of the kernel's structure, not measurements that vary from run to run: the only run
 #: figures a bound may hold `exactly` (the lanes and roles a launch has, the stamps a ring dropped, the scopes whose launch
@@ -217,7 +217,7 @@ def twins(place: Place) -> dict[str, tuple[float, float]]:
 
 
 #: A STAMPED RUN'S EFFECTIVE SM CLOCK, GHz: its first scope's launch cycles over its nanoseconds (`launch/clock_ghz`, which
-#: the recorder writes beside them: docs/run-manifest.md), what a floor is judged at (warpline.floor)
+#: the recorder writes beside them: docs/specs/run/run-manifest.md), what a floor is judged at (warpline.floor)
 CLOCK = "launch/clock_ghz"
 
 

@@ -1,4 +1,4 @@
-// probes/common/program.cuh -- THE PROBE PROGRAM an architecture's descriptor is (docs/floor.md#the-probes): `run<D>` checks
+// probes/common/program.cuh -- THE PROBE PROGRAM an architecture's descriptor is (docs/specs/floor/floor.md#the-probes): `run<D>` checks
 // the descriptor `D` answers every fact of the list (`unanswered`, at compile time: `Unanswered`), then on the card measures each fact in
 // the descriptor's order by its primitives, and writes the card's table, `warpline-rates/1`: every row and cost whose check
 // is exact, and the facts the card states of itself (`facts`, each with what measured it).
@@ -6,7 +6,7 @@
 //   <arch>.bin rates.json COMMIT   # every row and cost; one whose check fails is not written and the program exits 1
 //
 // COMMIT is the probe's: the warpline commit this program was built from (a consumer's pin of warpline), written as the
-// table's `source` with the card's name (`{"kind": "measured", "card": ..., "probe": COMMIT}`, docs/floor.md#the-rates).
+// table's `source` with the card's name (`{"kind": "measured", "card": ..., "probe": COMMIT}`, docs/specs/floor/floor.md#the-rates).
 #pragma once
 #include <string>
 #include <string_view>
@@ -67,7 +67,7 @@ std::string sweep_text(const R& r, const char* value, bool device = false) {
 }
 
 //: WHETHER A RESULT IS VALID, as the recording says it (`"valid"`): its exact check held and, where it was swept, its sweep
-//: reached its plateau; else `"invalid"` says which. A card's writer rejects an invalid one (docs/floor.md#the-probes)
+//: reached its plateau; else `"invalid"` says which. A card's writer rejects an invalid one (docs/specs/floor/floor.md#the-probes)
 template <class R>
 std::string valid_text(const R& r) {
   const bool plateau = r.sweep.empty() || r.plateau;

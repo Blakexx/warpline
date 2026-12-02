@@ -1,4 +1,4 @@
-// probes/common/reduce.cuh -- THE REDUCE RATE (docs/floor.md#the-probes): fp32 adds into lines of global memory, a CTA's own
+// probes/common/reduce.cuh -- THE REDUCE RATE (docs/specs/floor/floor.md#the-probes): fp32 adds into lines of global memory, a CTA's own
 // lines or lines every CTA shares, every SM adding: an SM's cycles a 128 bytes added, the least of kRepeats launches after a
 // warm-up, swept over the reductions a warp a trip (TRIP) and the least taken. `reduce_rate`: one form and one placement (a
 // `global.reduce` cost). GUARDED: the two-wide form

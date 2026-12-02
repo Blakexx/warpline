@@ -1,19 +1,19 @@
-"""RECORD A CARD'S FACTS (docs/facts.md#a-card, docs/floor.md#the-probes): its architecture's probe program run on the card,
+"""RECORD A CARD'S FACTS (docs/specs/facts/hardware-facts.md#a-card, docs/specs/floor/floor.md#the-probes): its architecture's probe program run on the card,
 its table written into the card's facts file (`warpline/facts/cards/<device>.json`) as the card's `rates`, the card facts the
 probe measured (`sm_count`, `l2_bytes`: a runtime attribute each) as the card's own, each `measured_by` the probe at its
 commit, and the architecture facts it measured held to its architecture's file (a card that differs is refused). The card's
-file names the card and its architecture before its first recording (docs/facts.md#a-card); a card with no file is refused.
+file names the card and its architecture before its first recording (docs/specs/facts/hardware-facts.md#a-card); a card with no file is refused.
 A recording states per row and per cost whether it is VALID (`"valid"`: its exact check held and its sweep reached its
-plateau, docs/floor.md#the-probes); an invalid one is refused, named with the reason it gave (`invalid`): the hardware's
+plateau, docs/specs/floor/floor.md#the-probes); an invalid one is refused, named with the reason it gave (`invalid`): the hardware's
 peak may be above it, so a kernel could beat a floor priced at it.
 
-THE CARD RECORDS FACTS ONLY (docs/facts.md#a-card): a row is its stream and key, its SMs and its rate, or its points, each
+THE CARD RECORDS FACTS ONLY (docs/specs/facts/hardware-facts.md#a-card): a row is its stream and key, its SMs and its rate, or its points, each
 just `{"clock_ghz", "rate"}`; a cost its name, key and cycles; one provenance line (the table's `source`, and its `about`:
 the probe's file and commit, the locks). How a fact was measured (its runs, its sweep and plateau, the count in flight, the
 lock asked, the probe's words and its check) stays in the recordings (`rates.json`).
 
 THE CLOCK'S POINTS (`merged`): the card's probe is recorded at several locked SM clocks (the H100's: 8, 900 to 1980 MHz,
-`//probes/record:h100`), and a clock-dependent fact is a LIST OF POINTS (docs/facts.md#the-rates): each row of the card
+`//probes/record:h100`), and a clock-dependent fact is a LIST OF POINTS (docs/specs/facts/hardware-facts.md#the-rates): each row of the card
 holds one point a recording, its count that did the most work in time at its lock (`_in_time`): the SM clock that
 count's launch actually ran at (`clock_ghz`: a card under load may throttle below its lock) and its rate there in the
 stream's native unit; a fact that does not move with the clock (every point's rate equal) is its value, a `rate`. The
@@ -150,7 +150,7 @@ def write_card(card: Path, table: dict) -> None:
     architecture fact held to the architecture's file; read back as a card (its rates of the card, on its SMs)."""
     if not card.is_file():
         raise SystemExit(f"record_card: no card {card.name}: write the card's name and architecture first "
-                         f"(docs/facts.md#a-card), then record it")
+                         f"(docs/specs/facts/hardware-facts.md#a-card), then record it")
     doc = json.loads(card.read_text())
     table = dict(table)
     measured = table.pop("facts", {})

@@ -3,7 +3,7 @@
 `two_roles.cu` is a producer warp and a consumer warp handing a shared-memory tile back and forth over two named
 barriers, in a window loop. The stamps are switched by the file's own `constexpr` conditions (`Coarse`: the launch's
 two edges and each phase's start, as marks; `Detail`: every wait and arrival, as stamps). The host side is the run
-layer's pieces (`include/warpline/run.hpp`, [the run layer](../docs/run-layer.md)): the rows are a `Rows`, the launch whose
+layer's pieces (`include/warpline/run.hpp`, [the run layer](../docs/guides/run-layer.md)): the rows are a `Rows`, the launch whose
 record is written is inside a `Region` (what a profiler captures), and the record is written through
 `include/warpline/host.hpp`, into the run when `warpline run --stamps` runs the program, else to the path it is given.
 
@@ -39,7 +39,7 @@ See the compiled-out claim for yourself: the kernel with both switches off holds
 
 (The instantiation names are `ILb<Coarse>ELb<Detail>`.)
 
-## What a site compiles to (`cuobjdump -sass`, sm_86: ampere branch, unreproducible here)
+## What a site compiles to (`cuobjdump -sass`, sm_86)
 
 | site | instructions |
 |---|---|

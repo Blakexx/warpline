@@ -1,4 +1,4 @@
-// probes/common/core.cuh -- WHAT EVERY PRIMITIVE SHARES (docs/floor.md#the-probes): the card a program runs on and the
+// probes/common/core.cuh -- WHAT EVERY PRIMITIVE SHARES (docs/specs/floor/floor.md#the-probes): the card a program runs on and the
 // buffers its primitives share (`Device`), a launch's span on the nanosecond timer and the SM's cycle counter, the TIMED
 // LAUNCH (`measure`: the best of kRepeats launches after a warm-up, its exact check after the last), the table's words a
 // check folds, the checks' wording, and the rows, costs and facts a run writes.

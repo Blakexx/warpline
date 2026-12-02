@@ -1,4 +1,4 @@
-// probes/common/descriptor.cuh -- AN ARCHITECTURE'S DESCRIPTOR (docs/floor.md#the-probes): what `probes/<arch>.cu` states, a
+// probes/common/descriptor.cuh -- AN ARCHITECTURE'S DESCRIPTOR (docs/specs/floor/floor.md#the-probes): what `probes/<arch>.cu` states, a
 // constant array of answers, one a fact of warpline's facts list (`facts.cuh`, the schema's): the fact MEASURED by one or
 // more of the primitives this directory holds, each a function reference with its parameters (`Measure`), or NOT MEASURABLE
 // on the architecture, with why (`not_measurable`). `answered` is what the program's `static_assert` holds a descriptor to:

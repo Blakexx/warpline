@@ -1,4 +1,4 @@
-// probes/sm80.cu -- THE SM_80 DESCRIPTOR (docs/floor.md#the-probes): how a card of compute capability 8.x (the A100's sm_80
+// probes/sm80.cu -- THE SM_80 DESCRIPTOR (docs/specs/floor/floor.md#the-probes): how a card of compute capability 8.x (the A100's sm_80
 // SASS, which every 8.x card runs) measures each fact of warpline's facts list, by the primitives of `probes/common/` with
 // their parameters, or why it cannot. The program (`probes/common/program.cuh`) refuses to compile where a fact is left
 // unanswered, and writes the card's table:

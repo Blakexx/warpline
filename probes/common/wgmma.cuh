@@ -1,4 +1,4 @@
-// probes/common/wgmma.cuh -- THE WARPGROUP MMA, sm_90a's (docs/floor.md#the-probes). `wgmma_rate`: its throughput, 4
+// probes/common/wgmma.cuh -- THE WARPGROUP MMA, sm_90a's (docs/specs/floor/floor.md#the-probes). `wgmma_rate`: its throughput, 4
 // warpgroups a CTA each a loop of commit groups of STEPS m64n64k16 steps into 2 accumulators, STEPS swept (a `tensor`
 // row). `wgmma_step`: its latency chain, one warpgroup an SM, a group of 8 steps of m64nNk16 into one accumulator less a
 // group of 4, over 4 (a `wgmma.step` cost).

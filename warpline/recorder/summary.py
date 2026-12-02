@@ -319,7 +319,7 @@ def digest_many(sources: list[tuple[str, Record]], scope: str | None = None, anc
 # ------------------------------------------------------------------------------------------------ a run manifest's figures
 
 def run_figures(d: dict) -> RunPart:
-    """What the recorder gives a run manifest (docs/run-manifest.md): a digest's figures (`digest`, `digest_many`) under names a
+    """What the recorder gives a run manifest (docs/specs/run/run-manifest.md): a digest's figures (`digest`, `digest_many`) under names a
     bound can address, and the lines on what was not measured. Where the digest has null (no launch edges with ties, no
     window, a role's waits not stamped, a standard error several records do not give) the figure is absent and a line says
     why: never 0 in place of not measured. The records' names are not written; a record is named by its place among them.
@@ -388,7 +388,7 @@ def run_figures(d: dict) -> RunPart:
 
 
 def twin_figures(recs: list[Record]) -> tuple[dict | None, tuple[str, ...]]:
-    """What the records give a run manifest of their TWIN (docs/run-manifest.md): each record's `twin` (the same kernel with
+    """What the records give a run manifest of their TWIN (docs/specs/run/run-manifest.md): each record's `twin` (the same kernel with
     its stamps compiled out, timed in the same session), `{"plain", "recorded"}` for one record, by its place among several
     (`"1"`, ...); every record's or none, a line naming a record without one (two times above 0), so a run is never judged
     on part of its records' twins."""

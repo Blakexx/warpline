@@ -1,7 +1,7 @@
 """THE RECORDINGS AS DEVICE ACTIONS: a program run on the card the router places it on by its needs, its directory the
-action's output, which a run target then writes into the checkout. `probe_recording` (docs/floor.md#the-probes): a card's
+action's output, which a run target then writes into the checkout. `probe_recording` (docs/specs/floor/floor.md#the-probes): a card's
 probe program, its table (`rates.json`), written into the card's facts file by `bazel run //probes/record:card -- --from <it>`.
-`floor_recording` (docs/floor.md#the-floors-tests): the floor's test kernels' runs, judged by the floor's device test and
+`floor_recording` (docs/specs/floor/floor.md#the-floors-tests): the floor's test kernels' runs, judged by the floor's device test and
 written into the fixtures by `bazel run //tests/floor:record -- --from <it>`. Dev only, as the packages that declare them
 are (`probes/record/`, `tests/floor/`)."""
 

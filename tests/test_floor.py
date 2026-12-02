@@ -1,4 +1,4 @@
-"""THE FLOOR (docs/floor.md): a kernel's declared work over a device's measured rates, by phase, the stream that binds it, and
+"""THE FLOOR (docs/specs/floor/floor.md): a kernel's declared work over a device's measured rates, by phase, the stream that binds it, and
 the bound written from it, judged over a run manifest by the common checkers (the `bound`s, the `present` and the `idle`
 check). Synthetic declarations, rates and run manifests: no GPU."""
 import contextlib

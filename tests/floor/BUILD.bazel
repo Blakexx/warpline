@@ -1,4 +1,4 @@
-"""THE FLOOR'S TESTS (docs/floor.md#the-floors-tests): `floor_kernels.cu`, four kernels whose work is declared beside them
+"""THE FLOOR'S TESTS (docs/specs/floor/floor.md#the-floors-tests): `floor_kernels.cu`, four kernels whose work is declared beside them
 (`<name>.work.json`), built with the pinned toolkit; their runs on a card, recorded (`record.py`) and judged against the
 floor at the card's facts (`test_floor_fixtures.py`): on the card itself by the device test (`h100_test`), and with no GPU on
 the runs kept as test data (`fixtures/<device>/`, `fixtures_<device>`). The floor's own tests on synthetic inputs (`tile.*`)
