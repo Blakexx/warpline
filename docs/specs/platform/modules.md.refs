@@ -10,6 +10,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline"}
+{"pinned_at": "515521dad434", "reviewed": true, "sha256": "", "target": "include/warpline/pricing.hpp"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/recorder"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/test_command.py"}
@@ -25,5 +26,6 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/facts"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/floor.py"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/manifest.py"}
+{"pinned_at": "515521dad434", "reviewed": true, "sha256": "", "target": "warpline/pricing.py"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/recorder"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/run.py"}

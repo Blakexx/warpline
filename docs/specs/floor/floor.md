@@ -20,8 +20,8 @@ applies-to:
 A FLOOR is what a kernel's work cannot take less than on a card: each stream's work over the rate the card reached on it,
 and the stream that binds. It predicts nothing: it is a lower bound, and a project's target is a factor over it. Its inputs:
 
-- the kernel's WORK, a function of the CELL (the sizes and names that pick the kernel's instance) to its resource use, by
-  phase and by stream (`warpline-work/1`, [the work function](#the-work-function));
+- the kernel's WORK, a function of its DESCRIPTOR and its CELL (the sizes and names that pick the kernel's instance) to its
+  resource use, by phase and by stream, or by CTA class (`warpline-work/1`, [the work function](#the-work-function));
 - the card's RATES, a table (`warpline-rates/2`, [the hardware facts](../facts/hardware-facts.md)' form): measured by the probes on the card
   ([the probes](#the-probes)), a card's whose facts warpline ships ([the rates](#the-rates-warpline-rates2)), or
   hand-written from a spec sheet;
