@@ -6,6 +6,30 @@ your command once, collects what it wrote and writes the [run manifest](../specs
 the kernel ([the guide](stamping.md)): the stamps, their switch and which variant you run are yours; the runner is handed the
 command, built plain or stamped as you chose.
 
+## How a kernel is measured: the one way
+
+A kernel's TIME IS MEASURED ONE WAY, in two runs of the same task:
+
+1. THE BREAKDOWN comes from the profiler's samples, grouped into the kernel's own regions. Profile the PLAIN build (no stamps in
+   it) with the section `SourceCounters`: Nsight Compute samples every instruction of the kernel, whatever was compiled into
+   it, and warpline sums the samples by the region the kernel declares each instruction in (roles, phases): each region's share
+   of all samples, its stall reasons, its executed instructions and shared wavefronts ([the regions](#the-breakdown-the-profilers-samples-in-the-kernels-regions)).
+   Nothing is stamped for this and the kernel is not changed.
+2. THE TIMELINE comes from a FEW COARSE STAMPS: a window's edges and each phase's start (the launch's two edges and each phase
+   boundary), nothing inside a step loop. Coarse stamps cost the lab carry 1.1-4.4% of its time; stamps inside step loops cost
+   the library carry's stamped twin 57%, a different kernel and not the one measured.
+
+DETAIL STAMPS (a wait, an arrival, a step) are taken only on demand, for ONE phase in one run, and are never left in a build: a
+build with them in is a detail run, read beside the coarse ones, and is not the kernel's time.
+
+A STAMPED BUILD MORE THAN ABOUT 5% SLOWER THAN THE PLAIN ONE IS REFUSED. The gate is warpline's `twin` check, in the checker's
+declarations (`warpline/checkers.py`; `floor --bound` writes it, `--twin-tolerance`, default 0.05): `compare` judges each stamped
+run manifest's recorded time against its plain twin's (`twin/recorded` over `twin/plain`, `warpline::run::twin` takes the pair)
+and refuses one more than the tolerance from 1, or one with no twin ([the floor](../specs/floor/floor.md#the-twin-check)). A
+kernel with no stamped run manifest is refused too: unchecked never passes. Run the profiler on the plain build and the stamps
+on the stamped one: never both in one run, since the profiler replays the kernel and locks the clocks, which no timeline is read
+under.
+
 ## What you write in the task
 
 `include/warpline/run.hpp` (host C++17 over the CUDA runtime: `cuda_runtime.h`, `cuda_profiler_api.h`, linked with cudart,
@@ -17,7 +41,8 @@ as any CUDA host code; Bazel `@warpline//:run`) has three pieces, and `host.hpp`
   `rows.clear()` zeroes it again before another launch whose record you take.
 - `warpline::run::Region`, THE MARKED REGION: its start synchronizes the device and calls `cudaProfilerStart`, its end (`end()`,
   or leaving its scope) synchronizes and calls `cudaProfilerStop`. Under `warpline run --profile` the profiler captures the
-  kernels launched inside a region and none other; outside a profiler the two calls do nothing.
+  kernels launched inside a region and none other; outside a profiler the two calls do nothing. Launch the PLAIN variant inside
+  it: its samples are the breakdown.
 - `warpline::run::twin(plain, stamped, n = 5)`, THE TWIN: your plain variant's time and your stamped one's in this session, in
   nanoseconds (`Twin{plain, recorded}`, `Record::twin`'s two): `n` rounds of one plain launch then one stamped (each a callable
   that launches the kernel alone), each timed by two events, each variant's best round. A stamped run is judged against it
@@ -33,11 +58,13 @@ as any CUDA host code; Bazel `@warpline//:run`) has three pieces, and `host.hpp`
 warpline::run::Rows<kCap> rows(n_warps);                    // allocated and cleared before the region
 const auto t = warpline::run::twin([&] { my_kernel<false><<<grid, block>>>(rows.device(), args); },
                                    [&] { my_kernel<true><<<grid, block>>>(rows.device(), args); });
-rows.clear();
 {
-  warpline::run::Region region;                             // what the profiler captures
-  my_kernel<true><<<grid, block>>>(rows.device(), args);    // your stamped variant
+  warpline::run::Region region;                             // what the profiler captures: the PLAIN variant, for the breakdown
+  my_kernel<false><<<grid, block>>>(rows.device(), args);
 }                                                           // synchronized; the capture stops
+rows.clear();
+my_kernel<true><<<grid, block>>>(rows.device(), args);      // your coarse stamped variant, for the timeline
+cudaDeviceSynchronize();
 warpline::host::Record rec;                                 // the legend and the barriers (host.hpp)
 rec.name(kFill, "fill");
 rec.barrier("full", 1);
@@ -48,7 +75,10 @@ rows.collect(rec, [](uint32_t i) {
 rec.write_to_run("tile");                                   // DIR/records/tile.record.json under `warpline run --stamps`
 ```
 
-`examples/two_roles.cu` is a whole program built so; outside the runner it writes the record to the path it is given.
+`examples/two_roles.cu` is a whole program built so; outside the runner it writes the record to the path it is given. One such
+program serves both runs: `warpline run --profile SourceCounters --place <plain variant> ...` takes the region's samples and
+writes no record (`write_to_run` does nothing without `--stamps`); `warpline run --stamps --place <stamped variant> ...` takes the
+record and its twin and profiles nothing.
 
 THE CONTRACT, for a task that is not C++: the runner gives a stamped run's task the variable `WARPLINE_RECORD_DIR`, a directory
 it writes each record into as `<name>.record.json` ([the format](../specs/record/format.md), its `twin` timed by the task beside it); and a profiled run captures what the task launches
@@ -75,6 +105,8 @@ is. warpline has no Python host piece: its Python reads records and exports.
   with fsla-devtools' shared Nsight Compute pin (`pins/nsight_compute_pin.json`, a dev dependency, fetched as `@nsight_compute`
   by its archive's digest: `ncu` at the root, `@nsight_compute//:ncu`), so a run here names one Nsight Compute version;
   `CUDA_HOME` set to the root of that repository runs it.
+- `--regions FILE` and `--lines LISTING` (the checker's, with `--profile` and `--place`, given together): the profile's samples
+  grouped into the kernel's regions and written into the run manifest as `figures/regions` ([below](#the-breakdown-the-profilers-samples-in-the-kernels-regions)).
 - `--place NAME`: the kernel the run is of, as `run-manifest` takes it. With it the run manifest is written to
   `DIR/run.manifest.json` from the collected files by `run-manifest`'s code (the same bytes as `run-manifest` on those files,
   with the profiler's version said after the profile's lines); without it the files are collected and the `run-manifest`
@@ -93,7 +125,40 @@ region), and an export a reader refuses (a column it reads is missing: [the expo
 
 A stamped run that is also profiled is timed under the profiler's conditions: Nsight Compute locks the clocks to base by
 default (`--clock-control base`) and replays a kernel once a pass of its metrics, so its stamps describe the kernel so run.
-Take a timeline to compare with the plain kernel's from a run without `--profile`.
+That is why the two are separate runs ([the one way](#how-a-kernel-is-measured-the-one-way)): take the timeline, to compare with
+the plain kernel's, from a run without `--profile`, and the breakdown from the plain build's.
+
+## The breakdown: the profiler's samples in the kernel's regions
+
+    warpline run --profile SourceCounters --place NAME --regions regions.json --lines kernel.lines -o DIR -- <command>
+    warpline regions --profile DIR/source.0.csv --regions regions.json --lines kernel.lines [--place NAME] [--launch I]
+
+THE REGIONS are declared by the kernel's author, in a JSON file kept beside the kernel (`warpline-regions/1`): a region is a name
+and the SPANS of source it holds, a span `FILE` (the whole file) or `FILE:A-B` (its lines A to B; `FILE:A` one line). A file names
+the end of a source path (`carry_fold.cuh`, `carry/carry_fold.cuh`), as the build's line info spells it. That is the whole form:
+file and line ranges, the simplest that fits kernels written as a file a role (a header per role) or a range of lines a phase. A
+function is not a form (line info has no function names): name the lines it spans.
+
+    {"format": "warpline-regions/1",
+     "regions": {"fold": ["carry_fold.cuh"], "readout": ["carry_read.cuh", "kernel.cu:120-148"], "load": ["kernel.cu:40-88"]}}
+
+THE LISTING `--lines` is `nvdisasm --print-line-info` of the binary's cubin, built with `--generate-line-info` (`nvcc -lineinfo`):
+the same listing `check --lines` reads for a finding's source lines, read by the same code (`warpline/checker/readers.py`
+`source_lines`). Each instruction of the profile is joined to it by its offset in its function and takes its INNERMOST source line
+(a helper inlined into the kernel is the helper's own file and line, so a region of a helper's file takes it wherever it is
+inlined). Each instruction is in EXACTLY ONE region, or in `other` (the lines no region names, and an instruction with no line of
+its own, said): a line two regions name is refused, never counted twice. A region that holds no instruction of the profile is said.
+
+THE FIGURES, in the run manifest, `figures/regions/<region>/...` (each a field a `bound` may name; the declared order, then `other`):
+`samples` (the warp state samples at its instructions), `share` (of all the profile's samples), `executed` (warp instructions
+executed), `wavefronts` (shared-memory wavefronts) and `stalls/<reason>` (the samples by stall reason; a reason with none is
+left out). `warpline regions` prints them, the most sampled first, with each region's top reasons; `run-manifest --text` prints
+every field.
+
+IT REFUSES, naming what is missing: a profile without the section `SourceCounters` (it has no source page), a binary with no line
+info (`--generate-line-info`), a listing that is not the profiled kernel's build (no instruction of the profile is at an address of
+its function), a listing of several functions where none or several are the profiled kernel, a profile of several launches
+without `--launch`, and a regions file that is not one.
 
 ## Where it lives
 
@@ -103,13 +168,16 @@ module may import the other, so neither can hold a verb that uses both. Each mod
 `cli`, as it gives `run-manifest` its part: `RUN_TAKES`, a flag to a `run.Takes` (`start` before the task: a command prefix and
 environment variables; `collect` after it: the files, read as the `run-manifest` input `gives`, and the lines said). The
 recorder takes `--stamps` (`recorder/cli.py`), the checker `--profile` (`checker/cli.py`, which runs the profiler through
-`checker/runner.py`, the checker's one module that starts a process). A tree with one module's directory runs `warpline run`
+`checker/runner.py`, the checker's one module that starts a process) and gives the regions' part of a run manifest (`RUN_REGIONS`,
+`checker/regions.py`). A tree with one module's directory runs `warpline run`
 with that module's instrument and refuses the other's by name.
 
 ## On a card
 
-The tests run the runner on a stub task and a stub `ncu` (`tests/test_run.py`, `tests/run_stub.py`), with no GPU. On a machine
-with a GPU and Nsight Compute, the example is the check that the pieces and the profiler agree:
+The tests run the runner on a stub task and a stub `ncu` (`tests/test_run.py`, `tests/run_stub.py`), with no GPU, and the regions on
+a small kernel's source page and line info (`tests/checker/test_regions.py`). On a machine with a GPU and Nsight Compute, the
+example is the check that the pieces and the profiler agree (a check of the pieces, which stamps and profiles in one run; a
+measurement is the two runs above):
 
     bazel build //examples:two_roles @nsight_compute//:ncu
     CUDA_HOME="$(bazel info output_base)/external/fsla_devtools++environment+nsight_compute" \

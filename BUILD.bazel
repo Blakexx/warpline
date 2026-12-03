@@ -356,7 +356,7 @@ py_test(
     name = "test_run",
     size = "medium",
     srcs = ["tests/test_run.py", "tests/__init__.py", "tests/recorder/__init__.py", "tests/recorder/helpers.py"],
-    data = ["tests/run_stub.py"] + glob(["tests/checker/fixtures/profile_rules/**"]),
+    data = ["tests/run_stub.py"] + glob(["tests/checker/fixtures/profile_rules/**", "tests/checker/fixtures/regions/**"]),
     imports = ["tests"],
     main = "tests/test_run.py",
     deps = [":warpline"],

@@ -132,7 +132,7 @@ layer](run-layer.md)). It prints what each instrument
 collected and the manifest it wrote. Exit 0; 2 when refused (no instrument, no command, DIR not empty, an absent module's
 instrument, a task that exited nonzero, nothing collected, an export a reader refuses).
 
-`python -m warpline run-manifest [--record R]... [--profile CSV]... --place NAME [--launch I] [-o FILE] [--text]` writes the RUN
+`python -m warpline run-manifest [--record R]... [--profile CSV]... --place NAME [--launch I] [--regions FILE --lines LISTING] [-o FILE] [--text]` writes the RUN
 MANIFEST of one launch of the kernel NAME ([the run manifest](../specs/run/run-manifest.md)): its `figures` are the records' `summary` (the
 same code, the same defaults; several records read as `summary A B C` reads them), under paths a `bound` names, its `counters`
 and `instances` the launch's metrics on a profiler's details page, and its `rules` the profile rules on a profiler's exports.
@@ -142,6 +142,12 @@ and `instances` the launch's metrics on a profiler's details page, and its `rule
 `period_se`, `windows`) and each role's `period`, `work`, `work_share`, `waits` (`count`, `cycles`, `cycles_se` from `se`,
 `share`, `by_barrier`) and `phases` by label (`cycles`, `cycles_se` from `se`, `share`, `jitter`, `held`). A null of `summary` is an
 absent figure and a line of the file's `said`. `--text` prints every field, `path = value`, and the lines said.
+
+With `--regions FILE --lines LISTING` (a kernel's regions file and its binary's `nvdisasm --print-line-info` listing; `run` takes them too, with
+`--profile` and `--place`) the profile's samples are grouped into the kernel's regions and written as `figures/regions` (each region's
+`samples`, `share`, `executed`, `wavefronts` and `stalls` by reason): the breakdown of the kernel's time ([the run
+layer](run-layer.md#the-breakdown-the-profilers-samples-in-the-kernels-regions)). `python -m warpline regions --profile CSV --regions FILE --lines
+LISTING [--place NAME] [--launch I]` prints them as text, the most sampled region first; it belongs to the checker module.
 
 `python -m warpline compare <manifest> [<manifest> ...] --declare FILE [--declare FILE ...]` judges manifests, a binary's and its
 kernels' runs, against the project's declarations (exit 1 on a refusal) ([the manifest](../specs/checker/manifest.md#the-checkers-in-the-declarations)).

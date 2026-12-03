@@ -1,6 +1,7 @@
 {"python": "3.14"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "4048c28a5adcdd02", "target": "docs/guides/checking.md#what-a-loop-holds"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/run-layer.md"}
+{"pinned_at": "f320c74044db", "reviewed": true, "sha256": "ce11ee76eeb0c46b", "target": "docs/guides/run-layer.md#the-breakdown-the-profilers-samples-in-the-kernels-regions"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/manifest.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ad620e4937cd5b0d", "target": "docs/specs/checker/manifest.md#the-checkers-in-the-declarations"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}

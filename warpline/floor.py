@@ -101,7 +101,7 @@ FIGURES = ("launch/grid_ns", "launch/ns", "launch/cycles")
 #: the stream's own rate (`expected`)
 TOLERANCE = 0.05
 #: the twin's band by default: a stamped run's time over its plain twin's within this share of 1 (coarse stamps, a launch's
-#: edges and a phase's starts, cost 3-4% of a window: docs/guides/stamping.md#5-coarse-first-then-one-detail-merged-on-anchors)
+#: edges and a phase's starts, cost 1.1-4.4% of a window on the lab carry: docs/guides/stamping.md#5-coarse-first-then-one-detail-merged-on-anchors)
 TWIN = 0.05
 
 

@@ -6,6 +6,8 @@ ledger, notes or manifest file is not usable.
 - `warpline merge-manifests A B ... -o FILE`: the static manifests of a program's units, each made alone, as the one manifest of the program.
 - `warpline check <binary> --declare FILE`: the manifest judged in one command (`--manifest FILE` also writes it), with the
   kernels' run manifests (`--run FILE`, repeated) judged with it against the one declarations file.
+- `warpline regions --profile CSV --regions FILE --lines LISTING [--place NAME] [--launch I]`: a profile's per-instruction samples
+  grouped into the kernel's regions (`regions.py`), as text; the same figures are the run manifest's `regions`.
 - `warpline held <binary> [--kernel REGEX] [--lines FILE]`: what each loop of each kernel holds at its top, by where it was made
   (`held.py`), as text.
 
@@ -23,13 +25,14 @@ from __future__ import annotations
 import dataclasses
 import re
 import sys
+import subprocess
 from pathlib import Path
 
 from .. import checkers, command, declare
 from .. import cli as common
 from .. import manifest as formats
 from ..run import Collected, Started, Takes
-from . import held, manifest as manifest_mod, model, ncu, notices, readers, runner
+from . import held, manifest as manifest_mod, model, ncu, notices, readers, regions, runner
 from .rules import profile_registry, registry
 
 _USER_ERRORS = (declare.DeclarationError, checkers.CheckerError, notices.LedgerError, formats.ManifestError, formats.InputError,
@@ -85,6 +88,42 @@ def give_rules(paths: list[str], place: str, launch: int | None = None) -> forma
 
 #: what the checker gives a run manifest (`warpline/cli.py`)
 RUN_GIVES = {"--profile": give_rules}
+
+
+def _demangle(names: list[str]) -> dict[str, str]:
+    """`c++filt` over mangled names (a listing of several functions is read at the profiled kernel's)."""
+    done = subprocess.run([runner.demangler()], input="\n".join(names) + "\n", capture_output=True, text=True, check=True)
+    return readers.demangled(done.stdout, names)
+
+
+def give_regions(profile: list[str], regions_file: str, listing: str, place: str | None, launch: int | None = None,
+                 demangle=None) -> formats.RunPart:
+    """`run-manifest --regions`: the profile's samples grouped into the kernel's regions (`regions.regions_part`), the listing the
+    binary's line info (`--lines`); with `launch`, the exports narrowed first as `give_rules` does."""
+    texts = [Path(p).read_text() for p in profile]
+    try:
+        if launch is not None:
+            texts = manifest_mod.one_launch(texts, place, launch)
+        return regions.regions_part(texts, Path(regions_file).read_text(), Path(listing).read_text(), place, demangle or _demangle)
+    except (readers.ReaderError, runner.ToolError) as e:
+        raise formats.InputError(f"--regions: {e}") from e
+
+
+#: what the checker gives a run manifest's regions (`warpline/cli.py`)
+RUN_REGIONS = {"--regions": give_regions}
+
+
+def regions_binary(a) -> int:
+    """`regions`: the profile's samples grouped into the kernel's regions, as text (`regions.report`)."""
+    try:
+        part = give_regions(a.profile, a.regions, a.lines, a.place, a.launch)
+        sys.stdout.write(regions.report(part.figures["regions"]))
+        for line in part.said:
+            print(line)
+    except _USER_ERRORS as e:
+        print(f"warpline: {e}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def start_profile(out: Path, specs: list[str]) -> Started:
@@ -236,6 +275,18 @@ def register(sub) -> None:
                      "of a cubin built with `--generate-line-info`), so a finding names source lines; with --fixture, "
                      "`STEM.lines` is read when it exists")
     fa.set_defaults(fn=manifest_binary)
+    rg = sub.add_parser("regions", help="a profile's samples grouped into the kernel's regions: each region's share of the samples, "
+                                        "its reasons, executed instructions and shared wavefronts")
+    rg.add_argument("--profile", metavar="CSV", action="append", required=True,
+                    help="a Nsight Compute export of a profile with the section SourceCounters (`warpline run --profile` writes "
+                         "`source.<I>.csv`; with --launch, also the details page)")
+    rg.add_argument("--regions", metavar="FILE", required=True, help="the kernel's regions (`warpline-regions/1`)")
+    rg.add_argument("--lines", metavar="LISTING", required=True,
+                    help="the binary's disassembly with source-line marks (`nvdisasm --print-line-info` of a cubin built with "
+                         "`--generate-line-info`)")
+    rg.add_argument("--place", metavar="NAME", help="the kernel (its demangled name); default: the profile's lone kernel")
+    rg.add_argument("--launch", metavar="I", type=int, help="the kernel's I-th launch in the profile (needs its details page)")
+    rg.set_defaults(fn=regions_binary)
     mg = sub.add_parser("merge-manifests", help="the static manifests of a program's units, each read alone (`manifest`), written as one")
     mg.add_argument("manifest_file", nargs="+", help="a static manifest")
     mg.add_argument("-o", "--out", metavar="FILE", required=True, help="write the merged manifest here")

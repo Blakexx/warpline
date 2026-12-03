@@ -1,0 +1,28 @@
+	.target	sm_86
+//--------------------- .text._ZN6sample11tile_kernelILi0EEEv6Params --------------------------
+	.section	.text._ZN6sample11tile_kernelILi0EEEv6Params,"ax",@progbits
+        //## File "/build/execroot/_main/sample/kernel.cu", line 10
+        /*0000*/ IMAD.MOV.U32 R1, RZ, RZ, c[0x0][0x28]    ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
+        //## File "/build/execroot/_main/sample/kernel.cu", line 42
+        /*0010*/ LDG.E R4, [R2.64]                        ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
+        //## File "/build/execroot/_main/sample/carry_fold.cuh", line 7
+        //## File "/build/execroot/_main/sample/kernel.cu", line 60
+        /*0020*/ LDS R5, [R0]                             ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
+        //## File "/build/execroot/_main/sample/carry_fold.cuh", line 8
+        //## File "/build/execroot/_main/sample/kernel.cu", line 61
+        /*0030*/ FFMA R6, R4, R5, R6                      ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
+        //## File "/build/execroot/_main/sample/kernel.cu", line 60
+        /*0040*/ STS [R0], R6                             ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
+        /*0050*/ BAR.SYNC.DEFER_BLOCKING 0x0              ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
+        //## File "/build/execroot/_main/sample/kernel.cu", line 100
+        /*0060*/ LDS.U16 R20, [R0]                        ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
+        //## File "/build/execroot/_main/sample/kernel.cu", line 101
+        /*0070*/ EXIT                                     ; /* 0x0000000000000000 */
+                                                                       /* 0x000fe20000000000 */
