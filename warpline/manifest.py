@@ -54,8 +54,9 @@ KEYS = ("source file and position", "nesting path")
 #: edges the grid's span is over)
 STRUCTURAL = ("health/lanes", "health/roles", "health/dropped", "launch/scopes")
 #: the parts of a run's figures, in the file's order: the recorder's four and the records' twin, then the profiler's counters
-#: and its instanced metrics' instances
-RUN_PARTS = ("health", "launch", "window", "roles", "twin", "counters", "instances")
+#: and its instanced metrics' instances, then its samples grouped into the kernel's regions (`regions`: a region a key, with its
+#: `samples`, `share`, `executed`, `wavefronts` and `stalls` by reason)
+RUN_PARTS = ("health", "launch", "window", "roles", "twin", "counters", "instances", "regions")
 #: the parts only a record gives: a run manifest that holds one is a STAMPED run's (`stamped`)
 RECORDED = ("health", "launch", "window", "roles")
 

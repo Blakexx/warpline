@@ -1,8 +1,11 @@
 {"python": "3.14"}
 {"pinned_at": "5f31de6b662a", "reviewed": true, "sha256": "", "target": "docs/guides/declaring.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/run-layer.md"}
+{"pinned_at": "f320c74044db", "reviewed": true, "sha256": "1f43a81db8363897", "target": "docs/guides/run-layer.md#how-a-kernel-is-measured-the-one-way"}
+{"pinned_at": "f320c74044db", "reviewed": true, "sha256": "ce11ee76eeb0c46b", "target": "docs/guides/run-layer.md#the-breakdown-the-profilers-samples-in-the-kernels-regions"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "f5c869e7b4021d9a", "target": "docs/guides/stamping.md#13-keep-the-work-you-measure-the-sink-and-the-held-value"}
-{"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "03c40c88d5ba463e", "target": "docs/specs/floor/floor.md#the-twin-check"}
+{"pinned_at": "f320c74044db", "reviewed": true, "sha256": "d0df38aea1a1fa07", "target": "docs/guides/stamping.md#5-coarse-first-then-one-detail-merged-on-anchors"}
+{"pinned_at": "f320c74044db", "reviewed": true, "sha256": "7efbe0dc76b4955c", "target": "docs/specs/floor/floor.md#the-twin-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/sampling.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/README.md"}

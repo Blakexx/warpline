@@ -209,6 +209,20 @@ class Collecting(Run):
         m = manifest.loads((self.out / "run.manifest.json").read_text())
         self.assertIn(f"note: profile rule shared_wavefronts_excess not run on {PLACE!r}: the profile has no source page", m.said)
 
+    def test_the_samples_are_grouped_into_the_kernel_s_regions(self):
+        fixtures = HERE / "checker" / "fixtures" / "regions"
+        os.environ["STUB_NCU_SOURCE0"] = str(fixtures / "source.csv")
+        code, _, err = call(["run", "--profile", "SourceCounters", "--place", PLACE, "--regions", str(fixtures / "regions.json"),
+                             "--lines", str(fixtures / "kernel.lines"), "-o", str(self.out), *self.task()])
+        self.assertEqual(code, 0, err)
+        (place, *_) = manifest.loads((self.out / "run.manifest.json").read_text()).places
+        self.assertEqual({k: v["samples"] for k, v in place.figures["regions"].items()},
+                         {"load": 40, "fold": 50, "store": 20, "other": 16})
+        code, _, err = call(["run", "--profile", "SourceCounters", "--regions", str(fixtures / "regions.json"),
+                             "--lines", str(fixtures / "kernel.lines"), "-o", str(self.tmp / "r2"), *self.task()])
+        self.assertEqual(code, 2)
+        self.assertIn("give --profile and --place", err)
+
     def test_stamped_and_profiled_in_one_run(self):
         code, _, err = call(["run", "--stamps", "--profile", "SourceCounters", "--place", PLACE, "-o", str(self.out),
                              *self.task("--record", self.record("a"), "a")])

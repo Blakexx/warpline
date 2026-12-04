@@ -6,6 +6,16 @@ in which register or memory, and when they drain are YOUR kernel's design. This 
 costs, and the rules a budget of stamps follows. Every number below was measured on one data-centre GPU (an Ampere
 card) unless it says otherwise; read them as orders of magnitude on your own, and re-measure before you rely on one.
 
+## 0. How a kernel is measured: stamps give the timeline, the profiler the breakdown
+
+Stamps are for the TIMELINE only, and only a few coarse ones: the launch's two edges and each phase's start (one window's edges
+and its phase boundaries), NOTHING inside a step loop. The BREAKDOWN of a kernel's time, which role or phase the time goes to
+and why, comes from the profiler's samples on the PLAIN build, grouped by warpline into the kernel's regions
+([the run layer](run-layer.md#how-a-kernel-is-measured-the-one-way)); no stamp is needed for it and none is added. So a kernel
+author adds a handful of coarse stamps once, declares the kernel's regions in a file, and does not instrument the kernel further.
+Detail stamps (a wait, an arrival) are a tool taken on demand for ONE phase, for one run, and are never left in: a stamped build
+that runs more than about 5% slower than the plain one is refused by the `twin` check ([section 5](#5-coarse-first-then-one-detail-merged-on-anchors)).
+
 ## 1. The primitive, and what it costs
 
 A STAMP is the cycle counter's low word and an event id, stored at an address you give. In SASS: one clock read, one
@@ -52,16 +62,22 @@ starts, a wait begins or ends, an arrival happens.
 
 ## 5. Coarse first, then one detail, merged on anchors
 
-- COARSE: the launch's two edges and each window's and phase's start as marks, 3-8 stamps a warp a window. That costs
-  3-4% of a window.
-- DETAIL: every wait and every arrival costs 15-35% of a window: too much to leave on, and a kernel that slow is a
-  different kernel. So take ONE detail a run (one barrier's waits and its arrivals, which interact and belong in the
-  same run), recorded at steady state, in a run whose coarse stamps are the same in every run.
-- CHECK EACH RUN AGAINST THE PLAIN KERNEL: the variant set (`python -m warpline set`), with the stamps compiled out, is the
-  yardstick. A run whose window is more than the tolerance over the plain one is flagged, not trusted. Put the pair in
-  the record's `twin` (`Record::twin(plain, recorded)`; `warpline::run::twin(plain, stamped)` times the two launches in one
-  session, include/warpline/run.hpp). A run manifest carries it, and the `twin` check the floor writes refuses a stamped run
-  that is more than its tolerance from its plain twin, or that carries none ([the floor](../specs/floor/floor.md#the-twin-check)).
+- COARSE, ALWAYS: a FEW stamps a window at phase boundaries, as marks: the launch's two edges and each phase's start,
+  3-8 stamps a warp a window, NOTHING inside a step loop. Measured on the lab carry the coarse marks cost +1.1-4.4% of its time.
+  This is the timeline and the anchors every run shares.
+- DETAIL, ON DEMAND: every wait and every arrival costs 15-35% of a window, and stamps inside step loops cost far more (the
+  library carry's stamped twin ran +57%): too much to leave on, and a kernel that slow is a different kernel. So detail is taken
+  only when a question needs it, for ONE phase (one barrier's waits and its arrivals, which interact and belong in the same
+  run), recorded at steady state, in a run whose coarse stamps are the same in every run, and it is never left in the kernel
+  after: the build you keep carries the coarse stamps alone. A question of where the time goes is answered by the profiler's
+  samples in the kernel's regions, not by stamping more.
+- A STAMPED BUILD MORE THAN ABOUT 5% SLOWER THAN THE PLAIN ONE IS REFUSED. The plain kernel (the variant set, with the stamps
+  compiled out) is the yardstick, and the gate is warpline's `twin` check, which compares the stamped and plain twins' times:
+  put the pair in the record's `twin` (`Record::twin(plain, recorded)`; `warpline::run::twin(plain, stamped)` times the two
+  launches in one session, include/warpline/run.hpp), the run manifest carries it, and the check `floor --bound` writes
+  (`--twin-tolerance`, default 0.05) makes `compare` refuse a stamped run more than the tolerance from 1, or one that carries
+  no twin ([the floor](../specs/floor/floor.md#the-twin-check)). A detail run exceeds it by design: it is read beside the coarse
+  ones for its one phase and is not the kernel's time.
 - READ THE RUNS TOGETHER: a record that stamps one barrier's waits says nothing of a role's waits elsewhere, so
   `summary` on it prints "waits: not stamped in this record" for a role that has none stamped, shows no work for it and
   names no longest chain. Take one detail a run, then `python -m warpline summary A.json B.json C.json`: the runs' windows
@@ -103,6 +119,11 @@ An anchor (a window's start, a phase's start, the launch's edges) is a MARK: bot
   words in order, so two consecutive entries of a lane must be less than 2^32 apart.
 
 ## 10. With a sampling profiler
+
+THE BREAKDOWN IS THE PROFILER'S: profile the plain build with `SourceCounters` and group its samples into the kernel's regions
+(`warpline run --profile ... --regions`, [the run layer](run-layer.md#the-breakdown-the-profilers-samples-in-the-kernels-regions)). That needs
+no stamp, no edge and no join to a record. What follows is the OPTIONAL overlay of the samples under a stamped launch's timeline,
+for a timeline of the stalls.
 
 A time-sampling profiler stretches the kernel's time 14-18% and leaves its cycles unchanged: stamps and samples cannot
 be joined on time as taken.

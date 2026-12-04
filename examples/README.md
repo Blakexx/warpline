@@ -24,7 +24,8 @@ Run, and read the record:
     python -m warpline rates  record.json      # the cycle counter's rate against time, from the ties
 
 Or as a run, stamped and profiled, its record, the profiler's exports and the run manifest collected into one directory
-(on a machine with a GPU and Nsight Compute):
+(on a machine with a GPU and Nsight Compute; a check that the pieces and the profiler agree, since a measurement is two runs, the
+stamped build for the timeline and the profiled plain build for the breakdown: [the run layer](../docs/guides/run-layer.md#how-a-kernel-is-measured-the-one-way)):
 
     python -m warpline run --stamps --profile SourceCounters,SpeedOfLight \
       --place 'void two_roles<true, true>(warpline::Entry*, float*)' -o run -- ./two_roles

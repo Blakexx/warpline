@@ -444,7 +444,7 @@ manifest; a profiled run's manifest is not stamped and is not judged by it:
     my::kernel(...): twin: stamped run 1 of 1: recorded 1100 / plain 1000 = 1.1000, more than 0.05 from 1 (the stamps' cost: ...)
       fix: the stamps distort the kernel: stamp less (coarse marks, one detail a run, docs/guides/stamping.md), or measure again ...
 
-The default is the coarse stamps' cost, 3-4% of a window ([the guide](../../guides/stamping.md#5-coarse-first-then-one-detail-merged-on-anchors)):
+The default is the coarse stamps' cost, 1.1-4.4% of a window on the lab carry ([the guide](../../guides/stamping.md#5-coarse-first-then-one-detail-merged-on-anchors)):
 a run stamped in more detail is a detail run, read beside the coarse ones and not held to the floor.
 
 ### In the build graph
