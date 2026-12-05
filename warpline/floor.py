@@ -830,6 +830,22 @@ def _result(work: Work, rates: Rates, values, sms: int, clock_ghz: float, phases
 
 # ------------------------------------------------------------------------------------------------ the bound
 
+def judge_time(result: Result, ns: float, factor: float) -> tuple[bool, str]:
+    """A MEASURED TIME against the floor: a launch's time `ns` (a plain run's, timed at the clock the floor was asked at) within
+    `factor` of the launch's floor and not under it (a time under its floor refutes the rates or the work declared). The verdict
+    and its line, the ratio and the binding row named."""
+    if ns <= 0 or factor < 1:
+        raise FloorError(f"a time is a positive number of nanoseconds and the factor at least 1 (got {ns}, {factor})")
+    ratio = ns / result.ns
+    binding = result.binding.label if result.binding else "none"
+    where = f"{ns:.1f} ns = {ratio:.3f}x the floor ({result.ns:.1f} ns at {result.clock_ghz:g} GHz, bound by {binding})"
+    if ns < result.ns:
+        return False, f"TIME UNDER THE FLOOR: {where}: the rates or the work declared are wrong"
+    if ratio > factor:
+        return False, f"TIME OVER THE BOUND: {where}, over {factor:g}x"
+    return True, f"time within the bound: {where}, at most {factor:g}x"
+
+
 def declarations(result: Result, kernel: str, factor: float, figure: str = "launch/grid_ns", reason: str = "",
                  tolerance: float = TOLERANCE, twin: float = TWIN) -> dict:
     """The declarations the checkers read (`checkers.load`): the kernel present in the manifests judged (a bound whose pattern

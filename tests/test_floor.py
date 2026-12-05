@@ -740,6 +740,26 @@ class Verb(unittest.TestCase):
                 command.main(["floor", str(work), "--rates", str(rates), "--param", "n=1000"], [])
             self.assertIn("--clock", err.getvalue())             # the floor is asked at a clock: none given is refused
 
+    def test_a_measured_time_is_judged_against_the_floor_at_its_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            work, rates = Path(d) / "w.json", Path(d) / "r.json"
+            work.write_text(json.dumps(WORK))
+            rates.write_text(json.dumps(RATES))
+            base = ("floor", str(work), "--rates", str(rates), "--clock", "2.0", "--param", "n=1000")
+            code, out, _ = self.call(*base, "--time", "9000", "--factor", "1.3")          # the floor: 8000 ns
+            self.assertEqual(code, 0)
+            self.assertIn("time within the bound: 9000.0 ns = 1.125x the floor (8000.0 ns at 2 GHz, bound by hbm.read)", out)
+            code, out, _ = self.call(*base, "--time", "12000", "--factor", "1.3")
+            self.assertEqual(code, 1)
+            self.assertIn("TIME OVER THE BOUND: 12000.0 ns = 1.500x", out)
+            code, out, _ = self.call(*base, "--time", "7000", "--factor", "1.3")
+            self.assertEqual(code, 1)
+            self.assertIn("TIME UNDER THE FLOOR", out)
+            code, out, _ = self.call(*base, "--time", "9000", "--factor", "1.3", "--json")
+            self.assertEqual((code, json.loads(out)["time"]["within"]), (0, True))
+            code, _, err = self.call(*base, "--time", "9000")
+            self.assertEqual(code, 2)
+            self.assertIn("--time needs --factor", err)
 
 if __name__ == "__main__":
     unittest.main()

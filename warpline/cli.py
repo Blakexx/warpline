@@ -25,7 +25,9 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   `facts.rates_of`, docs/specs/facts/hardware-facts.md), at the SM clock `--clock` (the floor is a function of it: the chain's cycles, the
   device's nanoseconds and the clock they cross at are printed beside it), by phase, the stream that binds it and the
   counters it expects; with `--bound`, the declarations a run's manifests are judged by (`compare`): the time against the
-  floor at each run's own clock, each counter (its band at `--clock`) and every stamped run's twin, written to FILE.
+  floor at each run's own clock, each counter (its band at `--clock`) and every stamped run's twin, written to FILE; with
+  `--time NS --factor F`, a plain run's measured time at that clock judged against the floor (`floor.judge_time`): exit 1 when it
+  is over F times the floor or under it.
 - `warpline card-header <card> [--source TEXT] [-o FILE]`: a card's GENERATED FACTS HEADER (`pricing.header`,
   docs/specs/floor/floor.md#the-pricing-primitive): its facts and rates as the pricing primitive (`include/warpline/pricing.hpp`) reads
   them, a `constexpr` value callable on the host and the device.
@@ -309,11 +311,24 @@ def write_floor(a) -> int:
                 raise floor_mod.FloorError("--bound needs --factor, the project's (1.15: within 15% of the floor)")
             decl = floor_mod.declarations(result, kernel, a.factor, a.figure, a.reason or "", a.tolerance, a.twin_tolerance)
             Path(a.bound).write_text(json.dumps(decl, indent=1) + "\n")
-        text = json.dumps(floor_mod.to_data(result), indent=1) + "\n" if a.json else floor_mod.report(result)
+        verdict = None
+        if a.time is not None:
+            if a.factor is None:
+                raise floor_mod.FloorError("--time needs --factor, the project's (1.3: within 30% of the floor)")
+            verdict = floor_mod.judge_time(result, a.time, a.factor)
+        if a.json:
+            data = floor_mod.to_data(result)
+            if verdict:
+                data["time"] = {"ns": a.time, "factor": a.factor, "within": verdict[0], "said": verdict[1]}
+            text = json.dumps(data, indent=1) + "\n"
+        else:
+            text = floor_mod.report(result) + (verdict[1] + "\n" if verdict else "")
         if a.out:
             Path(a.out).write_text(text)
         else:
             sys.stdout.write(text)
+        if verdict and not verdict[0]:
+            return 1
     except (_Refused, *_USER_ERRORS) as e:
         return _fail(e)
     return 0
@@ -419,6 +434,9 @@ def register(sub) -> None:
     fl.add_argument("-o", "--out", metavar="FILE", help="write the floor (text, or --json) here (default: stdout)")
     fl.add_argument("--bound", metavar="FILE", help="write the bound declarations here (`compare` judges a run manifest by them)")
     fl.add_argument("--factor", type=float, help="the bound's factor over the floor, the project's (1.15)")
+    fl.add_argument("--time", type=float, metavar="NS",
+                    help="a MEASURED TIME, ns: a plain run's launch at the clock --clock gives, judged within --factor of the "
+                         "floor and not under it (exit 1 when not)")
     fl.add_argument("--tolerance", type=float, default=floor_mod.TOLERANCE,
                     help="the counters' band, a share of the floor priced at each stream's rate "
                          f"(default {floor_mod.TOLERANCE})")
