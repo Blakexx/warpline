@@ -86,6 +86,10 @@ def _parse(cell: str) -> tuple[str, list[float]] | None:
         return None
 
 
+#: the series of the SMs' own work, which mark where a pass's launch runs (`read_export`)
+SM_SIDE = ("sm__", "smsp__")
+
+
 def read_export(path: str) -> Export:
     csv.field_size_limit(1 << 30)
     try:
@@ -116,8 +120,11 @@ def read_export(path: str) -> Export:
     series = [Series(n, u, a, v, groups.setdefault(len(v), len(groups))) for n, u, a, v in raw]
     for g in set(s.group for s in series):
         members = [s for s in series if s.group == g]
-        firsts = [next(i for i, x in enumerate(s.values) if x != 0) for s in members if any(s.values)]
-        lasts = [max(i for i, x in enumerate(s.values) if x != 0) for s in members if any(s.values)]
+        #: the pass's live span is where its SMs work: the profiler restores memory before each replayed pass, so the memory
+        #: side's counters (L2, DRAM) read traffic before the kernel starts; a pass with no SM-side series falls back to all
+        marks = [s for s in members if s.name.startswith(SM_SIDE)] or members
+        firsts = [next(i for i, x in enumerate(s.values) if x != 0) for s in marks if any(s.values)]
+        lasts = [max(i for i, x in enumerate(s.values) if x != 0) for s in marks if any(s.values)]
         for s in members:
             if firsts and any(s.values):
                 s.start, s.end = min(firsts), max(lasts) + 1

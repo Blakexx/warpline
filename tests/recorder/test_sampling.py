@@ -37,6 +37,15 @@ class Reading(Setup):
         exp = sampling.read_export(self.csv("a.csv", {"barrier": full, "drain": sparse}))
         self.assertEqual(exp.series[1].start, 40)
 
+    def test_a_pass_runs_where_its_sms_work_not_where_its_memory_does(self):
+        # the profiler restores memory before each replayed pass: L2 reads traffic 25 samples before the SMs start, and a trace
+        # after they stop; the pass's live span, and so the launch's length, is the SMs' own
+        sm = [0.0] * 50 + [0.9] * 16 + [0.0] * 34
+        l2 = [0.0] * 25 + [4.0] * 25 + [30.0] * 16 + [0.01] * 34
+        exp = sampling.read_export(self.csv("a.csv", {"pmsampling:sm__cycles_active.avg.per_cycle_elapsed": sm,
+                                                      "pmsampling:lts__throughput.avg.pct_of_peak_sustained_elapsed": l2}))
+        self.assertEqual([(s.start, s.end) for s in exp.series], [(50, 66), (50, 66)])
+
     def test_nsight_compute_2026s_names_are_read_as_the_earlier_ones(self):
         # 2026 names the warp states `warpsampling:smsp__pcsamp_warps_issue_stalled_<r>` (and a `_not_issued` twin, not a
         # series of its own) and a unit's throughput `<UNIT>.TriageCompute.<metric>`; the readers' names are the earlier ones
