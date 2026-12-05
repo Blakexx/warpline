@@ -11,7 +11,10 @@ THE SPEC, `warpline-session/1`:
                    "profile": ["PmSampling,PmSampling_WarpStates"]},
                   {"name": "coarse", "command": ["./task", "coarse"], "stamps": true}]}
 
-A variant: its `name` (a directory name), `command` (run in the directory the session was started in), at least one instrument
+The spec's `reps` (default 1) is how many times each variant's task runs its call back to back in the profiler's region,
+handed to it as `WARPLINE_REPS`: a stamped task writes a record a repetition, a profiled one leaves a sampled page a launch,
+and the recorder overlays every repetition of every variant (`SESSION_MERGE`). A variant: its `name` (a directory name),
+`command` (run in the directory the session was started in), at least one instrument
 (`stamps`, `profile`: the specs `run --profile` takes), optionally `regions` and `lines` (given together, with `profile`: the
 profile's samples grouped into the kernel's regions in its run manifest) and `launch` (the launch of the kernel its run manifest
 is of). Exactly one variant is `plain`. Paths are the caller's, relative to where the session was started.
@@ -52,10 +55,16 @@ class Variant:
     launch: int | None = None
 
 
+#: the variable a kernel's task reads its repetitions from: it runs its call that many times back to back in the profiler's
+#: region, and a stamped task writes a record a repetition
+REPS = "WARPLINE_REPS"
+
+
 @dataclass(frozen=True)
 class Spec:
     kernel: str
     variants: tuple[Variant, ...] = field(default_factory=tuple)
+    reps: int = 1
 
 
 def read_spec(text: str) -> Spec:
@@ -71,13 +80,16 @@ def read_spec(text: str) -> Spec:
         raise SessionError("the spec names its kernel (`kernel`, as `run --place` takes it)")
     if not isinstance(given, list) or not given:
         raise SessionError("the spec lists its variants (`variants`)")
+    reps = doc.get("reps", 1)
+    if not isinstance(reps, int) or reps < 1:
+        raise SessionError(f"the spec's `reps` is a count of at least 1, not {reps!r}")
     variants = tuple(_variant(v) for v in given)
     names = [v.name for v in variants]
     if len(set(names)) != len(names):
         raise SessionError(f"two variants share a name: {sorted(n for n in set(names) if names.count(n) > 1)}")
     if sum(v.plain for v in variants) != 1:
         raise SessionError("exactly one variant is plain (`plain: true`): the build the others promise to be")
-    return Spec(kernel, variants)
+    return Spec(kernel, variants, reps)
 
 
 def _variant(v) -> Variant:
@@ -108,18 +120,19 @@ def _variant(v) -> Variant:
 
 
 def set_manifest(spec: Spec, collected: dict[str, dict[str, run_mod.Collected]], out: Path) -> dict:
-    """The recorder's variant set (`warpline set`'s manifest) of the session's runs: each variant's one record, where it was
-    stamped, and its raw sampled pages, where it was sampled; paths relative to `out`. A stamped variant that wrote no record
-    or several is refused (a session is one piece of work: one launch's record a variant)."""
+    """The recorder's variant set (`warpline set`'s manifest) of the session's runs: each variant's records, one a rep where it
+    was stamped, and its raw sampled pages, one a launch where it was sampled; paths relative to `out`. A stamped variant that
+    wrote no record is refused."""
     variants = []
     for v in spec.variants:
         got = collected[v.name]
-        records = [p for p in (got["--stamps"].paths if "--stamps" in got else ())]
-        if v.stamps and len(records) != 1:
-            raise SessionError(f"variant {v.name}: its run wrote {len(records)} records; a session's variant is one launch's record")
-        samples = [p for p in (got["--profile"].beside if "--profile" in got else ()) if Path(p).name.startswith("raw.")]
+        records = sorted(p for p in (got["--stamps"].paths if "--stamps" in got else ()))
+        if v.stamps and not records:
+            raise SessionError(f"variant {v.name}: its run wrote no record; a stamped variant writes one a rep")
+        samples = sorted((p for p in (got["--profile"].beside if "--profile" in got else ()) if Path(p).name.startswith("raw.")),
+                         key=lambda p: int(Path(p).name.split(".")[1]))
         variants.append({"name": v.name, "plain": v.plain,
-                         "stamps": os.path.relpath(records[0], out) if records else None,
+                         "stamps": [os.path.relpath(r, out) for r in records] or None,
                          "samples": [os.path.relpath(p, out) for p in samples]})
     return {"kernel": spec.kernel, "variants": variants}
 
@@ -137,6 +150,7 @@ def run(spec: Spec, out: str, takes: dict[str, run_mod.Takes], write_manifest) -
         if missing:
             raise SessionError(f"variant {v.name}: {', '.join(missing)} needs a module this installation has not got")
         try:
+            os.environ[REPS] = str(spec.reps)
             where, got = run_mod.run(str(root / v.name), [(flag, takes[flag], values) for flag, values in asked], list(v.command))
         except run_mod.RunError as e:
             raise SessionError(f"variant {v.name}: {e}") from e

@@ -1,10 +1,11 @@
 """A set of variants the user promises are one kernel.
 
 warpline never switches a stamp: it is handed a MANIFEST naming the variants of one kernel, which one is PLAIN, and
-where each one's recordings are (a stamp record, sampling exports -- one a launch -- or both):
+where each one's recordings are (its stamp records, one a rep; its sampling exports, one a launch; or both). The variants run
+the same call the same number of times back to back (a session's reps), and every one that keeps the promise is overlaid:
 
     {"kernel": "...", "variants": [{"name": "...", "plain": true, "stamps": null, "samples": ["a.csv", ...]},
-                                   {"name": "...", "plain": false, "stamps": "rec.json", "samples": []}]}
+                                   {"name": "...", "plain": false, "stamps": ["r0.json", ...], "samples": [...]}]}
 
 Paths are relative to the manifest. Exactly one variant is plain.
 
@@ -16,9 +17,9 @@ Paths are relative to the manifest. Exactly one variant is plain.
              passing, and is not merged unless asked.
   MERGE      the variants that pass and carry stamps are merged with the existing merge, each stamp tagged by its
              variant (`facts.variants`: run index -> variant name).
-  SEGMENTS   the plain variant's samples folded over the OVERLAPPABLE SEGMENTS the first passing stamped variant declares
-             (`segments`: `segment.begin` / `segment.end`), every segment of every launch into one, beside its roles'
-             phases; a kernel that stamps no segment gets no overlay.
+  SEGMENTS   the samples of every variant that keeps the promise folded over its own OVERLAPPABLE SEGMENTS (those its
+             records stamp, `segment.begin` / `segment.end`, else its whole call), every segment of every launch into one,
+             beside the roles' phases from every record; every kernel's segments are checked to line up in time.
 """
 from __future__ import annotations
 
@@ -43,10 +44,10 @@ class SetError(Exception):
 class Variant:
     name: str
     plain: bool
-    stamps: str | None
+    stamps: list[str]
     samples: list[str]
     exports: list[sampling.Export] = field(default_factory=list)
-    record: Record | None = None
+    records: list[Record] = field(default_factory=list)
     launch_us: float | None = None
     ratio: float | None = None
     status: str = ""             # plain, ok, over, unchecked
@@ -102,11 +103,12 @@ def read_manifest(path: str) -> tuple[str, list[Variant]]:
         if not isinstance(samples, list) or not all(isinstance(x, str) for x in samples):
             raise SetError(f"{path}: variant `{v['name']}`: `samples` is a list of paths")
         stamps = v.get("stamps")
-        if stamps is not None and not isinstance(stamps, str):
-            raise SetError(f"{path}: variant `{v['name']}`: `stamps` is a path or null")
-        if stamps is None and not samples:
+        stamps = [stamps] if isinstance(stamps, str) else (stamps or [])
+        if not isinstance(stamps, list) or not all(isinstance(x, str) for x in stamps):
+            raise SetError(f"{path}: variant `{v['name']}`: `stamps` is a path, a list of paths (one a rep) or null")
+        if not stamps and not samples:
             raise SetError(f"{path}: variant `{v['name']}` has neither stamps nor samples")
-        out.append(Variant(v["name"], bool(v.get("plain", False)), rel(stamps), [rel(x) for x in samples]))
+        out.append(Variant(v["name"], bool(v.get("plain", False)), [rel(x) for x in stamps], [rel(x) for x in samples]))
     if len({v.name for v in out}) != len(out):
         raise SetError(f"{path}: variant names are not unique")
     n = sum(v.plain for v in out)
@@ -133,8 +135,7 @@ def run(manifest: str, cost: float = COST, merge_unchecked: bool = False) -> Set
         if v.samples:
             v.exports = [sampling.read_export(p) for p in v.samples]
             v.launch_us = launch_us(v.exports)
-        if v.stamps:
-            v.record = load(v.stamps)
+        v.records = [load(p) for p in v.stamps]
     plain = next(v for v in vs if v.plain)
     plain.status = "plain"
     for v in vs:
@@ -148,36 +149,43 @@ def run(manifest: str, cost: float = COST, merge_unchecked: bool = False) -> Set
         v.status = "ok" if abs(v.ratio - 1) <= cost else "over"
         v.note = (f"launch {v.launch_us:.3f} us against the plain {plain.launch_us:.3f} us: COST {100 * (v.ratio - 1):+.1f}%"
                   + ("" if v.status == "ok" else f", beyond {100 * cost:g}%: not the same kernel, left out of the merge"))
-    stamped = [v for v in vs if v.record is not None and (v.plain or v.status == "ok"
-                                                          or (merge_unchecked and v.status == "unchecked"))]
+    kept = [v for v in vs if v.plain or v.status == "ok" or (merge_unchecked and v.status == "unchecked")]
+    stamped = [v for v in kept if v.records]
     if len(stamped) >= 2:
-        m = merge_mod.merge([(v.stamps, v.record) for v in stamped])
-        res.merged = m.record
-        res.merge_report = merge_mod.format_report(m)
-        res.merged_names = [stamped[r.index].name for r in m.runs if r.accepted]
-        m.record.facts["variants"] = {str(i): stamped[i].name for i in range(len(stamped))}
-        res.timeline_note = f"merged timeline: variants {res.merged_names} of {[v.name for v in stamped]}"
+        try:
+            m = merge_mod.merge([(v.stamps[0], v.records[0]) for v in stamped])
+        except merge_mod.MergeError as e:
+            res.timeline_note = f"the stamped variants' records are not merged ({e}); the overlay below lays them together"
+        else:
+            res.merged = m.record
+            res.merge_report = merge_mod.format_report(m)
+            res.merged_names = [stamped[r.index].name for r in m.runs if r.accepted]
+            m.record.facts["variants"] = {str(i): stamped[i].name for i in range(len(stamped))}
+            res.timeline_note = f"merged timeline: variants {res.merged_names} of {[v.name for v in stamped]}"
     elif len(stamped) == 1:
-        res.timeline_note = f"one stamped variant that passes ({stamped[0].name}): its record is the timeline"
+        res.timeline_note = (f"one stamped variant that passes ({stamped[0].name}, {len(stamped[0].records)} record(s)): "
+                             f"its records are the timeline")
     else:
         res.timeline_note = "no variant that passes carries stamps: there is no timeline"
-    res.segment_text = _segment_overlay(vs, stamped)
+    res.segment_text = _segment_overlay(kept, stamped)
     return res
 
 
-def _segment_overlay(vs: list[Variant], stamped: list[Variant]) -> str:
-    """THE SEGMENT OVERLAY's lines, or why there is none."""
-    plain = next(v for v in vs if v.plain)
-    if not plain.exports:
-        return "no segment overlay: the plain variant has no samples"
-    if not stamped:
-        return "no segment overlay: no stamped variant passes the promise"
-    seg = segments_mod.segments(stamped[0].record)
-    if seg is None:
-        return (f"no segment overlay: variant `{stamped[0].name}` stamps no overlappable segment "
-                f"(`{segments_mod.BEGIN}` and `{segments_mod.END}` on a lane)")
-    prof = segments_mod.profile(plain.exports, seg)
-    return "\n".join(segments_mod.table(prof, segments_mod.phases(stamped[0].record, seg), seg))
+def _segment_overlay(kept: list[Variant], stamped: list[Variant]) -> str:
+    """THE SEGMENT OVERLAY's lines: every kernel that keeps the promise, its samples folded over its own segments (those its
+    records stamp, else its whole call), beside the phases of every record, with every kernel's segments checked to line up in
+    time; or why there is none."""
+    if not any(v.exports for v in kept):
+        return "no segment overlay: no variant that keeps the promise has samples"
+    records = [r for v in stamped for r in v.records]
+    if not records:
+        return "no segment overlay: no variant that keeps the promise carries stamps"
+    own = {v.name: next((s for s in (segments_mod.segments(r) for r in v.records) if s is not None), segments_mod.whole())
+           for v in kept}
+    lengths = [(e - b) * v.launch_us for v in kept if v.launch_us for b, e in own[v.name].spans]
+    prof = segments_mod.profile([(v.exports, own[v.name]) for v in kept if v.exports])
+    shown = next((own[v.name] for v in stamped), segments_mod.whole())
+    return "\n".join(segments_mod.table(prof, segments_mod.phases(records), shown, lengths=lengths))
 
 
 def format_set(r: SetResult) -> str:
@@ -197,5 +205,5 @@ def format_set(r: SetResult) -> str:
 def to_dict(r: SetResult) -> dict:
     return {"kernel": r.kernel, "cost": r.cost, "timeline": r.timeline_note, "merged": r.merged_names,
             "variants": [{"name": v.name, "plain": v.plain, "status": v.status, "launch_us": v.launch_us, "ratio": v.ratio,
-                          "note": v.note} for v in r.variants],
+                          "records": len(v.records), "launches": len(v.exports), "note": v.note} for v in r.variants],
             "segments": r.segment_text}

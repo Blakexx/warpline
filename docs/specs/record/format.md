@@ -214,7 +214,8 @@ A profiler's time-sampled counters are not part of the stamp format; `fold`, `ov
 profiler's export (docs/specs/record/sampling.md) and write their results as JSON (`--json`).
 
 `set --json`: per variant `name`, `plain`, `status` = plain | ok | over | unchecked, `launch_us` (its launch from its
-samples: each export's live span times the interval, the median), `ratio` (its launch over the plain one's) and `note`; the
+samples: each export's live span times the interval, the median), `ratio` (its launch over the plain one's), `records` (its
+stamp records, one a rep), `launches` (its sampled exports, one a launch) and `note`; the
 `timeline` note, the `merged` variants, and `segments`: the segment overlay's lines ([sampling](sampling.md#the-segment-overlay)).
 A merged record written by
 `set -o` carries `facts.variants` (run index to variant name) beside the merge's `facts.runs`.

@@ -14,7 +14,7 @@ class SessionGraph(unittest.TestCase):
             self.assertTrue((DIR / name / "run.manifest.json").is_file(), name)
         made = json.loads((DIR / "set.manifest.json").read_text())
         self.assertEqual([v["name"] for v in made["variants"]], ["plain", "coarse"])
-        self.assertEqual(made["variants"][1]["stamps"], "coarse/records/coarse.record.json")
+        self.assertEqual(made["variants"][1]["stamps"], ["coarse/records/coarse.record.json"])
         self.assertTrue((DIR / "set.txt").is_file())
 
 

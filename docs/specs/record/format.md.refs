@@ -2,5 +2,5 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/guides/stamping.md"}
 {"pinned_at": "f320c74044db", "reviewed": true, "sha256": "7efbe0dc76b4955c", "target": "docs/specs/floor/floor.md#the-twin-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/sampling.md"}
-{"pinned_at": "344d96703bbd", "reviewed": true, "sha256": "a559d95e1393bbed", "target": "docs/specs/record/sampling.md#the-segment-overlay"}
+{"pinned_at": "3fda6aeb966c", "reviewed": true, "sha256": "d7d538b6471f444a", "target": "docs/specs/record/sampling.md#the-segment-overlay"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "include/warpline/host.hpp"}
