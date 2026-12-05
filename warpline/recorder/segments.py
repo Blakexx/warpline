@@ -8,7 +8,8 @@ same length (`TOLERANCE`, in time): segments of unlike lengths do not line up, a
 The task runs the kernel back to back in the profiler's region (`:inspect`'s launches); the profiler keeps each launch's series
 as its own result, each sample a total over its interval. A sample is placed at its fraction of its launch's live span (the
 pass's first to one past its last nonzero sample); the stamped record gives where each segment falls as a fraction of its
-scope's launch (`launch.begin` to `launch.end`; the first scope that stamps segments, a sample being the whole device's); the
+launch as a whole (its earliest `launch.begin` to its latest `launch.end` over every CTA; the first scope that stamps
+segments gives them, a sample being the whole device's); the
 sample lands at its position within the segment it falls in. Every segment of every launch is folded into one: the sample grid
 falls at another offset in each, so the fold is finer than one segment's samples. Each role's phases (`<name>.begin` and
 `<name>.end` on a lane) are placed at their position within the segment their begin falls in, the median over the role's lanes
@@ -45,8 +46,9 @@ class Segments:
         return max(abs(x - mid) / mid for x in lengths) if mid > 0 else 0.0
 
 
-def _edges(rec: Record, scope: str) -> tuple[int, int] | None:
-    times = [(n, t) for lane in rec.lanes if scope_of(lane) == scope for _, n, t, _ in rec.lane_stamps(lane)]
+def _edges(rec: Record, scope: str | None = None) -> tuple[int, int] | None:
+    """The launch's edges: its earliest `launch.begin` and latest `launch.end` over every lane, or over `scope`'s lanes."""
+    times = [(n, t) for lane in rec.lanes if scope is None or scope_of(lane) == scope for _, n, t, _ in rec.lane_stamps(lane)]
     if not times:
         return None
     begin = min((t for n, t in times if n == "launch.begin"), default=min(t for _, t in times))
@@ -62,9 +64,9 @@ def whole() -> Segments:
 def segments(rec: Record) -> Segments | None:
     """The call's overlappable segments: the first scope whose lanes stamp `segment.begin` and `segment.end`, its lane that
     stamps the most; where none does, the whole call, one segment (None only for a record with no launch to read)."""
+    edges = _edges(rec)
     for scope in rec.scopes():
-        edges = _edges(rec, scope)
-        if edges is None:
+        if edges is None or _edges(rec, scope) is None:
             continue
         best: list[tuple[float, float]] = []
         for lane in (lid for lid in rec.lanes if scope_of(lid) == scope):
@@ -157,11 +159,13 @@ def phases(recs: Record | list[Record], seg: Segments | None = None) -> list[Pha
 
 
 def _phases_into(rec: Record, seg: Segments, got: dict) -> None:
+    #: every lane is placed against the launch as a whole (its first CTA's begin to its last CTA's end), never against its own
+    #: CTA's lifetime: CTAs that live different lengths share one axis
+    edges = _edges(rec)
+    if edges is None:
+        return
+    frac = lambda t: (t - edges[0]) / (edges[1] - edges[0])  # noqa: E731
     for lane_id, lane in rec.lanes.items():
-        edges = _edges(rec, scope_of(lane_id))
-        if edges is None:
-            continue
-        frac = lambda t: (t - edges[0]) / (edges[1] - edges[0])  # noqa: E731 -- the lane's scope's launch
         open_at: dict[str, float] = {}
         for _, n, t, _ in rec.lane_stamps(lane_id):
             if n in (BEGIN, END, "launch.begin", "launch.end"):
