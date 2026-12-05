@@ -135,13 +135,16 @@ def start_profile(out: Path, specs: list[str]) -> Started:
 
 
 def collect_profile(out: Path, specs: list[str]) -> Collected:
-    """`run --profile`, after the task: the report's pages as files (`runner.export`), and the profiler's version, said in the
-    run manifest."""
+    """`run --profile`, after the task: the report's pages as files (`runner.export`), the sampled series' raw pages beside them
+    where a sampling section was collected (`runner.export_samples`: the recorder's sampled layer reads them, `run-manifest` does
+    not), and the profiler's version, said in the run manifest."""
     try:
         pages, version = runner.export(out, specs)
+        samples = runner.export_samples(out, specs)
     except (runner.ToolError, readers.ReaderError) as e:
         raise formats.InputError(f"--profile: {e}") from e
-    return Collected(tuple(str(p) for p in pages), (str(runner.report_of(out)), str(out / runner.VERSION)),
+    return Collected(tuple(str(p) for p in pages),
+                     (str(runner.report_of(out)), str(out / runner.VERSION), *(str(p) for p in samples)),
                      (f"note: profiled with Nsight Compute {version}",))
 
 

@@ -439,6 +439,33 @@ def cmd_set(a) -> int:
     return 0
 
 
+def merge_session(manifest: Path, out: Path) -> list[str]:
+    """A session's variant set merged (`warpline session`): the set's report (`set.txt`, and `set.json`), the merged record of
+    the variants that kept the promise (`merged.record.json`) and the overlay as a trace (`perfetto.json`), written into the
+    session's directory `out`; returns the lines said."""
+    try:
+        res = variants.run(str(manifest))
+    except (variants.SetError, sampling.SamplingError, overlay.OverlayError, merge.MergeError, window.WindowError) as e:
+        raise InputError(f"the session's set: {e}") from e
+    (out / "set.txt").write_text(variants.format_set(res))
+    (out / "set.json").write_text(json.dumps(variants.to_dict(res), indent=1) + "\n")
+    said = [f"wrote {out / 'set.txt'}", f"wrote {out / 'set.json'}"]
+    if res.merged is not None:
+        dump(res.merged, str(out / "merged.record.json"))
+        said.append(f"wrote {out / 'merged.record.json'}")
+    if res.overlays:
+        o = res.overlays[0]
+        (out / "perfetto.json").write_text(json.dumps(overlay.perfetto_doc(
+            o.through.placement.view, {x: ps.bins for x, ps in o.series.items() if ps.bins is not None},
+            o.through.placement.bins, {"plain_placed_through": o.through.name}), separators=(",", ":")))
+        said.append(f"wrote {out / 'perfetto.json'}")
+    return said
+
+
+#: what the recorder does with a session (`warpline session`): it merges the session's variant set
+SESSION_MERGE = {"--stamps": merge_session}
+
+
 HEADING = "recorder: read a record the stamps wrote (a stamped kernel's timeline)"
 
 

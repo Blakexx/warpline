@@ -128,6 +128,31 @@ default (`--clock-control base`) and replays a kernel once a pass of its metrics
 That is why the two are separate runs ([the one way](#how-a-kernel-is-measured-the-one-way)): take the timeline, to compare with
 the plain kernel's, from a run without `--profile`, and the breakdown from the plain build's.
 
+## A session
+
+    warpline session SPEC -o DIR
+
+One piece of work (a kernel's launch, or a window's work) seen whole: its VARIANTS, the user's promise that they are one kernel,
+run one after another into one directory and merged into one view. The spec (`warpline-session/1`, `warpline/session.py`) names
+the kernel (as `--place` takes it) and each variant: its `name`, its `command` (the user's, running the build it is of: the plain
+build, a build with coarse stamps, a build with one phase's detail stamps), its instruments (`stamps`, `profile` with the specs
+`run --profile` takes) and, with `profile`, the kernel's `regions` and the binary's `lines`. Exactly one variant is `plain`.
+
+    {"format": "warpline-session/1", "kernel": "void k<1>(Args)",
+     "variants": [{"name": "plain", "plain": true, "command": ["./task", "plain"],
+                   "profile": ["SourceCounters,PmSampling,PmSampling_WarpStates"],
+                   "regions": "k.regions.json", "lines": "k.lines"},
+                  {"name": "coarse", "command": ["./task", "coarse"], "stamps": true,
+                   "profile": ["PmSampling,PmSampling_WarpStates"]}]}
+
+Each variant is one run (the runner above) into `DIR/<name>/`, with its run manifest; a profile that collected a sampling section
+(`PmSampling`, `PmSampling_WarpStates`) also exports each result's raw page there (`raw.<I>.csv`: the time-sampled series). Then
+the session writes the recorder's variant set (`DIR/set.manifest.json`: each variant's one record and its raw pages) and the
+recorder merges it ([the variant set](../specs/record/sampling.md)): each variant's cost against the plain one (the promise),
+the variants that keep it merged into one record (`merged.record.json`), the samples laid under the stamps (`perfetto.json`),
+and the set's report (`set.txt`, `set.json`). A stamped variant writes one record (a session is one piece of work); a variant
+whose command fails fails the session, and nothing is merged.
+
 ## The breakdown: the profiler's samples in the kernel's regions
 
     warpline run --profile SourceCounters --place NAME --regions regions.json --lines kernel.lines -o DIR -- <command>

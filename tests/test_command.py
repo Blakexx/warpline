@@ -69,7 +69,7 @@ class TestCommand(unittest.TestCase):
         self.assertNotIn("verify", verbs(checker_cli))
 
     def test_the_common_verbs_are_in_every_command_after_the_modules(self):
-        self.assertEqual(verbs(common_cli), ["compare", "run-manifest", "run", "floor", "card-header"])
+        self.assertEqual(verbs(common_cli), ["compare", "run-manifest", "run", "session", "floor", "card-header"])
         text = command.build([recorder_cli, checker_cli]).format_help()
         self.assertLess(text.index(checker_cli.HEADING), text.index(common_cli.HEADING))
         for module in (recorder_cli, checker_cli):
