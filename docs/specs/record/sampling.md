@@ -26,7 +26,9 @@ each series comes from its own PASS of the kernel. A kernel run of one CTA is on
 
     ncu --import <report> --page raw --print-metric-instances values --csv > run.csv
 
-The file has three rows: the metric names, their units, their values. A sampled metric's name starts `pmsampling:` and
+The file has three rows: the metric names, their units, their values. A sampled metric's name starts `pmsampling:` (Nsight
+Compute 2026: `warpsampling:smsp__pcsamp_warps_issue_stalled_<reason>` for a warp state, read as
+`smsp__warps_issue_stalled_<reason>.avg`, and `<UNIT>.TriageCompute.<metric>` for a unit's throughput) and
 its value is `<aggregate> (<v0>; <v1>; ...)`, one value a sample. `profiler__pmsampler_interval_time` is the sampling
 interval in microseconds, in the same form (one value a pass). Other columns are ignored. One file is one RUN; give
 `warpline fold` several runs of one kernel and it averages them.

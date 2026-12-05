@@ -198,6 +198,8 @@ class Readers(unittest.TestCase):
         self.assertTrue(same_kernel(profiled, "void ns::k<ns::Tag<ns::Build{900}>, 2>(ns::Args, unsigned char const*, unsigned char*)"))
         self.assertFalse(same_kernel(profiled, "void ns::k<ns::Tag<ns::Build{900}>, 3>(ns::Args, unsigned char const*, unsigned char*)"))
         self.assertTrue(same_kernel("void ns::k<(unsigned int)4>(P)", "void ns::k<4u>(P)"))
+        # Nsight Compute 2026 names a kernel without its namespaces on some pages
+        self.assertTrue(same_kernel("void k<Tag<Build{900}>, 2>(Args, const unsigned char *, unsigned char *)", profiled))
 
 
 class Rules(unittest.TestCase):

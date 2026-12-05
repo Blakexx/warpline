@@ -5,7 +5,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/manifest.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ad620e4937cd5b0d", "target": "docs/specs/checker/manifest.md#the-checkers-in-the-declarations"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/profile.md"}
-{"pinned_at": "9bd7bea6cc68", "reviewed": true, "sha256": "3c9fe50140239c93", "target": "docs/specs/checker/profile.md#the-exports-ncupy"}
+{"pinned_at": "3d2dfe5a6296", "reviewed": true, "sha256": "9a7af5f99ca7e2e6", "target": "docs/specs/checker/profile.md#the-exports-ncupy"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/floor/floor.md"}
 {"pinned_at": "f320c74044db", "reviewed": true, "sha256": "e35b2bf14e1226ff", "target": "docs/specs/floor/floor.md#the-bound-and-the-idle-check"}
 {"pinned_at": "68506324abfb", "reviewed": true, "sha256": "fd37d6e8de08243a", "target": "docs/specs/floor/floor.md#the-counters"}
