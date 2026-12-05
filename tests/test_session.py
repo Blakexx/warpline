@@ -68,7 +68,7 @@ class Session(Written):
         self.assertEqual(made["kernel"], PLACE)
         by = {v["name"]: v for v in made["variants"]}
         self.assertEqual((by["plain"]["plain"], by["plain"]["stamps"]), (True, None))
-        self.assertEqual(by["coarse"]["stamps"], "coarse/records/coarse.record.json")
+        self.assertEqual(by["coarse"]["stamps"], ["coarse/records/coarse.record.json"])
         self.assertEqual(by["coarse"]["samples"], ["coarse/raw.0.csv", "coarse/raw.1.csv"])
         self.assertTrue((self.out / "set.txt").is_file())                          # the recorder merged the set
         self.assertIn("set.txt", out)

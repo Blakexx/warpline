@@ -20,6 +20,14 @@ class Segments(unittest.TestCase):
         seg = segments.segments(r)
         self.assertEqual((seg.spans, seg.declared), ([(0.0, 1.0)], False))
 
+    def test_a_kernel_without_segment_stamps_is_its_whole_call_and_must_line_up_with_the_others(self):
+        # one kernel's whole call (100) against another's four windows (25 each): they do not line up, and the overlay says so
+        whole = segments.whole()
+        lines = segments.table(segments.profile([([export([1, 2, 3, 4])], whole)]), [], whole, lengths=[100.0] + [25.0] * 4)
+        self.assertIn("SEGMENTS DIFFER", lines[0])
+        lines = segments.table(segments.profile([([export([1, 2, 3, 4])], whole)]), [], whole, lengths=[100.0, 102.0])
+        self.assertNotIn("SEGMENTS DIFFER", lines[0])
+
     def test_segments_of_unlike_lengths_are_named(self):
         r = rec({"k/w0": ("fold", [("launch.begin", 0), ("segment.begin", 0), ("segment.end", 20), ("segment.begin", 20),
                                    ("segment.end", 40), ("segment.begin", 40), ("segment.end", 100), ("launch.end", 100)])})
@@ -43,7 +51,7 @@ class Segments(unittest.TestCase):
         self.assertEqual((prof.launches, prof.samples["smsp__warps_issue_stalled_barrier.avg"]), (2, 8))
         self.assertEqual(prof.series["smsp__warps_issue_stalled_barrier.avg"], [1.0, 2.0, 3.0, 4.0])
         lines = segments.table(prof, segments.phases(r, seg), seg)
-        self.assertIn("1 segment(s) a call (from k), folded over 2 rep(s), 4 bins", lines[0])
+        self.assertIn("1 segment(s) a call (from k), folded over 2 launch(es), 4 bins", lines[0])
         self.assertTrue(lines[2].split()[1:3] == ["a", "wait"])
 
     def test_a_windowed_kernels_segments_are_its_windows_and_every_window_folds_into_one(self):

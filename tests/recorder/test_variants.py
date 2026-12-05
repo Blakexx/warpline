@@ -59,9 +59,9 @@ class Set(unittest.TestCase):
 
     def test_the_segment_overlay_folds_the_plain_samples_over_the_whole_call_where_no_segment_is_stamped(self):
         res = variants.run(self.write())
-        self.assertIn("one stamped variant that passes (near)", res.timeline_note)
+        self.assertIn("one stamped variant that passes (near, 1 record(s))", res.timeline_note)
         self.assertIn("the whole call one segment", res.segment_text)
-        self.assertIn("folded over 3 rep(s)", res.segment_text)
+        self.assertIn("folded over 4 launch(es)", res.segment_text)          # plain's 3 and near's 1
 
     def test_a_manifest_needs_exactly_one_plain_variant(self):
         self.manifest["variants"][1]["plain"] = True

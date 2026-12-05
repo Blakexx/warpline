@@ -1,6 +1,6 @@
 ---
 id: record/sampling
-spec: A profiler's time-sampled counters are folded over the overlappable segments a call declares (the whole call where it declares none), every segment of every rep into one, beside the call's stamped phases.
+spec: A session's kernels each run their call reps times; their time-sampled counters are folded over each kernel's own overlappable segments (its whole call where it stamps none), every segment of every rep into one, beside every record's stamped phases, the segments checked to line up.
 applies-to:
   - "warpline/recorder/sampling.py"
   - "warpline/recorder/segments.py"
@@ -28,30 +28,34 @@ together), its END one past the pass's last; a sample is a total over its interv
 
 ### <a id="the-segment-overlay"></a>The segment overlay
 
-A CALL is the list of kernels the task runs; the task runs it REPS times back to back in the profiler's region, and the reps are
-overlapped. A kernel may declare OVERLAPPABLE SEGMENTS with the well-known stamp pair `segment.begin` / `segment.end` on a lane
-(a window of a windowed kernel); if any kernel of the call stamps segments, all must, and if none does, the WHOLE CALL IS ONE
-SEGMENT (`segments.segments`). Nothing is guessed: no period is searched for in the samples.
+A session runs a list of KERNELS (builds of one call: the plain build, its stamped builds), each REPS times back to back in the
+profiler's region (`warpline session`'s `reps`), and overlaps them all. A kernel may declare OVERLAPPABLE SEGMENTS with the
+well-known stamp pair `segment.begin` / `segment.end` on a lane (a window of a windowed kernel); a kernel that stamps none is
+its WHOLE CALL, one segment (`segments.whole`). Each kernel's samples are placed by its own segments, each record's phases by its
+own, and every segment of every kernel is checked to line up in time. Nothing is guessed: no period is searched for in the
+samples.
 
 A sample lands at its fraction of its launch's live span (its pass's start to end); the stamped record gives each segment as a
 fraction of its scope's launch (`launch.begin` to `launch.end`; the first scope that stamps segments, a sample being the whole
 device's); the sample is placed at its position within the segment it falls in, and every segment of every rep is folded into
 one (`segments.profile`): the sample grid falls at another offset in each, so the fold is finer than one segment's samples.
 Each role's phases (`<name>.begin`, `<name>.end` on a lane) are placed at their position within the segment their begin falls
-in, the median over the role's lanes and segments (`segments.phases`). Every segment is checked to be about the same length
-(`segments.TOLERANCE`, 10% of the median segment's): segments of unlike lengths are not one thing to overlap, and the overlay
-says `SEGMENTS DIFFER`. The overlay is a table, a row a bin of the segment: each role's phase in it and each series' mean.
+in, the median over the role's lanes and segments in every record (`segments.phases`). Every segment of every kernel is checked
+to be about the same length in time (its fraction times its kernel's launch; `segments.TOLERANCE`, 10% of the median
+segment's): segments that do not line up are not one thing to overlap -- one kernel's whole call against another's windows --
+and the overlay says `SEGMENTS DIFFER`. The overlay is a table, a row a bin of the segment: each role's phase in it and each series' mean.
 
 ### The variant set
 
 `warpline set <manifest>` (and a session's merge, `warpline session`) takes the variants a user promises are one kernel: the
-plain build and its stamped builds, each with its stamp record and its sampled exports, one a launch (`variants`):
+plain build and its stamped builds, each with its stamp records, one a rep, and its sampled exports, one a launch (`variants`):
 
 - LAUNCH: a variant's launch length from its samples: each export's live span times the interval, the median over its exports.
 - PROMISE: a variant's launch over the plain one's is its cost; beyond the bound (6%, either way) it is not the same kernel and
   is left out of the merge; a variant without samples is UNCHECKED, never reported as passing.
 - MERGE: the stamped variants that keep the promise, merged into one record (`merge`).
-- SEGMENTS: the plain variant's samples folded over the segments of the first stamped variant that keeps it.
+- SEGMENTS: the samples of every variant that keeps the promise, folded over each one's own segments, beside the phases of
+  every record.
 
 ## Why
 
