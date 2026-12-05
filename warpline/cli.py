@@ -15,6 +15,9 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
   instrumented (`run.py`, docs/guides/run-layer.md): its records and the profiler's exports collected into DIR, and, with `--place`,
   the run manifest written there from them (`DIR/run.manifest.json`, by `run-manifest`'s code). At least one instrument; an
   instrument whose module is absent is refused by name.
+- `warpline session SPEC -o DIR`: a SESSION of one piece of work (`session.py`, docs/guides/run-layer.md#a-session): its
+  variants, the user's promise that they are one kernel (the plain build, its stamped builds; each run stamped, profiled or both),
+  run one after another into DIR, each with its run manifest; then the set merged by the recorder (`SESSION_MERGE`).
 - `warpline floor <work> --rates FILE|DEVICE --clock GHZ [--param NAME=VALUE]... [--parameters FILE] [--json] [-o FILE] [--bound FILE
   --factor F [--tolerance T] [--twin-tolerance T] [--kernel REGEX] [--figure launch/grid_ns|launch/ns|launch/cycles] [--reason TEXT]]`: a kernel's
   FLOOR (`floor.py`, docs/specs/floor/floor.md), its work (a declaration's file, or a work function `module.path:function` called with
@@ -29,7 +32,8 @@ refusal, 2 when an input, the declarations, notes, ledger or a manifest file is 
 
 A module gives what it can through its `cli`: `RUN_GIVES`, a flag of `run-manifest` to a function `(paths, place) ->
 manifest.RunPart` (the `SELECTED` input's also takes `launch`, `--launch I`); `RUN_REGIONS`, `--regions` to a function `(profile paths,
-regions file, listing, place[, launch]) -> manifest.RunPart`; `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); and `rule_names(ledger)`, the rule
+regions file, listing, place[, launch]) -> manifest.RunPart`; `RUN_TAKES`, a flag of `run` to what it does with a run (`run.Takes`); `SESSION_MERGE`, `--stamps` to the function that merges a
+session's variant set (`(set manifest, session directory) -> lines said`); and `rule_names(ledger)`, the rule
 names a declaration may name (with the project's ledger, `--ledger`). This file imports neither module: it asks the modules the
 command was assembled from (`args.modules`).
 """
@@ -42,6 +46,7 @@ import sys
 from pathlib import Path
 
 from . import checkers, declare, facts, floor as floor_mod, manifest as manifest_mod, pricing, run as run_mod
+from . import session as session_mod
 
 HEADING = "common: a run of a task, its manifest, a kernel's floor, and manifests judged against the project's declarations"
 #: the inputs of the common verbs, each read by one module: a flag of an absent module is refused by name
@@ -55,7 +60,7 @@ NOT_GIVEN = {"--record": "note: no record given: the run's figures are not measu
 #: gives that launch's record)
 SELECTED = "--profile"
 _USER_ERRORS = (declare.DeclarationError, checkers.CheckerError, manifest_mod.ManifestError, manifest_mod.InputError,
-                run_mod.RunError, floor_mod.FloorError, facts.FactsError, pricing.PricingError, OSError)
+                run_mod.RunError, session_mod.SessionError, floor_mod.FloorError, facts.FactsError, pricing.PricingError, OSError)
 
 
 class _Refused(Exception):
@@ -216,6 +221,33 @@ def run_task(a) -> int:
     return 0
 
 
+def run_session(a) -> int:
+    """`session`: every variant of the spec run once into `-o DIR`, each with its run manifest, and the set merged by the module
+    that merges a set (`SESSION_MERGE`, the recorder's): the promise checked, the stamped variants merged, the samples laid under
+    the stamps."""
+    try:
+        spec = session_mod.read_spec(Path(a.spec).read_text())
+        takes = _gathered(a.modules, "RUN_TAKES")
+
+        def write_manifest(v, where, got):
+            given = {takes[flag].gives: list(c.paths) for flag, c in got.items()}
+            said = {takes[flag].gives: c.said for flag, c in got.items()}
+            made = made_run_manifest(a.modules, given, spec.kernel, said, v.launch, (v.regions, v.lines))
+            (where / RUN_MANIFEST).write_text(manifest_mod.dumps(made))
+            print(f"{v.name}: wrote {where / RUN_MANIFEST}")
+
+        root, _ = session_mod.run(spec, a.out, takes, write_manifest)
+        merge = _gathered(a.modules, "SESSION_MERGE").get("--stamps")
+        if merge is None:
+            print(f"wrote {root / session_mod.SET_MANIFEST}; no merge: the recorder module merges a set")
+            return 0
+        for line in merge(root / session_mod.SET_MANIFEST, root):
+            print(line)
+    except (_Refused, *_USER_ERRORS) as e:
+        return _fail(e)
+    return 0
+
+
 def _given(a) -> dict:
     """The CELL given: a JSON object's fields (`--parameters`, a cell's description), then each `--param` (a number where its
     value reads as one, else the text). A work declaration's expressions read the numbers; a work function reads the whole."""
@@ -364,6 +396,11 @@ def register(sub) -> None:
     rn.add_argument("-o", "--out", metavar="DIR", required=True, help="the run's directory: made, refused when not empty")
     rn.add_argument("command", nargs=argparse.REMAINDER, help="after `--`: the task's command and its arguments")
     rn.set_defaults(fn=run_task)
+    se = sub.add_parser("session", help="a SESSION of one piece of work: its variants (plain, stamped, profiled) run one after "
+                                        "another, each with its run manifest, and merged into one view (docs/guides/run-layer.md)")
+    se.add_argument("spec", help="the session's spec (`warpline-session/1`): the kernel and its variants")
+    se.add_argument("-o", "--out", metavar="DIR", required=True, help="the session's directory: made, refused when not empty")
+    se.set_defaults(fn=run_session)
     fl = sub.add_parser("floor", help="a kernel's FLOOR: its declared work over a device's measured rates, by phase, the "
                                       "stream that binds (--bound: the declarations a run manifest is judged by)")
     fl.add_argument("work", help="the kernel's work: a declaration's file (`warpline-work/1`, docs/specs/floor/floor.md), or a work "

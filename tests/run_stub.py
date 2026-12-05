@@ -7,7 +7,7 @@
         Nsight Compute as the runner calls it, every call appended to STUB_NCU_LOG as a JSON line:
         `--version`; a profiled run (`--profile-from-start off --export P ... <command>`: runs the command, then writes
         P.ncu-rep, or P plus STUB_NCU_SUFFIX, unless STUB_NCU_CAPTURE is 0); an import (`--import R --page details|source ...`): the page from
-        STUB_NCU_DETAILS, or from STUB_NCU_SOURCE<I> for `--launch-skip I`.
+        STUB_NCU_DETAILS, or from STUB_NCU_SOURCE<I> (STUB_NCU_RAW<I> for `--page raw`) for `--launch-skip I`.
 """
 import json
 import os
@@ -45,6 +45,8 @@ def ncu(argv):
     if argv[:1] == ["--import"]:
         if "details" in argv:
             sys.stdout.write(Path(os.environ["STUB_NCU_DETAILS"]).read_text())
+        elif "raw" in argv:
+            sys.stdout.write(Path(os.environ["STUB_NCU_RAW" + argv[argv.index("--launch-skip") + 1]]).read_text())
         else:
             sys.stdout.write(Path(os.environ["STUB_NCU_SOURCE" + argv[argv.index("--launch-skip") + 1]]).read_text())
         return 0

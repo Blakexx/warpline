@@ -103,7 +103,12 @@ PAGES = {
     #: by opcode), which the default (`none`) leaves out and `values` prints without their keys
     "details": ("--page", "details", "--csv", "--print-units", "base", "--print-metric-instances", "details"),
     "source": ("--page", "source", "--print-source", "sass", "--csv"),
+    #: every sampled series' values, one a sample (`pmsampling:<metric>`: `<aggregate> (<v0>; <v1>; ...)`), as the recorder's
+    #: sampled layer reads them (docs/specs/record/sampling.md)
+    "raw": ("--page", "raw", "--print-metric-instances", "values", "--csv"),
 }
+#: the sections whose time-sampled series are the raw page's: a profile that collected one exports its raw page a result
+SAMPLING_SECTIONS = ("PmSampling", "PmSampling_WarpStates")
 #: the section whose metrics are the source page's columns: a profile that did not collect it has no source page to read
 SOURCE_SECTION = "SourceCounters"
 #: the columns of the details page's rule results, a section's: all of them where the profile collected a section, none

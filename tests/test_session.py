@@ -1,0 +1,73 @@
+"""THE SESSION (docs/guides/run-layer.md#a-session): `warpline session SPEC -o DIR` runs one piece of work's variants one after
+another, each with its run manifest, writes the recorder's variant set and has the recorder merge it. The task and the profiler
+are `tests/run_stub.py`'s stand-ins (as `tests/test_run.py`'s), the sampled pages a synthetic series, so no test needs a GPU."""
+import json
+import os
+import sys
+
+from tests.recorder.test_variants import P, samples
+from tests.test_run import PLACE, STUB, Run, call
+from warpline import session
+
+
+def spec(**variants):
+    return {"format": session.FORMAT, "kernel": PLACE, "variants": [{"name": k, **v} for k, v in variants.items()]}
+
+
+class Written(Run):
+    def write(self, doc):
+        path = self.tmp / "session.json"
+        path.write_text(json.dumps(doc))
+        return str(path)
+
+
+class Spec(Written):
+    def refused(self, doc, needle):
+        code, _, err = call(["session", self.write(doc), "-o", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn(needle, err)
+        self.assertFalse(self.out.exists())                      # refused before anything is made or run
+
+    def test_a_spec_has_exactly_one_plain_variant_and_each_variant_an_instrument(self):
+        task = [sys.executable, str(STUB), "task"]
+        self.refused(spec(a={"command": task, "stamps": True}), "exactly one variant is plain")
+        self.refused(spec(a={"command": task, "plain": True, "stamps": True}, b={"command": task, "plain": True, "stamps": True}),
+                     "exactly one variant is plain")
+        self.refused(spec(a={"command": task, "plain": True}), "a run takes an instrument")
+        self.refused(spec(a={"command": task, "plain": True, "stamps": True, "colour": 1}), "unknown fields ['colour']")
+        self.refused(spec(a={"command": task, "plain": True, "stamps": True, "regions": "r.json"}),
+                     "`regions` and `lines` are given together, with `profile`")
+        self.refused({**spec(a={"command": task, "plain": True, "stamps": True}), "format": "other"}, "warpline-session/1")
+
+
+class Session(Written):
+    def test_each_variant_runs_into_its_own_directory_and_the_set_is_written_and_merged(self):
+        raw = samples(str(self.tmp / "raw.csv"), P)
+        os.environ["STUB_NCU_RAW0"] = os.environ["STUB_NCU_RAW1"] = raw
+        self.addCleanup(lambda: [os.environ.pop(k, None) for k in ("STUB_NCU_RAW0", "STUB_NCU_RAW1")])
+        task = [sys.executable, str(STUB), "task"]
+        doc = spec(plain={"command": task, "plain": True, "profile": ["PmSampling"]},
+                   coarse={"command": [*task, "--record", self.record("coarse"), "coarse"], "stamps": True,
+                           "profile": ["PmSampling"]})
+        code, out, err = call(["session", self.write(doc), "-o", str(self.out)])
+        self.assertEqual(code, 0, err)
+        for name in ("plain", "coarse"):
+            self.assertTrue((self.out / name / "run.manifest.json").is_file(), name)
+            self.assertTrue((self.out / name / "raw.0.csv").is_file(), name)    # the sampled series exported
+        made = json.loads((self.out / session.SET_MANIFEST).read_text())
+        self.assertEqual(made["kernel"], PLACE)
+        by = {v["name"]: v for v in made["variants"]}
+        self.assertEqual((by["plain"]["plain"], by["plain"]["stamps"]), (True, None))
+        self.assertEqual(by["coarse"]["stamps"], "coarse/records/coarse.record.json")
+        self.assertEqual(by["coarse"]["samples"], ["coarse/raw.0.csv", "coarse/raw.1.csv"])
+        self.assertTrue((self.out / "set.txt").is_file())                          # the recorder merged the set
+        self.assertIn("set.txt", out)
+
+    def test_a_failed_variant_fails_the_session_and_nothing_is_merged(self):
+        task = [sys.executable, str(STUB), "task"]
+        doc = spec(plain={"command": [*task, "--record", self.record("p"), "p"], "plain": True, "stamps": True},
+                   bad={"command": [*task, "--exit", "3"], "stamps": True})
+        code, _, err = call(["session", self.write(doc), "-o", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn("variant bad: the command exited 3", err)
+        self.assertFalse((self.out / session.SET_MANIFEST).exists())

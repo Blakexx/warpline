@@ -6,6 +6,7 @@
 {"pinned_at": "f320c74044db", "reviewed": true, "sha256": "7efbe0dc76b4955c", "target": "docs/specs/floor/floor.md#the-twin-check"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/platform/modules.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
+{"pinned_at": "8cb2d3e56850", "reviewed": true, "sha256": "", "target": "docs/specs/record/sampling.md"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ae2f802f371558e2", "target": "docs/specs/run/run-manifest.md#one-launch"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "examples/two_roles.cu"}
@@ -19,3 +20,4 @@
 {"pinned_at": "f320c74044db", "reviewed": true, "sha256": "", "target": "warpline/checkers.py"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/cli.py"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "warpline/run.py"}
+{"pinned_at": "8cb2d3e56850", "reviewed": true, "sha256": "", "target": "warpline/session.py"}

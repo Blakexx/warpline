@@ -46,7 +46,9 @@ can through its `cli` (`RUN_GIVES`, and the checker's `rule_names`), and `run-ma
 from: an input whose module is absent is refused by name (`--profile needs the checker module`). The runner is common for the
 same reason: it drives both modules' instruments and writes the run manifest, and neither module may import the other. Each
 module gives what it does with a run through its `cli` (`RUN_TAKES`: the recorder `--stamps`, the checker `--profile`), and
-`run` refuses an instrument whose module is absent by name (`--stamps needs the recorder module`).
+`run` refuses an instrument whose module is absent by name (`--stamps needs the recorder module`). The session (`session.py`) is
+common for the same reason: it runs both instruments over a piece of work's variants, and the recorder merges the set through its
+`cli` (`SESSION_MERGE`).
 
 ### The hardware facts: a public module beside them
 

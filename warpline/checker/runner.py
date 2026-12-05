@@ -317,3 +317,20 @@ def export(out: Path, specs: list[str], toolkit: str | None = None) -> tuple[lis
     version = profiler_version(toolkit)
     (out / VERSION).write_text(version + "\n")
     return written, version
+
+
+def export_samples(out: Path, specs: list[str], toolkit: str | None = None) -> list[Path]:
+    """The raw page of each result of the report in `out`, `raw.<I>.csv`, where the profile collected a sampling section
+    (`ncu.SAMPLING_SECTIONS`): the time-sampled series the recorder's sampled layer folds onto the kernel's window. None where it
+    collected none."""
+    if not set(ncu.SAMPLING_SECTIONS) & set(profile_items(specs)[0]):
+        return []
+    report = report_of(out)
+    ncu_bin = tool("ncu", toolkit)
+    details = (out / "details.csv").read_text()
+    written = []
+    for i, _ in enumerate(ncu.details_results(details)):
+        page = out / f"raw.{i}.csv"
+        page.write_text(_run([ncu_bin, "--import", str(report), *ncu.PAGES["raw"], "--launch-skip", str(i), "--launch-count", "1"]))
+        written.append(page)
+    return written

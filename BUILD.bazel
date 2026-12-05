@@ -52,6 +52,7 @@ py_library(
         "warpline/manifest.py",
         "warpline/pricing.py",
         "warpline/run.py",
+        "warpline/session.py",
     ],
     data = [":warpline/_pricing.so"],
     imports = ["."],
@@ -359,6 +360,20 @@ py_test(
     data = ["tests/run_stub.py"] + glob(["tests/checker/fixtures/profile_rules/**", "tests/checker/fixtures/regions/**"]),
     imports = ["tests"],
     main = "tests/test_run.py",
+    deps = [":warpline"],
+)
+
+#: THE SESSION's tests (`tests/test_session.py`, docs/guides/run-layer.md#a-session): `warpline session` over the runner's stub task
+#: and stub profiler: each variant its own run and run manifest, the sampled pages exported, the variant set written and merged by
+#: the recorder, and the spec's refusals. No GPU, no profiler.
+py_test(
+    name = "test_session",
+    size = "medium",
+    srcs = ["tests/test_session.py", "tests/test_run.py", "tests/__init__.py", "tests/recorder/__init__.py",
+            "tests/recorder/helpers.py", "tests/recorder/test_variants.py"],
+    data = ["tests/run_stub.py"] + glob(["tests/checker/fixtures/profile_rules/**"]),
+    imports = ["tests"],
+    main = "tests/test_session.py",
     deps = [":warpline"],
 )
 
