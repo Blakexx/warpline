@@ -44,6 +44,26 @@ class Reading(Setup):
         r = self.run_of({"barrier": full, "sleeping": [0.0] * len(full)})
         self.assertEqual(r.get("sleeping").status, "dead")
 
+    def test_nsight_compute_2026s_names_are_read_as_the_earlier_ones(self):
+        # 2026 names the warp states `warpsampling:smsp__pcsamp_warps_issue_stalled_<r>` (and a `_not_issued` twin, not a
+        # series of its own) and a unit's throughput `<UNIT>.TriageCompute.<metric>`; the readers' names are the earlier ones
+        a = synth(hump(), P, 100, start=40, tail=20)
+        row = lambda vs: f"{sum(vs) / len(vs)} (" + "; ".join(str(v) for v in vs) + ")"
+        names = ["warpsampling:smsp__pcsamp_warps_issue_stalled_barrier",
+                 "warpsampling:smsp__pcsamp_warps_issue_stalled_barrier_not_issued",
+                 "TPC.TriageCompute.sm__inst_executed_realtime.avg.per_cycle_active", "profiler__pmsampler_interval_time",
+                 "smsp__average_warps_issue_stalled_barrier_per_issue_active.ratio"]
+        cells = [row(a), row(a), row(a), "1.5 (1.5; 1.5)", "19.8"]
+        p = os.path.join(self.dir.name, "n.csv")
+        with open(p, "w") as f:
+            f.write(",".join(f'"{n}"' for n in names) + "\n" + ",".join('"u"' for _ in names) + "\n"
+                    + ",".join(f'"{c}"' for c in cells) + "\n")
+        exp = sampling.read_export(p)
+        self.assertEqual([s.name for s in exp.series],
+                         ["smsp__warps_issue_stalled_barrier.avg", "sm__inst_executed_realtime.avg.per_cycle_active"])
+        self.assertEqual(exp.series[0].short, "barrier")
+        self.assertEqual(sampling.sampled_name(BARRIER), "smsp__warps_issue_stalled_barrier.avg")
+
     def test_a_file_without_samples_or_interval_is_refused(self):
         p = os.path.join(self.dir.name, "x.csv")
         with open(p, "w") as f:

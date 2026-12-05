@@ -5,4 +5,4 @@
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ae2f802f371558e2", "target": "docs/specs/run/run-manifest.md#one-launch"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "tests/checker/fixtures/exports/metrics_only"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "8fd1b76a8eb4704e", "target": "warpline/checker/manifest.py::same_kernel"}
-{"pinned_at": "6d470d2ce7dd", "reviewed": true, "sha256": "d13a27f21460eb72", "target": "warpline/checker/ncu.py::kernel_key"}
+{"pinned_at": "3d2dfe5a6296", "reviewed": true, "sha256": "143b5de3904dcd85", "target": "warpline/checker/ncu.py::kernel_key"}

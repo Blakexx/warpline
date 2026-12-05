@@ -339,16 +339,21 @@ def narrowed_details(text: str, keep) -> str:
 #: A CAST the profiler writes before a non-type template argument (`Build{(int)900}`, `(unsigned int)2`, `(bool)1`), which
 #: `c++filt` does not (`Build{900}`, `2u`, `true`)
 _CAST = re.compile(r"\((?:unsigned |signed )?(?:bool|char|short|int|long|long long|__int128)\)")
+#: A NAMESPACE OR CLASS QUALIFIER (`fsla::carry_plan::detail::`): Nsight Compute 2026 names a kernel without them on some pages
+#: (`carry_plan_kernel<BuildTag<Build{900}>, 2>`), where `c++filt` and the others print them
+_QUALIFIER = re.compile(r"\b(?:\w+::)+")
 #: an integer literal's suffix as `c++filt` prints it (`2u`, `5ul`)
 _SUFFIX = re.compile(r"\b(\d+)[uUlL]+\b")
 
 
 def kernel_key(name: str) -> str:
     """A kernel's name as the profiler's pages and `c++filt` all print it: the name before its parameter list, without the
-    profiler's `void ` and its casts before template arguments (`(bool)`, `(int)`), an integer literal's suffix and spaces, a
-    bool template argument as `1`/`0` (Nsight Compute 2026 prints `two_roles<1, 1>` on its details page, `two_roles<(bool)1,
-    (bool)1>` on its source page, `k<Build{(int)900}, (int)2>` everywhere; `c++filt` `two_roles<true, true>`, `k<Build{900}, 2>`)."""
+    profiler's `void `, its casts before template arguments (`(bool)`, `(int)`), namespace qualifiers, an integer literal's
+    suffix and spaces, a bool template argument as `1`/`0` (Nsight Compute 2026 prints `two_roles<1, 1>` on its details page,
+    `two_roles<(bool)1, (bool)1>` on its source page, `k<Build{(int)900}, (int)2>` everywhere and some names without their
+    namespaces; `c++filt` `two_roles<true, true>`, `ns::k<Build{900}, 2>`)."""
     name = _SUFFIX.sub(r"\1", _CAST.sub("", name.removeprefix("void "))).replace(" ", "").split("(")[0]
+    name = _QUALIFIER.sub("", name)
     return re.sub(r"\bfalse\b", "0", re.sub(r"\btrue\b", "1", name))
 
 

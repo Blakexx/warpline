@@ -31,6 +31,23 @@ from dataclasses import dataclass, field
 
 PREFIX = "pmsampling:"
 INTERVAL = "profiler__pmsampler_interval_time"
+#: Nsight Compute 2026's names of the time-sampled series: the warp states' (`warpsampling:smsp__pcsamp_warps_issue_stalled_<r>`)
+#: and the units' throughputs (`<UNIT>.TriageCompute.<metric>`), read as the earlier `pmsampling:` names
+_WARP_STATE = re.compile(r"^warpsampling:smsp__pcsamp_warps_issue_stalled_(\w+)$")
+_TRIAGE = re.compile(r"^[A-Z][A-Z0-9_]*\.TriageCompute\.(.+)$")
+
+
+def sampled_name(name: str) -> str | None:
+    """A raw page's column as the sampled series it is, under the name the readers use (`smsp__warps_issue_stalled_<reason>.avg`
+    for a warp state, the metric for a unit's throughput), or None where the column is no sampled series: Nsight Compute's
+    `pmsampling:<metric>` before 2026, its `warpsampling:` warp states and `<UNIT>.TriageCompute.` throughputs from 2026."""
+    if name.startswith(PREFIX):
+        return name[len(PREFIX):]
+    if m := _WARP_STATE.match(name):
+        return f"smsp__warps_issue_stalled_{m.group(1)}.avg" if not m.group(1).endswith("_not_issued") else None
+    if m := _TRIAGE.match(name):
+        return m.group(1)
+    return None
 
 SCAN_LO, SCAN_HI, SCAN_STEP, REFINE = 2.0, 6.0, 0.002, 1e-4
 HALF_RANGE, HALF_STEP = 0.10, 0.0005   # the half-spans' periods are searched within 10% of the whole span's
@@ -69,7 +86,7 @@ class Config:
 
 @dataclass
 class Series:
-    name: str            # without the `pmsampling:` prefix
+    name: str            # the readers' name (`sampled_name`: without the `pmsampling:` prefix)
     unit: str
     aggregate: str
     values: list[float]
@@ -127,13 +144,14 @@ def read_export(path: str) -> Export:
             if p is None:
                 raise SamplingError(f"{path}: `{INTERVAL}` is not `<aggregate> (<v>; ...)`")
             intervals = p[1]
-        elif name.startswith(PREFIX):
+        elif (sampled := sampled_name(name)) is not None:
             p = _parse(cell)
             if p is None or not p[1]:
                 raise SamplingError(f"{path}: `{name}` is not `<aggregate> (<v0>; <v1>; ...)`")
-            raw.append((name[len(PREFIX):], unit, p[0], p[1]))
+            raw.append((sampled, unit, p[0], p[1]))
     if not raw:
-        raise SamplingError(f"{path}: no sampled metric (a name starting `{PREFIX}`)")
+        raise SamplingError(f"{path}: no sampled metric (a name starting `{PREFIX}`, or Nsight Compute 2026's `warpsampling:` "
+                            "and `<UNIT>.TriageCompute.`)")
     if not intervals:
         raise SamplingError(f"{path}: no `{INTERVAL}`: the sampling interval is not known")
     groups: dict[int, int] = {}
