@@ -5,7 +5,7 @@
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/checker/manifest.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ad620e4937cd5b0d", "target": "docs/specs/checker/manifest.md#the-checkers-in-the-declarations"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "", "target": "docs/specs/record/format.md"}
-{"pinned_at": "3fda6aeb966c", "reviewed": true, "sha256": "d7d538b6471f444a", "target": "docs/specs/record/sampling.md#the-segment-overlay"}
+{"pinned_at": "c83dafe8d663", "reviewed": true, "sha256": "873c5b2a62927e55", "target": "docs/specs/record/sampling.md#the-segment-overlay"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "", "target": "docs/specs/run/run-manifest.md"}
 {"pinned_at": "741f1d03c70b", "reviewed": true, "sha256": "ae2f802f371558e2", "target": "docs/specs/run/run-manifest.md#one-launch"}
 {"pinned_at": "2260059f742f", "reviewed": true, "sha256": "2d2426f42e98ad35", "target": "warpline/declare.py::joined"}

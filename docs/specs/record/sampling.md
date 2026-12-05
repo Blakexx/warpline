@@ -36,8 +36,8 @@ own, and every segment of every kernel is checked to line up in time. Nothing is
 samples.
 
 A sample lands at its fraction of its launch's live span (its pass's start to end); the stamped record gives each segment as a
-fraction of its scope's launch (`launch.begin` to `launch.end`; the first scope that stamps segments, a sample being the whole
-device's); the sample is placed at its position within the segment it falls in, and every segment of every rep is folded into
+fraction of the launch as a whole (its earliest `launch.begin` to its latest `launch.end` over every CTA: a sample is the whole
+device's, and CTAs that live different lengths share one axis; the segments are the first scope's that stamps them); the sample is placed at its position within the segment it falls in, and every segment of every rep is folded into
 one (`segments.profile`): the sample grid falls at another offset in each, so the fold is finer than one segment's samples.
 Each role's phases (`<name>.begin`, `<name>.end` on a lane) are placed at their position within the segment their begin falls
 in, the median over the role's lanes and segments in every record (`segments.phases`). Every segment of every kernel is checked

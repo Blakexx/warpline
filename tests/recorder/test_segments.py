@@ -54,6 +54,15 @@ class Segments(unittest.TestCase):
         self.assertIn("1 segment(s) a call (from k), folded over 2 launch(es), 4 bins", lines[0])
         self.assertTrue(lines[2].split()[1:3] == ["a", "wait"])
 
+    def test_every_ctas_phases_share_the_launchs_one_axis(self):
+        # the search CTA lives 0-80, the writers' 0-100: the search's phase ends at 0.8 of the launch, never at its own end
+        r = rec({"cta0/w0": ("search", [("launch.begin", 0), ("phase.least.begin", 40), ("phase.least.end", 80),
+                                        ("launch.end", 80)]),
+                 "cta1/w0": ("writers", [("launch.begin", 0), ("phase.write.begin", 80), ("phase.write.end", 100),
+                                         ("launch.end", 100)])})
+        got = {p.name: (round(p.begin, 2), round(p.end, 2)) for p in segments.phases(r)}
+        self.assertEqual(got, {"phase.least": (0.4, 0.8), "phase.write": (0.8, 1.0)})
+
     def test_a_windowed_kernels_segments_are_its_windows_and_every_window_folds_into_one(self):
         stamps = [("launch.begin", 0)] + [m for w in range(4) for m in (("segment.begin", 25 * w), ("segment.end", 25 * w + 25))]
         r = rec({"k/w0": ("fold", stamps + [("launch.end", 100)])})
