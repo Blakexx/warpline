@@ -73,6 +73,16 @@ class Session(Written):
         self.assertTrue((self.out / "set.txt").is_file())                          # the recorder merged the set
         self.assertIn("set.txt", out)
 
+    def test_a_variant_with_a_record_a_rep_writes_one_launchs_manifest_and_the_set_reads_every_record(self):
+        task = [sys.executable, str(STUB), "task"]
+        doc = {**spec(plain={"command": [*task, "--record", self.record("p0"), "p0", "--record", self.record("p1"), "p1"],
+                             "plain": True, "stamps": True}), "reps": 2}
+        code, _, err = call(["session", self.write(doc), "-o", str(self.out)])
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.out / "plain" / "run.manifest.json").is_file())
+        made = json.loads((self.out / session.SET_MANIFEST).read_text())
+        self.assertEqual(made["variants"][0]["stamps"], ["plain/records/p0.record.json", "plain/records/p1.record.json"])
+
     def test_a_failed_variant_fails_the_session_and_nothing_is_merged(self):
         task = [sys.executable, str(STUB), "task"]
         doc = spec(plain={"command": [*task, "--record", self.record("p"), "p"], "plain": True, "stamps": True},

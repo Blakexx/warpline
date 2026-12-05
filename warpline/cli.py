@@ -232,7 +232,8 @@ def run_session(a) -> int:
         takes = _gathered(a.modules, "RUN_TAKES")
 
         def write_manifest(v, where, got):
-            given = {takes[flag].gives: list(c.paths) for flag, c in got.items()}
+            #: a variant's run manifest is one launch's: with a record a rep, the first rep's (the overlay reads them all)
+            given = {takes[flag].gives: list(c.paths)[:1] if flag == "--stamps" else list(c.paths) for flag, c in got.items()}
             said = {takes[flag].gives: c.said for flag, c in got.items()}
             made = made_run_manifest(a.modules, given, spec.kernel, said, v.launch, (v.regions, v.lines))
             (where / RUN_MANIFEST).write_text(manifest_mod.dumps(made))
