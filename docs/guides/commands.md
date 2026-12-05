@@ -105,7 +105,7 @@ the role's `waits_state`). `waits.released_by` is where the reader's join found 
 
 ## Bounded output of the older commands
 
-`verify`, `rates`, `merge`, `overlay` and `set` group findings by kind: the kind, its count and the worst case (or the
+`verify`, `rates`, `merge` and `set` group findings by kind: the kind, its count and the worst case (or the
 first), `--all` for every one. `rates` prints a line a role for the ties and omits the per-lane region lines and a lane
 a line for the counter check unless `--all`. `--json` is unchanged.
 
@@ -172,21 +172,15 @@ floor's, `floor --bound`) is judged with the project's own `"coverage": true` an
     python -m warpline merge    <record> <record> ... -o out [--tolerance PCT] [--anchor NAME]
                                                          several runs overlaid on their anchors
     python -m warpline perfetto <record> -o out.json     Chrome trace-event JSON for Perfetto's UI
-    python -m warpline fold     <csv> [<csv> ...] [--bins N] [--json]
-                                                         a profiler's sampled series: the window's period, the
-                                                         checks, the fold onto one window, the blur
-    python -m warpline overlay  <record> <csv> [<csv> ...] [--bins N] [--cta C] [--windows-from RECORD] [--frame local|anchors|mean]
-                                [--frame-smooth H] [--boot N] [--cps-tolerance PCT] [--json] [--perfetto out.json]
-                                                         the samples placed under a stamp record, on cycles, each pass
-                                                         scaled by its own two launch edges
     python -m warpline set      <manifest.json> [--cost PCT] [--merge-unchecked] [-o merged.json] [--json]
-                                                         variants the user promises are one kernel: checked, merged
+                                                         variants the user promises are one kernel: the promise (each
+                                                         launch against the plain one's), the merge, the segment overlay
     python -m warpline floor    <work.json|module:function> --rates <rates.json|device> [--param NAME=VALUE]... [--json]
                                 [--bound out.json --factor F [--tolerance T]]
                                                          a kernel's floor by phase, the stream that binds and the counters
                                                          it expects; the bounds
 
-`check`, `rates`, `merge`, `overlay` and `set` print findings grouped by kind with a count and the worst case; `--all`
+`check`, `rates`, `merge` and `set` print findings grouped by kind with a count and the worst case; `--all`
 prints every one (`--json` is unchanged). `rates` prints a line a role, not a line a lane, unless `--all`.
 
 `path` prints the slack of every wait off the critical path: how much later its releaser could have arrived before
@@ -224,12 +218,9 @@ readings' differences; the smallest nonzero difference is stated beside it), giv
 over the interval's nanoseconds. A CHECK: the lanes of a scope share one processor's counter, so their rates over the
 same window agree within `--tolerance` (default 0.5%); a lane that does not is a named finding (`lane_rate_disagrees`).
 
-Where a variant's stamp record has ties, `set` reads the variant's window in time from them (its own measurement) and
-reports it beside the period its samples give; they must agree within `--ties-tolerance` (default 2%), else the
-finding `time_bases_disagree`; the variant's clock is reported from the ties a region. `overlay` does NOT use the ties
-to place samples: a profiler's time sampling stretches the kernel in time and leaves its cycles unchanged, so the samples
-are joined on CYCLES (a pass scaled by its own two edges, below); the ties give the rate and the launch's time. A record
-without ties says so: time comes from the samples alone.
+`set` compares each variant's launch with the plain one's from their samples (each launch's live span times the
+interval); the ties give a record's own rate and time ([sampling](../specs/record/sampling.md#the-segment-overlay) for
+how samples and stamps are laid together: by fraction of the launch, never by a ties-derived clock).
 
 ### The merge
 

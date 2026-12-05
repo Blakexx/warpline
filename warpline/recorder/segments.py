@@ -1,0 +1,182 @@
+"""THE SEGMENT OVERLAY (docs/specs/record/sampling.md#the-segment-overlay): a kernel's time-sampled series folded over the
+OVERLAPPABLE SEGMENTS it declares, laid beside its roles' stamped phases. A segment is what the kernel marks with the well-known
+stamp pair `segment.begin` / `segment.end` on a lane: a window of a windowed kernel. A CALL is the list of kernels the task runs,
+REPS times back to back, the reps overlapped; if any kernel of the call stamps segments, all must, and if none does, the whole
+call is ONE SEGMENT. Nothing is guessed. Every segment is checked to be about the same length (`TOLERANCE`): segments of
+different lengths are not one thing to overlap, and the overlay says so.
+
+The task runs the kernel back to back in the profiler's region (`:inspect`'s launches); the profiler keeps each launch's series
+as its own result, each sample a total over its interval. A sample is placed at its fraction of its launch's live span (the
+pass's first to one past its last nonzero sample); the stamped record gives where each segment falls as a fraction of its
+scope's launch (`launch.begin` to `launch.end`; the first scope that stamps segments, a sample being the whole device's); the
+sample lands at its position within the segment it falls in. Every segment of every launch is folded into one: the sample grid
+falls at another offset in each, so the fold is finer than one segment's samples. Each role's phases (`<name>.begin` and
+`<name>.end` on a lane) are placed at their position within the segment their begin falls in, the median over the role's lanes
+and segments.
+"""
+from __future__ import annotations
+
+import statistics
+from dataclasses import dataclass, field
+
+from . import sampling
+from .record import Record, scope_of
+
+#: the well-known stamps that mark an overlappable segment
+BEGIN, END = "segment.begin", "segment.end"
+#: a segment's bins, by default
+BINS = 20
+#: how far a segment's length may stray from the median segment's
+TOLERANCE = 0.10
+
+
+@dataclass
+class Segments:
+    """Where a call's segments fall, as fractions of the call (`[(begin, end)]`, in order), the scope they were read from, and
+    whether the kernel declared them (False: none stamped, the whole call is one segment)."""
+    spans: list[tuple[float, float]]
+    scope: str
+    declared: bool = True
+
+    def spread(self) -> float:
+        """The largest relative distance of a segment's length from the median segment's."""
+        lengths = [e - b for b, e in self.spans]
+        mid = statistics.median(lengths)
+        return max(abs(x - mid) / mid for x in lengths) if mid > 0 else 0.0
+
+
+def _edges(rec: Record, scope: str) -> tuple[int, int] | None:
+    times = [(n, t) for lane in rec.lanes if scope_of(lane) == scope for _, n, t, _ in rec.lane_stamps(lane)]
+    if not times:
+        return None
+    begin = min((t for n, t in times if n == "launch.begin"), default=min(t for _, t in times))
+    end = max((t for n, t in times if n == "launch.end"), default=max(t for _, t in times))
+    return (begin, end) if end > begin else None
+
+
+def segments(rec: Record) -> Segments | None:
+    """The call's overlappable segments: the first scope whose lanes stamp `segment.begin` and `segment.end`, its lane that
+    stamps the most; where none does, the whole call, one segment (None only for a record with no launch to read)."""
+    for scope in rec.scopes():
+        edges = _edges(rec, scope)
+        if edges is None:
+            continue
+        best: list[tuple[float, float]] = []
+        for lane in (lid for lid in rec.lanes if scope_of(lid) == scope):
+            spans, at = [], None
+            for _, n, t, _ in rec.lane_stamps(lane):
+                if n == BEGIN:
+                    at = t
+                elif n == END and at is not None:
+                    spans.append(((at - edges[0]) / (edges[1] - edges[0]), (t - edges[0]) / (edges[1] - edges[0])))
+                    at = None
+            if len(spans) > len(best):
+                best = spans
+        if best:
+            return Segments(best, scope)
+    scopes = [sc for sc in rec.scopes() if _edges(rec, sc) is not None]
+    return Segments([(0.0, 1.0)], scopes[0], declared=False) if scopes else None
+
+
+def _position(seg: Segments, f: float) -> float | None:
+    for b, e in seg.spans:
+        if b <= f < e and e > b:
+            return (f - b) / (e - b)
+    return None
+
+
+@dataclass
+class Profile:
+    """Each series' mean at a bin of the segment (None: no sample fell in it), over every segment of every launch."""
+    bins: int
+    launches: int
+    series: dict[str, list[float | None]] = field(default_factory=dict)
+    samples: dict[str, int] = field(default_factory=dict)
+
+
+def profile(exports: list[sampling.Export], seg: Segments, bins: int = BINS) -> Profile:
+    """The series of `exports`, a launch each, folded over the segments `seg` places in every launch."""
+    if bins < 2:
+        raise sampling.SamplingError("a segment is folded into at least two bins")
+    sums: dict[str, list[float]] = {}
+    counts: dict[str, list[int]] = {}
+    for e in exports:
+        for s in e.series:
+            if s.start is None or s.end is None or s.end <= s.start:
+                continue
+            span = s.end - s.start
+            acc, cnt = sums.setdefault(s.name, [0.0] * bins), counts.setdefault(s.name, [0] * bins)
+            for k in range(s.start, s.end):
+                p = _position(seg, (k - s.start + 0.5) / span)
+                if p is None:
+                    continue
+                b = min(int(p * bins), bins - 1)
+                acc[b] += s.values[k]
+                cnt[b] += 1
+    out = Profile(bins, len(exports))
+    for name, acc in sums.items():
+        out.series[name] = [a / c if c else None for a, c in zip(acc, counts[name])]
+        out.samples[name] = sum(counts[name])
+    return out
+
+
+@dataclass
+class Phase:
+    role: str
+    name: str
+    begin: float    # its position within its segment, the median over the role's lanes and segments
+    end: float
+    count: int
+
+
+def phases(rec: Record, seg: Segments) -> list[Phase]:
+    """Each role's stamped phases at their position within the segment their begin falls in (the segment marks and the
+    launch's own excepted), the median over the role's lanes and segments, in the order they begin."""
+    got: dict[tuple[str, str], list[tuple[float, float]]] = {}
+    for lane_id, lane in rec.lanes.items():
+        edges = _edges(rec, scope_of(lane_id))
+        if edges is None:
+            continue
+        frac = lambda t: (t - edges[0]) / (edges[1] - edges[0])  # noqa: E731 -- the lane's scope's launch
+        open_at: dict[str, float] = {}
+        for _, n, t, _ in rec.lane_stamps(lane_id):
+            if n in (BEGIN, END, "launch.begin", "launch.end"):
+                continue
+            if n.endswith(".begin"):
+                open_at[n[:-6]] = frac(t)
+            elif n.endswith(".end") and n[:-4] in open_at:
+                b = open_at.pop(n[:-4])
+                where = next(((s0, s1) for s0, s1 in seg.spans if s0 <= b < s1), None)
+                if where is None or where[1] <= where[0]:
+                    continue
+                w = where[1] - where[0]
+                got.setdefault((lane.role, n[:-4]), []).append(((b - where[0]) / w, min(frac(t) - where[0], w) / w))
+    out = [Phase(role, name, statistics.median(b for b, _ in v), statistics.median(e for _, e in v), len(v))
+           for (role, name), v in got.items()]
+    return sorted(out, key=lambda p: (p.begin, p.role, p.name))
+
+
+def table(prof: Profile, found: list[Phase], seg: Segments, series: list[str] | None = None) -> list[str]:
+    """The overlay as lines: a row a bin of the segment; each role's phase in it (the one covering most of the bin), and each
+    series' mean in it."""
+    names = series if series is not None else [n for n, vs in prof.series.items() if any(v for v in vs if v)]
+    roles = sorted({p.role for p in found})
+    short = {n: n.removeprefix("smsp__warps_issue_stalled_").removesuffix(".avg") for n in names}
+    what = (f"{len(seg.spans)} segment(s) a call (from {seg.scope})" if seg.declared
+            else "the whole call one segment (no kernel stamps segments)")
+    spread = seg.spread()
+    lines = [f"the segment overlay: {what}, folded over {prof.launches} rep(s), {prof.bins} bins (a bin is 1/{prof.bins} "
+             f"of a segment)" + ("" if spread <= TOLERANCE else
+                                 f"; SEGMENTS DIFFER: a segment's length strays {100 * spread:.0f}% from the median's "
+                                 f"(bound {100 * TOLERANCE:g}%), so the overlay averages unlike segments"),
+             "  segment   " + "".join(f"{r[:14]:<16}" for r in roles) + "".join(f"{short[n][:12]:>13}" for n in names)]
+    for b in range(prof.bins):
+        lo, hi = b / prof.bins, (b + 1) / prof.bins
+        cells = []
+        for r in roles:
+            cover = [(min(p.end, hi) - max(p.begin, lo), p.name) for p in found if p.role == r and p.end > lo and p.begin < hi]
+            cells.append(max(cover)[1].removeprefix("phase.") if cover else "")
+        vals = [prof.series[n][b] for n in names]
+        lines.append(f"  {lo:4.2f}-{hi:4.2f} " + "".join(f"{c[:14]:<16}" for c in cells)
+                     + "".join(f"{v:>13.3g}" if v is not None else f"{'-':>13}" for v in vals))
+    return lines

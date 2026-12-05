@@ -192,3 +192,14 @@ def write_csv(path, series, interval=1.5, passes=6):
         for row in (names, units, cells):
             w.writerow(row)
     return path
+
+
+def rec(lanes: dict) -> "record.Record":
+    """A record of one scope `k`: each lane its role and its stamps (name, cycle)."""
+    names = sorted({n for _, stamps in lanes.values() for n, _ in stamps})
+    ids = {n: i for i, n in enumerate(names)}
+    return record.from_dict({
+        "format": record.FORMAT, "clock": {"unit": "cycles"}, "names": {str(i): n for n, i in ids.items()},
+        "lanes": [{"id": lid, "role": role} for lid, (role, _) in lanes.items()],
+        "stamps": [[lid, ids[n], t] for lid, (_, stamps) in lanes.items() for n, t in stamps],
+        "dropped": {}, "facts": {}})
