@@ -192,6 +192,13 @@ class Readers(unittest.TestCase):
         self.assertTrue(same_kernel(p.kernel, "void sample::tile_kernel<true>(sample::Params)"))
         self.assertFalse(same_kernel(p.kernel, "void sample::tile_kernel<false>(sample::Params)"))
 
+    def test_a_cast_before_a_non_type_template_argument_is_the_same_kernel(self):
+        # the profiler casts an integral template argument (`Build{(int)900}`, `(int)2`); c++filt prints `Build{900}`, `2`
+        profiled = "void ns::k<ns::Tag<ns::Build{(int)900}>, (int)2>(ns::Args, const unsigned char *, unsigned char *)"
+        self.assertTrue(same_kernel(profiled, "void ns::k<ns::Tag<ns::Build{900}>, 2>(ns::Args, unsigned char const*, unsigned char*)"))
+        self.assertFalse(same_kernel(profiled, "void ns::k<ns::Tag<ns::Build{900}>, 3>(ns::Args, unsigned char const*, unsigned char*)"))
+        self.assertTrue(same_kernel("void ns::k<(unsigned int)4>(P)", "void ns::k<4u>(P)"))
+
 
 class Rules(unittest.TestCase):
     def test_the_profile_rules_are_their_own_registry(self):
