@@ -153,6 +153,11 @@ the variants that keep it merged into one record (`merged.record.json`), the sam
 and the set's report (`set.txt`, `set.json`). A stamped variant writes one record (a session is one piece of work); a variant
 whose command fails fails the session, and nothing is merged.
 
+In the build graph a session is one action (`warpline_session`, `bazel/private/session.bzl`): the variants as JSON, their commands'
+`$(execpath ...)` expanded against `data`, the pinned profiler (`ncu`, its directory the `CUDA_HOME`) for a profiled variant; its
+output is the session's directory. Where it runs is the caller's, by Bazel's `exec_compatible_with` and `exec_properties`: the rule
+names no platform. `//:session_example` is one on the runner's stub task, checked by `//:test_session_graph`.
+
 ## The breakdown: the profiler's samples in the kernel's regions
 
     warpline run --profile SourceCounters --place NAME --regions regions.json --lines kernel.lines -o DIR -- <command>
