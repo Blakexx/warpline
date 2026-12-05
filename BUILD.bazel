@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//bazel/private:cuda.bzl", "host_and_device_binary")
-load("//:defs.bzl", "warpline_check_test", "warpline_compare_test", "warpline_floor_bound")
+load("//:defs.bzl", "warpline_check_test", "warpline_compare_test", "warpline_floor_bound", "warpline_session")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -390,6 +390,39 @@ genrule(
     outs = ["run_example.record.json"],
     cmd = "$(execpath :run_record_gen) $@",
     tools = [":run_record_gen"],
+)
+
+#: THE RUNNER'S STUB TASK (`tests/run_stub.py task`): copies a record into the run, as a stamped task writes one
+py_binary(
+    name = "run_stub",
+    srcs = ["tests/run_stub.py"],
+    main = "tests/run_stub.py",
+)
+
+#: A SESSION IN THE GRAPH (`bazel/private/session.bzl`, docs/guides/run-layer.md#a-session): two stamped variants of one run (the
+#: stamped run above, copied by the stub task), run and merged by one action. No GPU, no profiler.
+warpline_session(
+    name = "session_example",
+    data = [
+        ":run_example.record.json",
+        ":run_stub",
+    ],
+    kernel = "sample::tile_kernel<0>(Params)",
+    variants = json.encode([
+        {"name": "plain", "plain": True, "stamps": True,
+         "command": ["$(execpath :run_stub)", "task", "--record", "$(execpath :run_example.record.json)", "plain"]},
+        {"name": "coarse", "stamps": True,
+         "command": ["$(execpath :run_stub)", "task", "--record", "$(execpath :run_example.record.json)", "coarse"]},
+    ]),
+)
+
+#: the session's directory holds each variant's run manifest, the variant set and the set's report
+py_test(
+    name = "test_session_graph",
+    srcs = ["tests/test_session_graph.py"],
+    args = ["$(rootpath :session_example)"],
+    data = [":session_example"],
+    main = "tests/test_session_graph.py",
 )
 
 #: THE RUN MANIFEST IN THE GRAPH (`bazel/private/checker.bzl`, docs/specs/run/run-manifest.md): a run of `sample::tile()` (the stamped run above and the
