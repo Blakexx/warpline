@@ -86,8 +86,8 @@ The reader's only knowledge of meaning. A name is matched by its shape:
 
 ### The launch's two edges: `launch.begin`, `launch.end`
 
-The overlay of a profiler's time-sampled counters ([sampling.md](sampling.md)) is PLACED BY THESE TWO MARKS and refused
-without them. The kernel stamps one at its ENTRY and one at its EXIT, each forced (always on, not a stamp that a budget
+The segment overlay of a profiler's time-sampled counters ([sampling.md](sampling.md)) reads a launch and its segments as
+fractions between these two marks. The kernel stamps one at its ENTRY and one at its EXIT, each forced (always on, not a stamp that a budget
 drops) and highly coarse, each on both clocks: a stamp WITH A TIE (`ties`, above), a pair a lane a launch, outside every
 loop, so the pair costs a window nothing. Instant events, one of each a lane at most:
 
@@ -97,9 +97,6 @@ loop, so the pair costs a window nothing. Instant events, one of each a lane at 
 - the launch of a scope is from the EARLIEST lane's `launch.begin` to the LATEST lane's `launch.end`, in nanoseconds AND
   in CYCLES (`T_cycles`: the earliest lane's stamp to the latest lane's, the lanes of a scope sharing one counter). The
   samples are joined to the stamps on cycles (below).
-- a record that has the two edges and NO window anchors is the plain kernel with its two edges (an EDGES variant, see
-  `windows_from` below): its launch is read without windows, and its windows are a named stamped record's, as fractions
-  of that record's launch.
 
 WHY. The samples carry no mark of their own: a window's phase is not in a series of counters, only the series going live
 (the kernel's entry, to within a sample) and going quiet (its exit). Placing the samples by correlating a stall series with
@@ -216,33 +213,10 @@ also runs the tier-0 checks and raises `StrictError` with the findings.
 A profiler's time-sampled counters are not part of the stamp format; `fold`, `overlay` and `set` read them from the
 profiler's export (docs/specs/record/sampling.md) and write their results as JSON (`--json`).
 
-`fold --json`: `period_samples`, `period_us`, `interval_us`, `blur` (`fraction_of_window`, `bins`), `flags`, `scan`
-(the range, step, refinement, harmonic rule and flat bound used), `runs[]` (each run's `period_samples`, `period_us`,
-`series[]` with `pass`, `start`, `status` = ok | flat | dead | disagrees | short, `period`, `score`, `halves`, `drift`,
-`bins`), `run_shifts[]` (`status`, and the `shift` with `bins`, `corr`, `runner_up_shift`, `runner_up_corr`) and
-`series{}`: the average fold of each series, `bins[]` of `{mean, se, n}` over the window in equal parts.
-
-`overlay --json`: `launch` (begin, end, length in ns and in cycles, `window_fractions`: the steady window starts as fractions
-of the launch), `windows_from`, `cycles_a_sample` (the median, the tolerance and per pass and run `live`,
-`cycles_a_sample`, `ratio`, `flagged`), `assumption` (the join's linearity), `passes` (per pass: its series, `a_lo`/`a_hi`
-the entry offset in samples, `half_a_windows`, `half_d_windows`, `runs_fed`, the `narrowing` as runs were intersected, per
-run its `live`, `d` (the scale b - a), `a`, `rotation_windows`, `findings`), `series` (per series: its pass,
-`half_windows`, `half_bins`, `half_entry_windows`, `half_scale_windows`, `varying`, `runs_fed`, `loose`, and its `bins`
-folded at its placement: bin b is window position b/N .. (b+1)/N), `cross_check` (the stamps' barrier waits against the
-placed fold, where the record has waits), `findings`, `profile` and `overlay`: per bin, `phase` of each ROLE (each lane in
-its own window) with its `share` of lanes, and each reason's `mean`, `se`, `n`. A record without the launch's edges is
-refused (no output, exit 2).
-
-The Perfetto file of `overlay --perfetto` is `perfetto`'s output for the average window plus a process of counter tracks
-(`ph: "C"`), one a series, a value at the start of each bin over one average window.
-
-The manifest's variant carries `windows_from`: the name of a stamped variant, for a variant whose record has the launch's
-edges and no window anchors. `set --json`: per variant `windows_from`, `launch`, `placement` (as `overlay --json`) and
-`check_against_windows_from` (per series: `rotation_bins`, `corr`, `finding`); and per variant `status` = plain | ok | over | unchecked, `period_us`,
-`period_cycles`, `clock_cycles_per_us`, `ratio_to_plain` and its `ratio_basis` (us | cycles); `overlay`: the note that
-refuses it (a stamped variant without launch edges), or, per stamped variant it places the plain samples through, its
-`placement` (as `overlay --json`) and per plain series the shape check's `finding`, `rotation_bins`, `corr`,
-`half_windows` and `bins`. A merged record written by
+`set --json`: per variant `name`, `plain`, `status` = plain | ok | over | unchecked, `launch_us` (its launch from its
+samples: each export's live span times the interval, the median), `ratio` (its launch over the plain one's) and `note`; the
+`timeline` note, the `merged` variants, and `segments`: the segment overlay's lines ([sampling](sampling.md#the-segment-overlay)).
+A merged record written by
 `set -o` carries `facts.variants` (run index to variant name) beside the merge's `facts.runs`.
 
 ## Why

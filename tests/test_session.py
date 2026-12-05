@@ -5,9 +5,19 @@ import json
 import os
 import sys
 
-from tests.recorder.test_variants import P, samples
+from tests.recorder.helpers import hump, synth, write_csv
 from tests.test_run import PLACE, STUB, Run, call
 from warpline import session
+
+
+#: a sampled launch's period, in samples
+P = 2.6
+
+
+def samples(path, period, n=200):
+    """A launch's sampled export: three stall series with a hump each."""
+    return write_csv(path, {"barrier": synth(hump(0.3, 0.12, 8.0, 1.0), period, n, seed=1, noise=0.2),
+                            "wait": synth(hump(0.6, 0.12, 5.0, 1.0), period, n, seed=2, noise=0.2)})
 
 
 def spec(**variants):

@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 
-from warpline.recorder import check, overlay, rates, record, variants, window
+from warpline.recorder import check, rates, record, window
 from warpline.recorder.importers.stamped_clocks import convert_row
 from warpline.recorder.record import RecordError, from_dict
 from tests.recorder.helpers import hump, make, regular, synth, write_csv
@@ -137,88 +137,6 @@ class Ties(unittest.TestCase):
     def test_no_ties_says_so(self):
         text = rates.format_rates(rates.analyze(regular()))
         self.assertIn("carries no ties", text)
-
-
-def ties_for(rec, ns_per_window, lane="k/a"):
-    """The record with a tie at each window start of `lane` (window.begin: the record's `phase.x.begin` at 400 into
-    each window), the windows `ns_per_window` apart."""
-    d = rec.to_dict()
-    d["clock"] = {"unit": "cycles", "hz": None, "time_unit": "ns", "time_origin": "the test's own"}
-    d["ties"] = [[lane, c, 100 + round(c * ns_per_window / 1000)] for ln, nid, c, *_ in d["stamps"]
-                 if ln == lane and d["names"][str(nid)] == "window.begin"]
-    return from_dict(d)
-
-
-class Overlay(unittest.TestCase):
-    def test_an_overlay_places_the_window_by_ties_and_says_so(self):
-        rec = tied()
-        v = overlay.view_of(rec)
-        self.assertEqual(v.axis, "ns")
-        self.assertEqual(v.period_ns, 15000)
-        self.assertEqual(v.span, 15000)
-        self.assertIn("nanoseconds", v.axis_note)
-        self.assertIn("NOT used", v.axis_note)
-        mid = [r for r in v.rows if r.lane == "k/a" and r.name == "mid"][0]
-        self.assertEqual(mid.mean, 2000)   # by the ties, not 4,000 / 20,000 of the window
-        self.assertEqual(overlay.view_of(regular()).axis, "cycles")
-
-    def test_ties_that_go_backwards_refuse_the_overlay(self):
-        rec = make({"k/w": "x"}, [("k/w", "a.begin", i * 10) for i in range(8)],
-                   ties=[("k/w", 0, 10), ("k/w", 10, 5)])
-        with self.assertRaises(overlay.OverlayError):
-            overlay.view_of(rec)
-
-
-class Variants(unittest.TestCase):
-    def setUp(self):
-        self.d = tempfile.TemporaryDirectory()
-        self.addCleanup(self.d.cleanup)
-        p = lambda n: os.path.join(self.d.name, n)
-        P = 2.6
-        waits = [("k/b", "barrier.Q.wait.begin", 100), ("k/b", "barrier.Q.wait.end", 400)]
-        for name, per, seed in (("plain", P, 1), ("a", P, 10), ("d", P, 20)):
-            s = {"barrier": synth(hump(0.3, 0.12, 8.0, 1.0), per, 200, seed=seed, noise=0.2),
-                 "wait": synth(hump(0.6, 0.12, 5.0, 1.0), per, 200, seed=seed + 1, noise=0.2),
-                 "mio": synth(hump(0.8, 0.12, 4.0, 1.0), per, 200, seed=seed + 2, noise=0.2)}
-            write_csv(p(name + ".csv"), s)
-        # a window of 2.6 samples x 1.5 us = 3.9 us = 3,900 ns; `a`'s ties say so, `d`'s say 4,500 ns (+15%)
-        record.dump(ties_for(regular(extra=waits), 3900), p("a.json"))
-        record.dump(ties_for(regular(extra=waits), 4500), p("d.json"))
-        self.manifest = {"kernel": "k", "variants": [
-            {"name": "plain", "plain": True, "stamps": None, "samples": ["plain.csv"]},
-            {"name": "a", "plain": False, "stamps": "a.json", "samples": ["a.csv"]},
-            {"name": "d", "plain": False, "stamps": "d.json", "samples": ["d.csv"]}]}
-        with open(p("m.json"), "w") as f:
-            json.dump(self.manifest, f)
-        self.path = p("m.json")
-
-    def test_ties_and_samples_that_disagree_are_a_named_finding(self):
-        res = variants.run(self.path)
-        by = {v.name: v for v in res.variants}
-        self.assertAlmostEqual(by["a"].ties_us, 3.9, places=2)
-        self.assertEqual(by["a"].ties_findings, [])
-        self.assertIn("agree", by["a"].ties_note)
-        self.assertEqual(len(by["d"].ties_findings), 1)
-        self.assertIn("time_bases_disagree", by["d"].ties_findings[0])
-        self.assertIn("disagree for this variant", by["d"].ties_findings[0])
-        text = variants.format_set(res)
-        self.assertIn("FINDING time_bases_disagree", text)
-        self.assertIn("ties: window 3.900 us from its own ties", text)
-        self.assertEqual(variants.to_dict(res)["variants"][2]["ties"]["findings"], by["d"].ties_findings)
-        res = variants.run(self.path, ties_tolerance=0.2)
-        self.assertEqual({v.name: v.ties_findings for v in res.variants}, {"plain": [], "a": [], "d": []})
-
-    def test_a_record_without_ties_says_time_is_the_samples(self):
-        with open(os.path.join(self.d.name, "n.json"), "w") as f:
-            json.dump(regular().to_dict(), f)
-        self.manifest["variants"][1]["stamps"] = "n.json"
-        with open(self.path, "w") as f:
-            json.dump(self.manifest, f)
-        res = variants.run(self.path)
-        a = [v for v in res.variants if v.name == "a"][0]
-        self.assertIsNone(a.ties_us)
-        self.assertIn("no ties", a.ties_note)
-        self.assertIn("time comes from the samples alone", variants.format_set(res))
 
 
 PHASE, WAITS, WAITED, ARRIVES, ISSUES, TIME = 1, 2, 3, 4, 5, 6

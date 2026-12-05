@@ -140,18 +140,3 @@ class RolesOwnWindow(unittest.TestCase):
                        "its window starts +333.0 cycles from the scope's", "period 1,000.0 cycles"):
             self.assertIn(needle, text)
         self.assertNotIn("lanes min..max 0.0..", text)           # no role is smeared across the scope's window
-
-    def test_the_overlays_role_column_reads_each_lane_in_its_own_window(self):
-        from warpline.recorder import overlay
-        view = overlay.view_of(self.record())
-        roles, ph = overlay.role_phases(view, 8)
-        self.assertEqual(sorted(roles), ["back", "front"])
-        i = roles.index("front"), roles.index("back")
-        # scope bin 0 (cycles 0..125): front is in p; back's own position is 62 - 333 = 729: in q
-        self.assertEqual((ph[0][i[0]], ph[0][i[1]]), (("p", 1.0), ("q", 1.0)))
-        # scope bin 3 (cycles 375..500): front in q; back at 42..167 of its own window: in p
-        self.assertEqual((ph[3][i[0]], ph[3][i[1]]), (("q", 1.0), ("p", 1.0)))
-
-
-if __name__ == "__main__":
-    unittest.main()

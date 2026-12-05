@@ -9,7 +9,7 @@ import os
 import tempfile
 import unittest
 
-from warpline.recorder import check, launch, overlay, record, variants
+from warpline.recorder import check, launch, record
 from warpline.recorder.cli import main
 from warpline.recorder.importers.stamped_clocks import convert_row
 from tests.recorder import launch_gen
@@ -107,66 +107,6 @@ def _json(path):
     with open(path) as f:
         return json.load(f)
 
-
-class ThroughTheStampedVariant(unittest.TestCase):
-    def run_set(self, **kw):
-        d = tempfile.TemporaryDirectory()
-        self.addCleanup(d.cleanup)
-        s = launch_gen.make_set(d.name, **kw)
-        return s, variants.run(s["manifest"])
-
-    def test_the_set_places_the_plain_variant_through_the_stamped_one(self):
-        s, res = self.run_set()
-        by = {v.name: v for v in res.variants}
-        self.assertEqual(by["stamped"].status, "ok")
-        self.assertEqual(len(res.overlays), 1)
-        o = res.overlays[0]
-        self.assertEqual(o.findings, [])
-        for ps in o.series.values():
-            self.assertIsNotNone(ps.bins, ps.finding)
-            self.assertGreater(ps.shift.corr, 0.7)
-        text = variants.format_set(res)
-        for needle in ("(a)", "(b)", "(c)", "THE SHAPE CHECK", "PLAIN", "own", "CYCLES A SAMPLE", "ASSUMED", "THE JOIN IS ON CYCLES",
-                       "STATED ASSUMPTION"):
-            self.assertIn(needle, text)
-        json.dumps(variants.to_dict(res))
-
-    def test_the_plain_variants_known_rotation_is_recovered(self):
-        # the plain variant's setup is the stamped one's plus `plain_rot` of a window: the recovered rotation of its
-        # fold moves by that many bins (the same entry positions in both sets) and sits where the truth puts it
-        s0, r0 = self.run_set(plain_rot=0.0)
-        s1, r1 = self.run_set(plain_rot=0.25)
-        n = 8
-        for name in ("barrier", "wait", "mio"):
-            full = f"smsp__warps_issue_stalled_{name}.avg"
-            a, b = r0.overlays[0].series[full].shift.shift, r1.overlays[0].series[full].shift.shift
-            self.assertLessEqual(min((b - a - 2) % n, (2 - b + a) % n), 1, (name, a, b))   # 0.25 of a window = 2 bins
-        # and the rotation itself: the plain fold's frame is its reference run's sample grid, so the expected shift is
-        # the plain entry's window phase (setup + u over the plain window, plus the rotation), less half a sample
-        for name, pi in (("barrier", 0), ("wait", 1)):
-            full = f"smsp__warps_issue_stalled_{name}.avg"
-            pp = 3.62 * 0.98
-            a_p = (s1["plain_truth"][(0, pi)] + 8.7) / pp + 0.25
-            expect = ((a_p - 0.5 * 1.5 / pp) % 1.0) * n
-            got = r1.overlays[0].series[full].shift.shift
-            self.assertLessEqual(min((got - expect) % n, (expect - got) % n), 1.0, (name, got, expect))
-
-    def test_a_plain_variant_with_a_different_profile_is_named_by_the_shape_check(self):
-        s, res = self.run_set(plain_shape="other")
-        o = res.overlays[0]
-        named = [ps for ps in o.series.values() if ps.bins is None]
-        self.assertTrue(named, "no series was named")
-        for ps in named:
-            self.assertTrue(ps.finding.startswith("SHAPE CHECK"), ps.finding)
-            self.assertIn("not overlaid", ps.finding)
-            self.assertTrue(any(x in ps.finding for x in ("WEAK", "AMBIGUOUS", "not folded", "flat in")), ps.finding)
-        self.assertEqual(len(o.findings), len(named))
-        self.assertGreaterEqual(len(named), 3)       # blurred by a sample, the other profile is flat in two series
-        text = variants.format_set(res)
-        self.assertIn("SHAPE CHECK", text)
-        # a series that is not overlaid is not in the table's PLAIN columns
-        for ps in named:
-            self.assertNotIn(f"{ps.short} PLAIN", text)
 
 if __name__ == "__main__":
     unittest.main()

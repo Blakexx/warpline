@@ -74,7 +74,7 @@ toolchain-specific binary appears. `//:test_wheel` holds the wheel's name and ta
 `warpline <verb>` (`python -m warpline`, `bazel run //:cli --`) has both modules' verbs and the common ones, listed by module in
 `--help`:
 
-- recorder: `summary`, `diff`, `sql`, `verify` (the record's own tier-0 checks), `path`, `step`, `perfetto`, `window`, `rates`, `merge`, `fold`, `overlay`, `set`
+- recorder: `summary`, `diff`, `sql`, `verify` (the record's own tier-0 checks), `path`, `step`, `perfetto`, `window`, `rates`, `merge`, `set`
 - checker: `check` (a kernel against the rules and the declarations, with its run manifests), `manifest` (what the rules found and a kernel's figures; `--text` lists every field), `held` (what each loop of a kernel holds at its top, by where it was made)
 - common: `compare` (manifests against the declarations), `run-manifest` (a run's manifest from its records and a profiler's exports), `run` (a run of the user's task, stamped, profiled or both, collected with its run manifest), `floor` (a kernel's floor from its declared work and a card's rates, and the bound declarations)
 

@@ -1,5 +1,5 @@
 """THE RECORDER'S VERBS (docs/guides/commands.md): `warpline verify|summary|diff|sql|path|step|perfetto|window|rates|merge <record>`,
-`fold|overlay <csv>`, `set <manifest>`. `register` adds them to the one command (`warpline/command.py`). The recorder gives
+`set <manifest>`. `register` adds them to the one command (`warpline/command.py`). The recorder gives
 the common verb `run-manifest` (`warpline/cli.py`) a run's figures from its record(s) (`--record`, `RUN_GIVES`), and the
 common verb `run` (`warpline/run.py`) its stamps (`--stamps`, `RUN_TAKES`): the task is told where its records go
 (`RECORD_DIR`, which `Record::write_to_run` in `include/warpline/host.hpp` reads) and the records it wrote are collected."""
@@ -14,7 +14,7 @@ from pathlib import Path
 from .. import command
 from ..manifest import InputError, RunPart
 from ..run import Collected, Started, Takes
-from . import bound, check, merge, overlay, perfetto, query, rates, reader, sampling, summary, variants, window
+from . import bound, check, merge, perfetto, query, rates, reader, sampling, summary, variants, window
 from .record import RecordError, dump, load
 
 
@@ -354,98 +354,27 @@ def cmd_sql(a) -> int:
     return 0
 
 
-def _config(a) -> sampling.Config:
-    cfg = sampling.Config(bins=a.bins, tolerance=a.tolerance / 100.0, skip=a.skip_windows, tail=a.tail,
-                          min_score=a.min_score, live=a.live_threshold, length_tol=a.length_tolerance,
-                          cps_tol=a.cps_tolerance / 100.0, frame=a.frame, smooth=a.frame_smooth, boot=a.boot)
-    if a.range:
-        cfg.lo, cfg.hi = a.range
-    return cfg
-
-
-def _fold(a):
-    exports = [sampling.read_export(p) for p in a.csv]
-    return exports, sampling.fold(exports, _config(a))
-
-
-def cmd_fold(a) -> int:
-    try:
-        f = _fold(a)[1]
-    except sampling.SamplingError as e:
-        print(f"warpline: {e}", file=sys.stderr)
-        return 2
-    print(json.dumps(sampling.to_dict(f), indent=1) if a.json else sampling.format_fold(f), end="\n" if a.json else "")
-    return 0
-
-
-def cmd_overlay(a) -> int:
-    try:
-        rec = load(a.record)
-        cfg = _config(a)
-        if a.windows_from:               # an EDGES record: its windows are a stamped record's, as fractions of its launch
-            lc = overlay.launch_for(rec, a.cta, need_windows=False)
-            src = load(a.windows_from)
-            view = overlay.view_of(src, None, a.windows_from)
-            fl = overlay.launch_for(src, view.scope)
-            frame = (fl, f"{a.windows_from}'s window anchors on this launch's cycles (code before the first window "
-                         f"{fl.setup_cycles:,} cycles, the rest of the launch divided by its windows)",
-                     fl.fractions_on(lc.cycles))
-        else:
-            lc = overlay.launch_for(rec, a.cta)       # refused, naming what the kernel must stamp, before the samples
-            view = overlay.view_of(rec, lc.scope, a.record)
-            frame = (None, "", None)
-        exports = [sampling.read_export(p) for p in a.csv]
-        pl = overlay.place(view, lc, exports, cfg, *frame)
-    except (sampling.SamplingError, overlay.OverlayError) as e:
-        print(f"warpline: {e}", file=sys.stderr)
-        return 2
-    if a.json:
-        print(json.dumps(overlay.place_to_dict(pl), indent=1))
-    else:
-        print(overlay.format_overlay(pl, a.record, a.csv), end="")
-    if a.perfetto:
-        out = Path(a.perfetto)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(overlay.perfetto_doc(view, pl.values(), pl.bins, {"cross_check": pl.cross.note}),
-                                  separators=(",", ":")))
-        print(f"wrote {out}", file=sys.stderr if a.json else sys.stdout)
-    return 0
-
-
 def cmd_set(a) -> int:
     try:
-        res = variants.run(a.manifest, _config(a), a.cost / 100.0, a.merge_unchecked,
-                           ties_tolerance=a.ties_tolerance / 100.0)
-    except (variants.SetError, sampling.SamplingError, overlay.OverlayError, merge.MergeError,
-            window.WindowError) as e:
+        res = variants.run(a.manifest, a.cost / 100.0, a.merge_unchecked)
+    except (variants.SetError, sampling.SamplingError, merge.MergeError) as e:
         print(f"warpline: {e}", file=sys.stderr)
         return 2
-    if a.json:
-        print(json.dumps(variants.to_dict(res), indent=1))
-    else:
-        print(variants.format_set(res), end="")
+    print(json.dumps(variants.to_dict(res), indent=1) if a.json else variants.format_set(res), end="" if not a.json else "\n")
     if a.output and res.merged is not None:
         Path(a.output).parent.mkdir(parents=True, exist_ok=True)
         dump(res.merged, a.output)
         print(f"wrote {a.output}", file=sys.stderr if a.json else sys.stdout)
-    if a.perfetto and res.overlays:
-        o = res.overlays[0]
-        out = Path(a.perfetto)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(overlay.perfetto_doc(
-            o.through.placement.view, {x: ps.bins for x, ps in o.series.items() if ps.bins is not None}, o.through.placement.bins,
-            {"plain_placed_through": o.through.name}), separators=(",", ":")))
-        print(f"wrote {out}", file=sys.stderr if a.json else sys.stdout)
     return 0
 
 
 def merge_session(manifest: Path, out: Path) -> list[str]:
-    """A session's variant set merged (`warpline session`): the set's report (`set.txt`, and `set.json`), the merged record of
-    the variants that kept the promise (`merged.record.json`) and the overlay as a trace (`perfetto.json`), written into the
-    session's directory `out`; returns the lines said."""
+    """A session's variant set (`warpline session`): the set's report (`set.txt`, and `set.json`: the promise, the timeline,
+    the segment overlay) and the merged record of the stamped variants that kept the promise (`merged.record.json`), written
+    into the session's directory `out`; returns the lines said."""
     try:
         res = variants.run(str(manifest))
-    except (variants.SetError, sampling.SamplingError, overlay.OverlayError, merge.MergeError, window.WindowError) as e:
+    except (variants.SetError, sampling.SamplingError, merge.MergeError) as e:
         raise InputError(f"the session's set: {e}") from e
     (out / "set.txt").write_text(variants.format_set(res))
     (out / "set.json").write_text(json.dumps(variants.to_dict(res), indent=1) + "\n")
@@ -453,12 +382,6 @@ def merge_session(manifest: Path, out: Path) -> list[str]:
     if res.merged is not None:
         dump(res.merged, str(out / "merged.record.json"))
         said.append(f"wrote {out / 'merged.record.json'}")
-    if res.overlays:
-        o = res.overlays[0]
-        (out / "perfetto.json").write_text(json.dumps(overlay.perfetto_doc(
-            o.through.placement.view, {x: ps.bins for x, ps in o.series.items() if ps.bins is not None},
-            o.through.placement.bins, {"plain_placed_through": o.through.name}), separators=(",", ":")))
-        said.append(f"wrote {out / 'perfetto.json'}")
     return said
 
 
@@ -570,53 +493,11 @@ def register(sub) -> None:
     g.add_argument("--skip", type=int, default=window.SKIP)
     g.add_argument("--all", action="store_true", help="print every finding (the default groups them by kind)")
     g.set_defaults(fn=cmd_merge)
-    def sampling_args(p):
-        p.add_argument("--bins", type=int, default=8, help="bins of the window (at least 10 samples a bin)")
-        p.add_argument("--tolerance", type=float, default=1.0, help="percent: periods of series, halves and runs agree")
-        p.add_argument("--skip-windows", type=float, default=4.0, help="windows skipped past a series' start")
-        p.add_argument("--tail", type=int, default=3, help="samples dropped before a series' live end")
-        p.add_argument("--min-score", type=float, default=0.25, help="a fold explaining less of the variance is flat")
-        p.add_argument("--range", type=float, nargs=2, metavar=("LO", "HI"), help="period scan range, samples")
-        p.add_argument("--live-threshold", type=float, default=0.0,
-                       help="a sample is live when any series of its pass exceeds this (default: any nonzero value)")
-        p.add_argument("--length-tolerance", type=float, default=0.25,
-                       help="samples: the runs' intervals for the entry may miss each other by this much")
-        p.add_argument("--frame", choices=("local", "anchors", "mean"), default="local",
-                       help="window positions from a local fit of the record's window anchors (default: the bandwidth "
-                            "is chosen by the passes' pooled sharpness), the raw anchors, or a mean period over the same "
-                            "span; the sharpness of every pass on every frame is in the report")
-        p.add_argument("--frame-smooth", type=float, metavar="H", help="the local fit's bandwidth, windows (default: chosen)")
-        p.add_argument("--boot", type=int, default=24, help="resamplings of the runs that measure a placement's spread")
-        p.add_argument("--cps-tolerance", type=float, default=3.0,
-                       help="percent: a pass's cycles a sample may differ from its variant's median by this much; "
-                            "a pass that does is flagged and left out")
-
-    f = sub.add_parser("fold", help="a profiler's sampled series: the window's period, the checks, the fold")
-    f.add_argument("csv", nargs="+", help="one export a run")
-    sampling_args(f)
-    f.add_argument("--json", action="store_true")
-    f.set_defaults(fn=cmd_fold)
-    ov = sub.add_parser("overlay", help="lay the samples' fold under a stamp record's average window")
-    ov.add_argument("record", help="a stamp record with the launch's two edges (`launch.begin`, `launch.end`, tied)")
-    ov.add_argument("csv", nargs="+")
-    sampling_args(ov)
-    ov.add_argument("--cta", help="the scope of the record (default: the first)")
-    ov.add_argument("--windows-from", metavar="RECORD",
-                    help="the record is the plain kernel with its two launch edges and no window anchors: take the "
-                         "windows from this stamped record (as fractions of its launch)")
-    ov.add_argument("--all", action="store_true", help="print every finding (the default groups them by kind)")
-    ov.add_argument("--json", action="store_true")
-    ov.add_argument("--perfetto", metavar="OUT", help="write the stamp lanes with a counter track a series")
-    ov.set_defaults(fn=cmd_overlay)
-    st = sub.add_parser("set", help="a set of variants the user promises are one kernel")
+    st = sub.add_parser("set", help="a set of variants the user promises are one kernel: the promise, the timeline, the "
+                                     "segment overlay")
     st.add_argument("manifest")
-    sampling_args(st)
-    st.add_argument("--cost", type=float, default=6.0, help="percent: a variant's window against the plain one's")
-    st.add_argument("--ties-tolerance", type=float, default=variants.TIES * 100,
-                    help="percent: a variant's window in time from its ties against the samples'")
+    st.add_argument("--cost", type=float, default=variants.COST * 100, help="percent: a variant's launch against the plain one's")
     st.add_argument("--merge-unchecked", action="store_true", help="merge variants whose promise could not be checked")
-    st.add_argument("--all", action="store_true", help="print every finding (the default groups them by kind)")
     st.add_argument("--json", action="store_true")
     st.add_argument("-o", "--output", help="write the merged record")
-    st.add_argument("--perfetto", metavar="OUT")
     st.set_defaults(fn=cmd_set)
